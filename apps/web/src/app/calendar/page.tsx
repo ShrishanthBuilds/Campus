@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import type { AuthenticatedUser, EventDto } from "@smartcampus/contracts";
 import { fetchCalendarEvents, fetchCurrentUser } from "../../lib/api";
-import { SignInButton } from "../../components/SignInButton";
 import { DEMO_EVENTS } from "../../lib/demo-data";
 
 export default function CalendarPage() {
@@ -57,7 +56,6 @@ export default function CalendarPage() {
             <h2 className="card__title" style={{ margin: 0 }}>
               Demo Schedule <span className="badge badge--pending">Demo Preview</span>
             </h2>
-            <SignInButton />
           </div>
           {DEMO_EVENTS.map((ev) => (
             <div key={ev.id} className="list-item">
@@ -80,29 +78,35 @@ export default function CalendarPage() {
           <p className="muted">No upcoming events scheduled.</p>
         </section>
       ) : (
-        sortedDates.map((dateKey) => (
-          <section key={dateKey} className="card">
-            <h2 className="card__title">{new Date(`${dateKey}T00:00:00`).toDateString()}</h2>
-            <div className="stack">
-              {(byDate[dateKey] ?? []).map((ev) => (
-                <div key={ev.id} className="list-item">
-                  <div className="row" style={{ justifyContent: "space-between" }}>
-                    <strong>{ev.title}</strong>
-                    <span className="badge badge--ok">{ev.type}</span>
+        sortedDates.map((dateKey) => {
+          const isToday = new Date().toISOString().slice(0, 10) === dateKey;
+          return (
+            <section
+              key={dateKey}
+              className={`card sc-cal-flip sc-hover-lift ${isToday ? "sc-today-ring" : ""}`}
+            >
+              <h2 className="card__title">{new Date(`${dateKey}T00:00:00`).toDateString()}</h2>
+              <div className="stack">
+                {(byDate[dateKey] ?? []).map((ev) => (
+                  <div key={ev.id} className="list-item">
+                    <div className="row" style={{ justifyContent: "space-between" }}>
+                      <strong>{ev.title}</strong>
+                      <span className="badge badge--ok">{ev.type}</span>
+                    </div>
+                    <div className="muted" style={{ fontSize: "0.85rem" }}>
+                      {new Date(ev.startsAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                      {ev.location ? ` · ${ev.location}` : ""}
+                      {ev.subject ? ` · ${ev.subject.name}` : ""}
+                    </div>
                   </div>
-                  <div className="muted" style={{ fontSize: "0.85rem" }}>
-                    {new Date(ev.startsAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                    {ev.location ? ` · ${ev.location}` : ""}
-                    {ev.subject ? ` · ${ev.subject.name}` : ""}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ))
+                ))}
+              </div>
+            </section>
+          );
+        })
       )}
     </div>
   );

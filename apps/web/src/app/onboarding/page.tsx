@@ -6,19 +6,23 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   AcademicCatalogPayload,
   AuthenticatedUser,
+  HodRequestStatusItem,
   StudentRegistrationPayload,
   TeacherAccessStatusPayload,
 } from "@smartcampus/contracts";
 import {
+  createCustomInstitution,
   fetchCurrentUser,
+  fetchMyHodRequests,
   fetchOnboardingCatalog,
   fetchStudentRegistrationStatus,
   fetchTeacherAccessStatus,
+  submitHodRequest,
   submitStudentRegistration,
   submitTeacherAccessRequest,
 } from "../../lib/api";
-import { SignInButton } from "../../components/SignInButton";
 import { LoadingScreen } from "../../components/LoadingScreen";
+import { SignInButton } from "../../components/SignInButton";
 
 type OnboardingRoleChoice = "student" | "teacher";
 
@@ -28,6 +32,10 @@ export default function OnboardingPage() {
   const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
   const [studentReg, setStudentReg] = useState<StudentRegistrationPayload | null>(null);
   const [teacherStatus, setTeacherStatus] = useState<TeacherAccessStatusPayload | null>(null);
+  const [hodRequests, setHodRequests] = useState<readonly HodRequestStatusItem[]>([]);
+  const [hodBranchId, setHodBranchId] = useState("");
+  const [hodNote, setHodNote] = useState("");
+  const [hodSubmitting, setHodSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +50,15 @@ export default function OnboardingPage() {
   const [semesterId, setSemesterId] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [rollNumber, setRollNumber] = useState("");
+  const [collegeSearch, setCollegeSearch] = useState("");
+  const [branchSearch, setBranchSearch] = useState("");
+  const [customMode, setCustomMode] = useState(false);
+  const [customCollegeName, setCustomCollegeName] = useState("");
+  const [customCollegeKind, setCustomCollegeKind] = useState<
+    "engineering" | "medical" | "multi" | "other"
+  >("engineering");
+  const [customBranchName, setCustomBranchName] = useState("");
+  const [customSemesterNum, setCustomSemesterNum] = useState(1);
 
   async function loadAll() {
     setLoading(true);
@@ -56,10 +73,11 @@ export default function OnboardingPage() {
       setRoleChoice("teacher");
     }
 
-    const [catRes, stuRes, teaRes] = await Promise.all([
+    const [catRes, stuRes, teaRes, hodRes] = await Promise.all([
       fetchOnboardingCatalog(),
       fetchStudentRegistrationStatus(),
       fetchTeacherAccessStatus(),
+      fetchMyHodRequests(),
     ]);
     if (catRes.ok) {
       setCatalog(catRes.data);
@@ -71,34 +89,70 @@ export default function OnboardingPage() {
       const firstBranch = catRes.data.branches[0];
       if (firstBranch) {
         setBranchId((prev) => prev || firstBranch.id);
+        setHodBranchId((prev) => prev || firstBranch.id);
       }
     }
     if (stuRes.ok) setStudentReg(stuRes.data);
     if (teaRes.ok) setTeacherStatus(teaRes.data);
+    if (hodRes.ok) setHodRequests(hodRes.data.requests);
     setLoading(false);
   }
 
   useEffect(() => {
     void loadAll();
+    const onRoleSync = () => void loadAll();
+    window.addEventListener("sc-role-synced", onRoleSync);
+    return () => window.removeEventListener("sc-role-synced", onRoleSync);
   }, []);
 
-  const filteredBranches = useMemo(
-    () => (catalog?.branches ?? []).filter((b) => !collegeId || b.collegeId === collegeId),
-    [catalog, collegeId],
-  );
-  const filteredSemesters = useMemo(
-    () => (catalog?.semesters ?? []).filter((s) => !branchId || s.branchId === branchId),
-    [catalog, branchId],
-  );
-  const filteredSections = useMemo(
-    () =>
-      (catalog?.sections ?? []).filter(
-        (sec) =>
-          (!branchId || sec.branchId === branchId) &&
-          (!semesterId || sec.semesterId === semesterId),
-      ),
-    [catalog, branchId, semesterId],
-  );
+  const filteredColleges = useMemo(() => {
+    const q = collegeSearch.trim().toLowerCase();
+    const list = catalog?.colleges ?? [];
+    const seen = new Set<string>();
+    return list.filter((c) => {
+      if (q && !c.name.toLowerCase().includes(q) && !c.code.toLowerCase().includes(q)) return false;
+      const key = c.name.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [catalog, collegeSearch]);
+
+  const filteredBranches = useMemo(() => {
+    const q = branchSearch.trim().toLowerCase();
+    const seen = new Set<string>();
+    return (catalog?.branches ?? []).filter((b) => {
+      if (collegeId && b.collegeId !== collegeId) return false;
+      if (q && !b.name.toLowerCase().includes(q) && !b.code.toLowerCase().includes(q)) return false;
+      const key = b.name.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [catalog, collegeId, branchSearch]);
+
+  const filteredSemesters = useMemo(() => {
+    const seen = new Set<string>();
+    return (catalog?.semesters ?? []).filter((s) => {
+      if (branchId && s.branchId !== branchId) return false;
+      const key = s.name.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [catalog, branchId]);
+
+  const filteredSections = useMemo(() => {
+    const seen = new Set<string>();
+    return (catalog?.sections ?? []).filter((sec) => {
+      if (branchId && sec.branchId !== branchId) return false;
+      if (semesterId && sec.semesterId !== semesterId) return false;
+      const key = sec.name.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [catalog, branchId, semesterId]);
 
   function handleCollegeChange(nextCollegeId: string) {
     setCollegeId(nextCollegeId);
@@ -165,6 +219,9 @@ export default function OnboardingPage() {
         return;
       }
       setMessage("Teacher access request submitted to your branch HOD.");
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("sc-auth-changed"));
+      }
       const teaRes = await fetchTeacherAccessStatus();
       if (teaRes.ok) setTeacherStatus(teaRes.data);
       return;
@@ -197,7 +254,33 @@ export default function OnboardingPage() {
       return;
     }
     setStudentReg(res.data);
+    sessionStorage.removeItem("sc_pending_teacher_choice");
+    window.dispatchEvent(new Event("sc-auth-changed"));
     setMessage("Registration submitted. Status: Pending Teacher Verification.");
+  }
+
+  async function handleSubmitHodRequest(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!hodBranchId) {
+      setError("Please select a department/branch to request HOD promotion.");
+      return;
+    }
+    setHodSubmitting(true);
+    const res = await submitHodRequest({
+      branchId: hodBranchId,
+      note: hodNote.trim() || undefined,
+    });
+    setHodSubmitting(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setHodNote("");
+    const hodRes = await fetchMyHodRequests();
+    if (hodRes.ok) setHodRequests(hodRes.data.requests);
+    setMessage("HOD promotion request sent to Admin for approval.");
   }
 
   if (loading) {
@@ -210,7 +293,7 @@ export default function OnboardingPage() {
         <h1 className="card__title">Sign in required</h1>
         <p className="muted">Sign in to complete your academic profile setup.</p>
         <div>
-          <SignInButton />
+          <SignInButton next="/onboarding" label="Sign In to Continue" />
         </div>
       </section>
     );
@@ -225,7 +308,14 @@ export default function OnboardingPage() {
       <section className="card sc-enter">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
           <div className="row" style={{ alignItems: "center" }}>
-            {user.photoUrl ? <img className="avatar" src={user.photoUrl} alt={user.name} /> : null}
+            {user.photoUrl ? (
+              <img
+                className="avatar"
+                src={user.photoUrl}
+                alt={user.name}
+                referrerPolicy="no-referrer"
+              />
+            ) : null}
             <div>
               <strong style={{ fontSize: "1.05rem" }}>Welcome, {user.name}</strong>
               <div className="muted" style={{ fontSize: "0.86rem" }}>
@@ -246,7 +336,7 @@ export default function OnboardingPage() {
               Account Setup Status
             </h2>
             <span className="badge badge--ok">
-              {enrollment ? enrollment.verificationStatus : user.role}
+              {enrollment ? enrollment.verificationStatus : "Completed"}
             </span>
           </div>
           {enrollment && (
@@ -277,6 +367,93 @@ export default function OnboardingPage() {
         </section>
       )}
 
+      {user.role === "teacher" && (
+        <section id="hod-request" className="card stack sc-enter">
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <div>
+              <h2 className="card__title" style={{ margin: 0 }}>
+                Request HOD Promotion
+              </h2>
+              <p className="muted" style={{ margin: "4px 0 0", fontSize: "0.86rem" }}>
+                Teachers can request Head of Department (HOD) access for a department. An Admin will
+                review and approve your request.
+              </p>
+            </div>
+            <span className="badge badge--pending">Admin Approval</span>
+          </div>
+
+          {error && <div className="sc-alert sc-alert--error">{error}</div>}
+          {message && <div className="sc-alert sc-alert--success">{message}</div>}
+
+          <form className="stack" onSubmit={handleSubmitHodRequest}>
+            <label className="sc-field">
+              <span className="sc-field__label">Department / Branch</span>
+              <select
+                className="select sc-input"
+                value={hodBranchId}
+                onChange={(e) => setHodBranchId(e.target.value)}
+                required
+              >
+                <option value="">Select department…</option>
+                {(catalog?.branches ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="sc-field">
+              <span className="sc-field__label">Justification / Note (optional)</span>
+              <input
+                className="input sc-input"
+                maxLength={500}
+                placeholder="e.g. Department Coordinator for CSE"
+                value={hodNote}
+                onChange={(e) => setHodNote(e.target.value)}
+              />
+            </label>
+            <div className="row">
+              <button type="submit" className="btn sc-btn-primary" disabled={hodSubmitting}>
+                {hodSubmitting ? "Sending…" : "Send HOD Request to Admin"}
+              </button>
+            </div>
+          </form>
+
+          {hodRequests.length > 0 && (
+            <div className="stack" style={{ gap: "0.4rem" }}>
+              <strong style={{ fontSize: "0.9rem" }}>Your HOD Requests</strong>
+              {hodRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="list-item row"
+                  style={{ justifyContent: "space-between", alignItems: "center" }}
+                >
+                  <div>
+                    <strong>{req.branchName}</strong>
+                    <div className="muted" style={{ fontSize: "0.8rem" }}>
+                      {req.collegeName}
+                      {req.note ? ` · "${req.note}"` : ""}
+                      {req.rejectionReason ? ` · Reason: ${req.rejectionReason}` : ""}
+                    </div>
+                  </div>
+                  <span
+                    className={`badge ${
+                      req.status === "approved"
+                        ? "badge--ok"
+                        : req.status === "rejected"
+                          ? "badge--error"
+                          : "badge--pending"
+                    }`}
+                  >
+                    {req.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {!hasCompletedSetup && (
         <section className="card stack sc-wizard-card sc-enter">
           <div className="stack" style={{ gap: "0.4rem" }}>
@@ -288,7 +465,13 @@ export default function OnboardingPage() {
                 {progressPct}%
               </span>
             </div>
-            <div className="sc-progress-track" role="progressbar" aria-valuenow={progressPct}>
+            <div
+              className="sc-progress-track"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPct}
+            >
               <div className="sc-progress-fill" style={{ width: `${progressPct}%` }} />
             </div>
           </div>
@@ -306,7 +489,13 @@ export default function OnboardingPage() {
                   <button
                     type="button"
                     className={`sc-choice-card ${roleChoice === "student" ? "is-selected" : ""}`}
-                    onClick={() => setRoleChoice("student")}
+                    onClick={() => {
+                      setRoleChoice("student");
+                      if (typeof window !== "undefined") {
+                        sessionStorage.removeItem("sc_pending_teacher_choice");
+                        window.dispatchEvent(new Event("sc-auth-changed"));
+                      }
+                    }}
                   >
                     <strong>Student</strong>
                     <span className="muted" style={{ fontSize: "0.84rem" }}>
@@ -316,7 +505,13 @@ export default function OnboardingPage() {
                   <button
                     type="button"
                     className={`sc-choice-card ${roleChoice === "teacher" ? "is-selected" : ""}`}
-                    onClick={() => setRoleChoice("teacher")}
+                    onClick={() => {
+                      setRoleChoice("teacher");
+                      if (typeof window !== "undefined") {
+                        sessionStorage.setItem("sc_pending_teacher_choice", "1");
+                        window.dispatchEvent(new Event("sc-auth-changed"));
+                      }
+                    }}
                   >
                     <strong>Teacher / Faculty</strong>
                     <span className="muted" style={{ fontSize: "0.84rem" }}>
@@ -330,34 +525,152 @@ export default function OnboardingPage() {
             {step === 1 && (
               <div className="stack">
                 <h1 className="card__title" style={{ margin: 0 }}>
-                  Which college are you in?
+                  Which college or university are you in?
                 </h1>
                 <p className="muted" style={{ margin: 0 }}>
-                  Select your college to load its academic branches and semesters.
+                  Search or select from Indian degree colleges &amp; universities, or add your own.
                 </p>
-                <select
-                  className="select sc-input"
-                  value={collegeId}
-                  onChange={(e) => handleCollegeChange(e.target.value)}
-                >
-                  <option value="">Select college…</option>
-                  {(catalog?.colleges ?? []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.code})
-                    </option>
-                  ))}
-                </select>
+
+                {!customMode ? (
+                  <>
+                    <input
+                      type="text"
+                      className="input sc-input"
+                      placeholder="Type to search college or university (e.g. Vijay Vittala, IIT, AIIMS, RVCE)..."
+                      value={collegeSearch}
+                      onChange={(e) => setCollegeSearch(e.target.value)}
+                    />
+                    <select
+                      className="select sc-input"
+                      value={collegeId}
+                      onChange={(e) => handleCollegeChange(e.target.value)}
+                    >
+                      <option value="">Select college / university…</option>
+                      {filteredColleges.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.code})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setCustomCollegeName(collegeSearch);
+                        setCustomMode(true);
+                      }}
+                    >
+                      + Not listed? Add custom college / university
+                    </button>
+                  </>
+                ) : (
+                  <div className="card stack" style={{ background: "rgba(99, 102, 241, 0.06)" }}>
+                    <label className="sc-field">
+                      <span className="sc-field__label">Institution Name</span>
+                      <input
+                        type="text"
+                        className="input sc-input"
+                        placeholder="e.g. Vijay Vittala Institute of Technology"
+                        value={customCollegeName}
+                        onChange={(e) => setCustomCollegeName(e.target.value)}
+                      />
+                    </label>
+                    <label className="sc-field">
+                      <span className="sc-field__label">Institution Type</span>
+                      <select
+                        className="select sc-input"
+                        value={customCollegeKind}
+                        onChange={(e) =>
+                          setCustomCollegeKind(
+                            e.target.value as "engineering" | "medical" | "multi" | "other",
+                          )
+                        }
+                      >
+                        <option value="engineering">Engineering College</option>
+                        <option value="medical">Medical / Health Sciences</option>
+                        <option value="multi">University / Multi-Stream</option>
+                        <option value="other">Other Degree College</option>
+                      </select>
+                    </label>
+                    <label className="sc-field">
+                      <span className="sc-field__label">Branch / Degree Stream</span>
+                      <input
+                        type="text"
+                        className="input sc-input"
+                        placeholder="e.g. Computer Science & Engineering, MBBS, B.Com"
+                        value={customBranchName}
+                        onChange={(e) => setCustomBranchName(e.target.value)}
+                      />
+                    </label>
+                    <label className="sc-field">
+                      <span className="sc-field__label">Semester Number</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        className="input sc-input"
+                        value={customSemesterNum}
+                        onChange={(e) => setCustomSemesterNum(Number(e.target.value) || 1)}
+                      />
+                    </label>
+                    <div className="row" style={{ gap: "8px" }}>
+                      <button
+                        type="button"
+                        className="btn sc-btn-primary"
+                        disabled={
+                          submitting || !customCollegeName.trim() || !customBranchName.trim()
+                        }
+                        onClick={async () => {
+                          setError(null);
+                          setSubmitting(true);
+                          const res = await createCustomInstitution({
+                            collegeName: customCollegeName.trim(),
+                            kind: customCollegeKind,
+                            branchName: customBranchName.trim(),
+                            semesterNumber: customSemesterNum,
+                          });
+                          setSubmitting(false);
+                          if (!res.ok) {
+                            setError(res.error.message);
+                            return;
+                          }
+                          await loadAll();
+                          setUniversityId(res.data.university.id);
+                          setCollegeId(res.data.college.id);
+                          setBranchId(res.data.branch.id);
+                          setSemesterId(res.data.semester.id);
+                          setSectionId(res.data.section.id);
+                          setCustomMode(false);
+                          setMessage(`Added ${res.data.college.name} — ${res.data.branch.name}`);
+                        }}
+                      >
+                        Save Institution & Select
+                      </button>
+                      <button type="button" className="btn" onClick={() => setCustomMode(false)}>
+                        Back to list
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             {step === 2 && (
               <div className="stack">
                 <h1 className="card__title" style={{ margin: 0 }}>
-                  Select your department / branch
+                  Select your department / branch / stream
                 </h1>
                 <p className="muted" style={{ margin: 0 }}>
-                  This scopes your class timetable, notes, and announcements.
+                  Search across degree branches (engineering, medical, commerce, science, arts,
+                  law).
                 </p>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="Type to search branch (e.g. CSE, ECE, MBBS, B.Com, BCA)..."
+                  value={branchSearch}
+                  onChange={(e) => setBranchSearch(e.target.value)}
+                />
                 <select
                   className="select sc-input"
                   value={branchId}
@@ -481,9 +794,6 @@ export default function OnboardingPage() {
               </div>
 
               <div className="row">
-                <button type="button" className="sc-text-btn" onClick={handleSetupLater}>
-                  Setup later
-                </button>
                 {step + 1 < totalSteps ? (
                   <button type="button" className="btn sc-btn-primary" onClick={handleNextStep}>
                     Continue

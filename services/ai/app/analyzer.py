@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
+from starlette.concurrency import run_in_threadpool
 
 from app.extractors import extract_document
 from app.schemas import (
@@ -18,6 +19,17 @@ from app.schemas import (
 )
 
 PROMPT_VERSION = "v1.0.0"
+
+
+def _clamp_confidence(value: Any) -> float:
+    """Safely parse and clamp LLM confidence to [0.0, 1.0]."""
+    try:
+        parsed = float(value) if value is not None else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+    if parsed != parsed:  # NaN
+        return 0.0
+    return max(0.0, min(1.0, parsed))
 
 
 @dataclass(frozen=True)
@@ -147,7 +159,7 @@ class GeminiAiProviderAdapter:
                 str(parsed.get("generated_filename", request.filename)),
                 request.filename,
             ),
-            confidence=float(parsed.get("confidence", 0.0)),
+            confidence=_clamp_confidence(parsed.get("confidence", 0.0)),
             summary=str(parsed.get("summary", "")),
             events=events,
             model=self._model,
@@ -210,7 +222,7 @@ def _parse_json_analysis(
             str(parsed.get("generated_filename", original_filename)),
             original_filename,
         ),
-        confidence=float(parsed.get("confidence", 0.0)),
+        confidence=_clamp_confidence(parsed.get("confidence", 0.0)),
         summary=str(parsed.get("summary", "")),
         events=events,
         model=model_id,
@@ -337,10 +349,64 @@ class AnthropicAiProviderAdapter:
 
 
 class UnconfiguredAiProviderAdapter:
-    """Fail-closed placeholder when no AI provider key is configured."""
+    """Heuristic filename + extracted-text analyzer when no external LLM key is configured."""
 
     async def analyze(self, request: ProviderAnalysisInput) -> ProviderAnalysisOutput:
-        raise AiProviderError("AI provider is not configured (set AI_PROVIDER and AI_API_KEY)")
+        lower_name = request.filename.lower()
+        lower_text = request.extracted_text.lower()
+        combined = f"{lower_name} {lower_text[:2000]}"
+
+        module_match = re.search(
+            r"\b(?:module|unit|chapter|part)\s*(?:[-:]\s*)?([0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)\b",
+            request.filename + " " + request.extracted_text[:600],
+            flags=re.IGNORECASE,
+        )
+        module_name = module_match.group(0).strip() if module_match else None
+
+        classification = "notes"
+        if any(k in combined for k in ("assignment", "homework", "problem set")):
+            classification = "assignment"
+        elif any(k in combined for k in ("syllabus", "curriculum")):
+            classification = "syllabus"
+        elif any(k in combined for k in ("question paper", "midterm", "semester exam", "qp")):
+            classification = "question_paper"
+        elif "lab" in combined:
+            classification = "lab_manual"
+
+        matched_subject_id: str | None = None
+        for subj in request.context.subjects:
+            s_code = subj.code.lower()
+            s_name = subj.name.lower()
+            if (s_code and s_code in combined) or (s_name and s_name in combined):
+                matched_subject_id = subj.id
+                break
+            # Match partial words (e.g. "Maths" -> "Mathematics")
+            tokens = [t for t in re.split(r"[^a-z0-9]+", lower_name) if len(t) >= 4]
+            if any(t in s_name for t in tokens):
+                matched_subject_id = subj.id
+                break
+
+        has_text = len(request.extracted_text.strip()) >= 40
+        confidence = 0.72 if (matched_subject_id and has_text) else 0.55
+        summary = (
+            request.extracted_text.strip().splitlines()[0][:180]
+            if has_text
+            else f"Uploaded {classification}: {request.filename}"
+        )
+
+        return ProviderAnalysisOutput(
+            is_academic_relevant=True,
+            classification=classification,
+            subject_id=matched_subject_id,
+            subject_resolved=matched_subject_id is not None,
+            module_name=module_name,
+            generated_filename=sanitize_generated_filename(request.filename, request.filename),
+            confidence=confidence,
+            summary=summary,
+            events=[],
+            model="local-heuristic-v1",
+            raw_output={"mode": "heuristic_fallback"},
+        )
 
 
 async def analyze_document_with_adapter(
@@ -348,9 +414,10 @@ async def analyze_document_with_adapter(
     raw_bytes: bytes,
     adapter: AiProviderAdapter,
 ) -> AnalyzeDocumentResponse:
-    """Extract content (first 3 PDF pages, expanding if unclear) and run AI analysis."""
+    """Extract content (3 PDF pages, expanding up to 10) and run AI analysis."""
 
-    extraction = extract_document(
+    extraction = await run_in_threadpool(
+        extract_document,
         raw_bytes,
         kind=request.kind,
         filename=request.filename,
@@ -369,39 +436,46 @@ async def analyze_document_with_adapter(
         )
     )
     pages_analyzed = extraction.pages_extracted
+    page_cursor = extraction.pages_extracted
     combined_text = extraction.text
+    has_more = extraction.has_more_pages
+    max_limit = min(10, request.expanded_pdf_pages)
 
-    # Adaptive PDF expansion: if pages remain and subject/confidence is unclear, analyze more pages.
-    needs_expansion = (
+    # Progressive 1-page-at-a-time PDF expansion up to max 10 pages until full details are resolved.
+    while (
         request.kind == "pdf"
-        and extraction.has_more_pages
+        and has_more
+        and page_cursor < max_limit
         and (
             not result.subject_resolved
             or result.confidence < 0.70
+            or not result.module_name
             or len(combined_text.strip()) < 150
         )
-    )
-    if needs_expansion:
-        extra_count = max(0, request.expanded_pdf_pages - request.initial_pdf_pages)
-        if extra_count > 0:
-            more = extract_document(
-                raw_bytes,
-                kind="pdf",
-                filename=request.filename,
-                start_page=request.initial_pdf_pages,
-                max_pages=extra_count,
-            )
-            if more.text.strip():
-                combined_text = f"{combined_text}\n\n{more.text}".strip()
-                pages_analyzed += more.pages_extracted
-                result = await adapter.analyze(
-                    ProviderAnalysisInput(
-                        filename=request.filename,
-                        mime_type=request.mime_type,
-                        extracted_text=combined_text,
-                        context=request.context,
-                    )
+    ):
+        more = await run_in_threadpool(
+            extract_document,
+            raw_bytes,
+            kind="pdf",
+            filename=request.filename,
+            start_page=page_cursor,
+            max_pages=1,
+        )
+        page_cursor += more.pages_extracted
+        has_more = more.has_more_pages
+        if more.text.strip():
+            pages_analyzed = page_cursor
+            combined_text = f"{combined_text}\n\n{more.text}".strip()
+            result = await adapter.analyze(
+                ProviderAnalysisInput(
+                    filename=request.filename,
+                    mime_type=request.mime_type,
+                    extracted_text=combined_text,
+                    context=request.context,
                 )
+            )
+        elif more.pages_extracted == 0:
+            break
 
     return AnalyzeDocumentResponse(
         is_academic_relevant=result.is_academic_relevant,

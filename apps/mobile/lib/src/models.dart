@@ -4,6 +4,8 @@ class UserProfile {
   final String name;
   final String role;
   final String? photoUrl;
+  final String? teacherVerificationStatus;
+  final List<String> branchIds;
 
   const UserProfile({
     required this.id,
@@ -11,15 +13,25 @@ class UserProfile {
     required this.name,
     required this.role,
     this.photoUrl,
+    this.teacherVerificationStatus,
+    this.branchIds = const <String>[],
   });
 
+  bool get isVerifiedTeacher =>
+      role == 'teacher' &&
+      (teacherVerificationStatus == 'approved' ||
+          (teacherVerificationStatus == null && branchIds.isNotEmpty));
+
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final rawBranches = json['branchIds'] as List<dynamic>? ?? <dynamic>[];
     return UserProfile(
       id: json['id'] as String? ?? '',
       email: json['email'] as String? ?? '',
       name: json['name'] as String? ?? 'User',
       role: json['role'] as String? ?? 'student',
       photoUrl: json['photoUrl'] as String?,
+      teacherVerificationStatus: json['teacherVerificationStatus'] as String?,
+      branchIds: rawBranches.map((e) => e.toString()).toList(),
     );
   }
 }

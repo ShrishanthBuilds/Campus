@@ -8,7 +8,7 @@
  * The role list mirrors AGENTS.md §4 exactly.
  */
 
-export const ROLES = ["admin", "hod", "teacher", "student"] as const;
+export const ROLES = ["admin", "hod", "teacher", "cr", "student"] as const;
 
 export type Role = (typeof ROLES)[number];
 

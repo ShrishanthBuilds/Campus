@@ -1,8 +1,10 @@
 import { parse as parseCookie } from "cookie";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
+import type { AuthPrincipal } from "@smartcampus/auth";
 import { failure } from "@smartcampus/contracts";
 import {
   findActiveSessionByToken,
+  PrincipalResolutionError,
   resolvePrincipal,
   type PrismaClient,
 } from "@smartcampus/database";
@@ -54,8 +56,48 @@ export interface SessionMiddlewareOptions {
  * Invalid, expired, revoked, or suspended/deactivated sessions leave `req.auth`
  * unset so protected routes fail closed with `401 UNAUTHORIZED`.
  */
+interface CachedSession {
+  readonly userId: string;
+  readonly sessionId: string;
+  readonly principal: AuthPrincipal;
+  readonly cacheUntil: number;
+}
+
+const SESSION_CACHE_TTL_MS = 3_000;
+const MAX_CACHE_ENTRIES = 500;
+
 export function createSessionMiddleware(options: SessionMiddlewareOptions): RequestHandler {
   const nowFn = options.now ?? (() => new Date());
+  const cache = new Map<string, CachedSession>();
+  const inflight = new Map<string, Promise<CachedSession | null>>();
+
+  async function resolveWithRetry(token: string, now: Date): Promise<CachedSession | null> {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const session = await findActiveSessionByToken(options.prisma, token, now);
+        if (session === null) {
+          return null;
+        }
+        const principal = await resolvePrincipal(options.prisma, session.userId);
+        return {
+          userId: session.userId,
+          sessionId: session.id,
+          principal,
+          cacheUntil: Date.now() + SESSION_CACHE_TTL_MS,
+        };
+      } catch (err) {
+        if (err instanceof PrincipalResolutionError) {
+          return null;
+        }
+        lastErr = err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 35));
+        }
+      }
+    }
+    throw lastErr;
+  }
 
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     const extracted = extractSessionToken(req, options.sessionCookieName);
@@ -64,21 +106,53 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
       return;
     }
 
+    if (req.method === "POST" && req.path === "/auth/logout") {
+      cache.delete(extracted.token);
+    } else {
+      const hit = cache.get(extracted.token);
+      if (hit !== undefined && hit.cacheUntil > Date.now()) {
+        const authReq = req as AuthenticatedRequest;
+        authReq.auth = {
+          userId: hit.userId,
+          sessionId: hit.sessionId,
+          authMethod: extracted.authMethod,
+        };
+        authReq.principal = hit.principal;
+        next();
+        return;
+      }
+    }
+
     try {
-      const session = await findActiveSessionByToken(options.prisma, extracted.token, nowFn());
-      if (session === null) {
+      let pending = inflight.get(extracted.token);
+      if (pending === undefined) {
+        pending = resolveWithRetry(extracted.token, nowFn()).finally(() => {
+          inflight.delete(extracted.token);
+        });
+        inflight.set(extracted.token, pending);
+      }
+
+      const resolved = await pending;
+      if (resolved === null) {
+        cache.delete(extracted.token);
         next();
         return;
       }
 
-      const principal = await resolvePrincipal(options.prisma, session.userId);
+      if (!(req.method === "POST" && req.path === "/auth/logout")) {
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+          cache.clear();
+        }
+        cache.set(extracted.token, resolved);
+      }
+
       const authReq = req as AuthenticatedRequest;
       authReq.auth = {
-        userId: session.userId,
-        sessionId: session.id,
+        userId: resolved.userId,
+        sessionId: resolved.sessionId,
         authMethod: extracted.authMethod,
       };
-      authReq.principal = principal;
+      authReq.principal = resolved.principal;
       next();
     } catch {
       // Unknown, deactivated, or suspended user — fail closed.

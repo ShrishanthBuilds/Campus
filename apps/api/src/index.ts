@@ -28,9 +28,12 @@ import { createAdminAiRouter } from "./routes/admin-ai.js";
 import { createAdminWhatsAppRouter } from "./routes/admin-whatsapp.js";
 import { createAdminRouter } from "./routes/admin.js";
 import { createApprovalsRouter } from "./routes/approvals.js";
+import { createAssistantRouter } from "./routes/assistant.js";
+import { createAssociationsRouter } from "./routes/associations.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createEventsRouter } from "./routes/events.js";
 import { createFilesRouter } from "./routes/files.js";
+import { createFriendsRouter } from "./routes/friends.js";
 import { createLibraryRouter } from "./routes/library.js";
 import { createNotificationsRouter } from "./routes/notifications.js";
 import { createOnboardingRouter } from "./routes/onboarding.js";
@@ -100,6 +103,11 @@ function main(): void {
     sessionTtlHours: config.auth.sessionTtlHours,
     oauthTransactionTtlMinutes: config.auth.oauthTransactionTtlMinutes,
     isProduction: config.nodeEnv === "production",
+    rateLimit: {
+      windowSeconds: config.auth.rateLimit.windowSeconds,
+      maxIp: config.auth.rateLimit.maxIp,
+      maxEmail: config.auth.rateLimit.maxEmail,
+    },
   });
 
   const onboardingRouter = createOnboardingRouter({ prisma, webOrigin: config.api.webOrigin });
@@ -185,12 +193,25 @@ function main(): void {
     webOrigin: config.api.webOrigin,
     pushAdapter,
   });
+  const associationsRouter = createAssociationsRouter({
+    prisma,
+    webOrigin: config.api.webOrigin,
+    pushAdapter,
+  });
+  const friendsRouter = createFriendsRouter({
+    prisma,
+    webOrigin: config.api.webOrigin,
+  });
+  const assistantRouter = createAssistantRouter({
+    prisma,
+    webOrigin: config.api.webOrigin,
+  });
   const whatsappWebhookRouter = createWhatsAppWebhookRouter({
     prisma,
     verifyToken:
       process.env["WHATSAPP_VERIFY_TOKEN"] ?? process.env["WHATSAPP_WEBHOOK_VERIFY_TOKEN"],
     appSecret: process.env["WHATSAPP_APP_SECRET"],
-    isProduction: config.nodeEnv === "production",
+    isProduction: config.nodeEnv !== "development",
     outbound: whatsappOutbound,
     pushAdapter,
     ingestion: ingestionService,
@@ -228,6 +249,9 @@ function main(): void {
       libraryRouter,
       eventsRouter,
       notificationsRouter,
+      associationsRouter,
+      friendsRouter,
+      assistantRouter,
       whatsappLinkRouter,
       whatsappWebhookRouter,
     ],

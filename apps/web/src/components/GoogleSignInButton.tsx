@@ -6,10 +6,12 @@ import { prepareGoogleSignIn } from "../lib/api";
 export function GoogleSignInButton({
   label = "Sign in with Google",
   fullWidth = false,
+  nextPath = null,
   style,
 }: {
   readonly label?: string;
   readonly fullWidth?: boolean;
+  readonly nextPath?: string | null;
   readonly style?: CSSProperties;
 }) {
   const [pending, setPending] = useState(false);
@@ -26,14 +28,17 @@ export function GoogleSignInButton({
   }, []);
 
   async function handleClick() {
-    if (pending) return;
+    if (pending || redirectTimerRef.current !== null) return;
     setPending(true);
     setCopied(false);
     try {
+      if (nextPath && typeof window !== "undefined") {
+        sessionStorage.setItem("sc_post_login_next", nextPath);
+      }
       const url = await prepareGoogleSignIn();
       setGoogleUrl(url);
-      setPending(false);
       redirectTimerRef.current = window.setTimeout(() => {
+        redirectTimerRef.current = null;
         window.location.assign(url);
       }, 1600);
     } catch {

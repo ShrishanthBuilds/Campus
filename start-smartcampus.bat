@@ -29,17 +29,27 @@ if errorlevel 1 (
     echo [1/4] PostgreSQL ^(port 51214^) is already running.
 )
 
-:: Ensure database migrations are up to date
+:: Ensure database migrations and Indian institution catalog are up to date
 echo [DB] Verifying Prisma migrations...
-call npm run db:migrate >nul 2>&1
+call npm run db:migrate
 if errorlevel 1 (
-    echo [ERROR] Prisma migration check failed. Run "npm run db:migrate" to inspect.
+    echo [ERROR] Prisma migration check failed. Check the output above.
     pause
     exit /b 1
 )
+echo [DB] Ensuring Indian colleges and branches catalog...
+call npx tsx packages/database/src/seed-india-catalog.ts
 
-:: 2. Build if production artifacts are missing
-if not exist "apps\api\dist\index.js" (
+:: 2. Build if production artifacts are missing or --rebuild was passed
+if /i "%~1"=="--rebuild" (
+    echo [Build] Rebuilding all packages, API, and Web app...
+    call npm run build
+    if errorlevel 1 (
+        echo [ERROR] Build failed.
+        pause
+        exit /b 1
+    )
+) else if not exist "apps\api\dist\index.js" (
     echo [Build] Building solution ^(apps\api\dist\index.js not found^)...
     call npm run build
     if errorlevel 1 (
@@ -83,7 +93,7 @@ if errorlevel 1 (
 powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:3000/' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { exit 0 } } catch {}; exit 1" >nul 2>&1
 if errorlevel 1 (
     echo [4/4] Starting Next.js Web app ^(http://localhost:3000^)...
-    start "SmartCampus Web (3000)" /min /D "%~dp0apps\web" cmd /k "npx next start -H localhost -p 3000"
+    start "SmartCampus Web (3000)" /min /D "%~dp0apps\web" cmd /k "npx next start -p 3000"
 ) else (
     echo [4/4] Next.js Web app ^(port 3000^) is already running.
 )

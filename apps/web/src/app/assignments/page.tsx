@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { AuthenticatedUser, EventDto, LibraryResourceDto } from "@smartcampus/contracts";
 import { fetchCurrentUser, fetchEvents, fetchLibraryResources } from "../../lib/api";
-import { SignInButton } from "../../components/SignInButton";
 import { DEMO_EVENTS, DEMO_NOTES } from "../../lib/demo-data";
 
 export default function AssignmentsPage() {
@@ -58,7 +57,6 @@ export default function AssignmentsPage() {
             <h2 className="card__title" style={{ margin: 0 }}>
               Demo Assignments <span className="badge badge--pending">Demo Preview</span>
             </h2>
-            <SignInButton />
           </div>
           {DEMO_EVENTS.filter((e) => e.type === "assignment").map((ev) => (
             <div key={ev.id} className="list-item">

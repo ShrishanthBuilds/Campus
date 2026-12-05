@@ -585,6 +585,23 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         const dayOfWeek = dayMap[dayToken] ?? Number(dayToken);
         const [sh, sm] = match[2]!.split(":").map(Number);
         const [eh, em] = match[3]!.split(":").map(Number);
+        if (
+          sh === undefined ||
+          sm === undefined ||
+          eh === undefined ||
+          em === undefined ||
+          sh < 0 ||
+          sh > 23 ||
+          eh < 0 ||
+          eh > 23 ||
+          sm < 0 ||
+          sm > 59 ||
+          em < 0 ||
+          em > 59 ||
+          sh * 60 + sm >= eh * 60 + em
+        ) {
+          continue;
+        }
         const subjectLabel = match[4]!.trim();
         const matchedSubject = subjects.find(
           (s) =>

@@ -36,6 +36,7 @@
     "dev:api": "npm run dev --workspace @smartcampus/api",
     "dev:web": "npm run dev --workspace @smartcampus/web",
     "dev:ai": "npm --prefix services/ai run dev",
+    "desktop:start": "npm --prefix apps/desktop start",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",

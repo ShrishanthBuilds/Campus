@@ -554,6 +554,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           branchId: existing.branchId,
           subjectId: existing.subjectId ?? undefined,
           sectionId: existing.sectionId ?? undefined,
+          ownerId: existing.createdById,
         });
 
         await options.prisma.event.delete({ where: { id: params.id } });

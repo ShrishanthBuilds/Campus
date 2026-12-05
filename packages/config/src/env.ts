@@ -58,6 +58,10 @@ export const envSchema = z.object({
   OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(300).default(60),
   OTP_MAX_RESENDS: z.coerce.number().int().min(1).max(10).default(3),
+
+  AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(10).max(86_400).default(900),
+  AUTH_RATE_LIMIT_MAX_IP: z.coerce.number().int().min(1).max(1_000).default(30),
+  AUTH_RATE_LIMIT_MAX_EMAIL: z.coerce.number().int().min(1).max(500).default(10),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

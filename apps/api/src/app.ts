@@ -8,6 +8,7 @@ import express, {
 } from "express";
 import { AuthorizationError, UnauthenticatedError } from "@smartcampus/auth";
 import { failure, type ApiFailure } from "@smartcampus/contracts";
+import { AiServiceUnavailableError } from "@smartcampus/ingest";
 import {
   InvalidStorageKeyError,
   IntegrityCheckFailedError,
@@ -78,6 +79,11 @@ export function createApp(options: AppOptions): Express {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    if (process.env["NODE_ENV"] === "production") {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
     next();
   });
 
@@ -150,6 +156,12 @@ export function createApp(options: AppOptions): Express {
     if (err instanceof ApiError) {
       const body: ApiFailure = failure(err.code, err.message, err.details, requestId);
       res.status(err.status).json(body);
+      return;
+    }
+
+    if (err instanceof AiServiceUnavailableError) {
+      const body: ApiFailure = failure("INTERNAL_ERROR", err.message, undefined, requestId);
+      res.status(503).json(body);
       return;
     }
 

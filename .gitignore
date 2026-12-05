@@ -181,6 +181,7 @@ gitleaks-report.*
 .flutter-plugins
 .flutter-plugins-dependencies
 packages/flutter_tools/
+**/local.properties
 
 # -----------------------------------------------------------------------------
 # 9. IDE / editor

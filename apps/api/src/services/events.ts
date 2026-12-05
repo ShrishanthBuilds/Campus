@@ -86,6 +86,7 @@ export async function listVisibleEvents(
     subject: "subjectId",
     section: "sectionId",
     semester: "semesterId",
+    owner: "createdById",
     nullable: ["subject", "section"],
   });
 

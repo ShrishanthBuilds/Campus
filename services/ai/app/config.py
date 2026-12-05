@@ -25,11 +25,17 @@ class Settings(BaseSettings):
     ai_service_host: str = Field(default="127.0.0.1")
     ai_service_port: int = Field(default=8000)
     log_level: str = Field(default="info")
+    node_env: str = Field(default="development")
+    ai_internal_token: str | None = Field(default=None)
+    ai_max_payload_bytes: int = Field(default=26_214_400)
 
     # Provider details. No provider is wired up in Phase 1B.
     ai_provider: str | None = Field(default=None)
     ai_model: str | None = Field(default=None)
     ai_api_key: str | None = Field(default=None)
+    default_gemini_model: str = Field(default="gemini-2.5-flash")
+    default_anthropic_model: str = Field(default="claude-3-5-sonnet-latest")
+    default_openai_compat_model: str = Field(default="llama-3.3-70b-versatile")
 
 
 @lru_cache(maxsize=1)
@@ -49,4 +55,5 @@ def describe_settings(settings: Settings) -> dict[str, str]:
         "ai_provider": settings.ai_provider or "(unset)",
         "ai_model": settings.ai_model or "(unset)",
         "ai_api_key": "[redacted]" if settings.ai_api_key else "(unset)",
+        "ai_internal_token": "[redacted]" if settings.ai_internal_token else "(unset)",
     }

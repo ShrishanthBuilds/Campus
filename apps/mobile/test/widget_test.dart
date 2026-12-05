@@ -20,6 +20,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('SmartCampus AI'), findsWidgets);
+    expect(find.text('Login'), findsWidgets);
     expect(find.text('Sign in with Google'), findsOneWidget);
   });
 
@@ -110,8 +111,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome, Aarav Sharma'), findsOneWidget);
-    expect(find.textContaining('Data Structures'), findsOneWidget);
-    expect(find.text('Winter Hackathon'), findsOneWidget);
+    expect(find.text('Your Academic Statistics'), findsOneWidget);
+    expect(find.text('Live / Upcoming Classes'), findsOneWidget);
+    expect(find.text('Upcoming Events'), findsOneWidget);
+    expect(find.text('Class Notes Available'), findsOneWidget);
+    expect(find.text('Unread Alerts'), findsOneWidget);
     expect(find.text('Academic Calendar'), findsNothing);
   });
 }

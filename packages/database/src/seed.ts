@@ -22,6 +22,11 @@ export const ROLE_DEFINITIONS = [
     description: "Teacher — assigned subjects, sections and semesters.",
   },
   {
+    name: "cr",
+    description:
+      "Class Representative — works under a teacher for a class without access to private student details or class stats.",
+  },
+  {
     name: "student",
     description: "Student — the enrolled class and its subjects.",
   },

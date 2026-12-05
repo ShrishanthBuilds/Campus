@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { AdminTelemetryPayload, AuthenticatedUser } from "@smartcampus/contracts";
 import { fetchAdminTelemetry } from "../lib/api";
+import { useContainerReveal } from "../lib/useReveal";
+import { AnimatedCounter } from "./AnimatedCounter";
 import { LoadingScreen } from "./LoadingScreen";
 
 export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser }) {
   const [telemetry, setTelemetry] = useState<AdminTelemetryPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const containerRef = useContainerReveal(loading);
 
   useEffect(() => {
     let active = true;
@@ -55,8 +58,8 @@ export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser 
   const maxLatency = Math.max(1, ...telemetry.apps.map((a) => a.latencyMs ?? 0));
 
   return (
-    <div className="stack">
-      <section className="card sc-hero-card sc-enter">
+    <div className="stack" ref={containerRef}>
+      <section className="card sc-hero-card sc-enter sc-hover-lift">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <h1 className="card__title" style={{ margin: 0 }}>
@@ -86,32 +89,39 @@ export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser 
 
       {/* Role & Approval Summary Cards */}
       <div className="sc-stat-grid sc-enter sc-enter--d1">
-        <div className="card sc-stat-card sc-stat-card--blue">
+        <div className="card sc-stat-card sc-stat-card--blue sc-hover-lift">
           <div className="sc-stat-card__label">Total Users</div>
-          <div className="sc-stat-card__value">{totalUsers}</div>
+          <div className="sc-stat-card__value">
+            <AnimatedCounter value={totalUsers} />
+          </div>
           <div className="muted" style={{ fontSize: "0.8rem" }}>
             {telemetry.statusCounts.active} active · {telemetry.statusCounts.suspended} suspended
           </div>
         </div>
-        <div className="card sc-stat-card sc-stat-card--green">
+        <div className="card sc-stat-card sc-stat-card--green sc-hover-lift">
           <div className="sc-stat-card__label">Students</div>
-          <div className="sc-stat-card__value">{telemetry.roleCounts.student}</div>
+          <div className="sc-stat-card__value">
+            <AnimatedCounter value={telemetry.roleCounts.student} />
+          </div>
           <div className="muted" style={{ fontSize: "0.8rem" }}>
             {telemetry.pendingApprovals.students} pending verification
           </div>
         </div>
-        <div className="card sc-stat-card sc-stat-card--amber">
+        <div className="card sc-stat-card sc-stat-card--amber sc-hover-lift">
           <div className="sc-stat-card__label">Teachers &amp; Head Teachers</div>
           <div className="sc-stat-card__value">
-            {telemetry.roleCounts.teacher} / {telemetry.roleCounts.hod}
+            <AnimatedCounter value={telemetry.roleCounts.teacher} /> /{" "}
+            <AnimatedCounter value={telemetry.roleCounts.hod} />
           </div>
           <div className="muted" style={{ fontSize: "0.8rem" }}>
             {telemetry.pendingApprovals.teachers} teacher requests pending
           </div>
         </div>
-        <div className="card sc-stat-card sc-stat-card--red">
+        <div className="card sc-stat-card sc-stat-card--red sc-hover-lift">
           <div className="sc-stat-card__label">Recent User Errors</div>
-          <div className="sc-stat-card__value">{telemetry.recentErrorsByUser.length}</div>
+          <div className="sc-stat-card__value">
+            <AnimatedCounter value={telemetry.recentErrorsByUser.length} />
+          </div>
           <div className="muted" style={{ fontSize: "0.8rem" }}>
             AI success: {telemetry.aiSummary.successRatePct}% · Fallbacks:{" "}
             {telemetry.aiSummary.fallbackCount}

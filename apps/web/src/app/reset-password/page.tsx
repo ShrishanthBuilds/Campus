@@ -60,7 +60,7 @@ function ResetPasswordForm() {
         {doneMessage ? (
           <div className="stack" style={{ marginTop: "1rem" }}>
             <div className="sc-alert sc-alert--success">{doneMessage}</div>
-            <Link className="btn sc-btn-primary" href="/">
+            <Link className="btn sc-btn-primary" href="/signin">
               Continue to Sign In
             </Link>
           </div>
@@ -103,7 +103,7 @@ function ResetPasswordForm() {
             {error && <div className="sc-alert sc-alert--error">{error}</div>}
 
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <Link className="sc-text-btn" href="/">
+              <Link className="sc-text-btn" href="/signin">
                 Back to sign in
               </Link>
               <button type="submit" className="btn sc-btn-primary" disabled={submitting || !token}>

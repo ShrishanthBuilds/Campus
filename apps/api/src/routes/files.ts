@@ -12,7 +12,7 @@ import {
 import type { FileStorageService } from "@smartcampus/storage";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireCapability, type AuthenticatedRequest } from "../authz/authorize.js";
-import { BadRequestError, NotFoundError } from "../lib/errors.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../lib/errors.js";
 import { validate, validated } from "../lib/validation.js";
 import { toFileRecordDto, type IngestionPipelineService } from "../services/ingestion.js";
 
@@ -61,6 +61,9 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
     upload.single("file"),
     async (req, res) => {
       const principal = (req as AuthenticatedRequest).principal!;
+      if (principal.role !== "cr" && principal.role !== "teacher") {
+        throw new ForbiddenError("Only class representatives (CR) and teachers can upload notes");
+      }
       const uploaded = req.file;
       if (uploaded === undefined) {
         throw new BadRequestError('Missing multipart file field "file"');

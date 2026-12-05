@@ -12,7 +12,14 @@ import { GoogleSignInButton } from "./GoogleSignInButton";
 
 type AuthMode = "login" | "signup" | "forgot";
 
-export function AuthSignInPanel() {
+function getSafeNextPath(raw: string | null): string | null {
+  if (!raw) return null;
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  if (raw.startsWith("/signin")) return null;
+  return raw;
+}
+
+export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: string | null }) {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>("login");
   const [name, setName] = useState("");
@@ -61,10 +68,14 @@ export function AuthSignInPanel() {
         setError(res.error.message);
         return;
       }
+      if ("message" in res.data && typeof res.data.message === "string") {
+        setNotice(res.data.message);
+        return;
+      }
       sessionStorage.removeItem("sc_guest_demo");
       sessionStorage.removeItem("sc_onboarding_deferred");
-      router.push("/onboarding");
-      router.refresh();
+      const safeNext = getSafeNextPath(nextPath);
+      window.location.assign(safeNext ?? "/onboarding");
       return;
     }
 
@@ -76,9 +87,13 @@ export function AuthSignInPanel() {
     }
 
     sessionStorage.removeItem("sc_guest_demo");
+    const safeNext = getSafeNextPath(nextPath);
+    if (safeNext) {
+      window.location.assign(safeNext);
+      return;
+    }
     if (res.data.needsOnboarding && !sessionStorage.getItem("sc_onboarding_deferred")) {
-      router.push("/onboarding");
-      router.refresh();
+      window.location.assign("/onboarding");
       return;
     }
     window.location.assign("/");
@@ -220,7 +235,7 @@ export function AuthSignInPanel() {
         <span>or</span>
       </div>
 
-      <GoogleSignInButton fullWidth />
+      <GoogleSignInButton fullWidth nextPath={getSafeNextPath(nextPath)} />
 
       <button
         type="button"

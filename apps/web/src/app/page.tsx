@@ -17,9 +17,13 @@ import {
   fetchRelevantResources,
 } from "../lib/api";
 import { AdminHomeDashboard } from "../components/AdminHomeDashboard";
+import { AnimatedCounter } from "../components/AnimatedCounter";
 import { LoadingScreen } from "../components/LoadingScreen";
-import { SignInButton } from "../components/SignInButton";
+import { TiltCard } from "../components/TiltCard";
+import { LazySceneHost } from "../components/three/LazySceneHost";
 import { DEMO_CLASSES, DEMO_EVENTS, DEMO_NOTES } from "../lib/demo-data";
+import { useParallax } from "../lib/useParallax";
+import { useContainerReveal } from "../lib/useReveal";
 
 export default function HomePage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
@@ -28,10 +32,14 @@ export default function HomePage() {
   const [events, setEvents] = useState<EventDto[]>([]);
   const [notes, setNotes] = useState<LibraryResourceDto[]>([]);
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const containerRef = useContainerReveal(loading);
+  const parallaxRef = useParallax<HTMLDivElement>();
 
   useEffect(() => {
     let active = true;
-    void fetchCurrentUser().then(async (result) => {
+    async function loadHome() {
+      const result = await fetchCurrentUser();
       if (!active) return;
       if (!result.ok) {
         setUser(null);
@@ -49,11 +57,18 @@ export default function HomePage() {
       if (ttRes.ok) setNowClasses(ttRes.data);
       if (evRes.ok) setEvents(evRes.data.events);
       if (notesRes.ok) setNotes(notesRes.data.relevant.slice(0, 4));
-      if (notifRes.ok) setNotifications(notifRes.data.notifications);
+      if (notifRes.ok) {
+        setNotifications(notifRes.data.notifications);
+        setUnreadCount(notifRes.data.unreadCount);
+      }
       setLoading(false);
-    });
+    }
+    void loadHome();
+    const onRoleSync = () => void loadHome();
+    window.addEventListener("sc-role-synced", onRoleSync);
     return () => {
       active = false;
+      window.removeEventListener("sc-role-synced", onRoleSync);
     };
   }, []);
 
@@ -63,28 +78,37 @@ export default function HomePage() {
 
   if (user === null) {
     return (
-      <div className="stack">
-        <section className="card sc-hero-card sc-enter">
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-            <div className="sc-auth-brand">
-              <div className="sc-brand-dot" aria-hidden="true">
-                S
-              </div>
-              <div>
-                <h1 className="card__title" style={{ fontSize: "1.35rem", margin: 0 }}>
-                  SmartCampus AI
-                </h1>
-                <div className="muted" style={{ fontSize: "0.85rem" }}>
-                  Demo Preview · Live Timetable, AI Notes &amp; Events
+      <div className="stack" ref={containerRef}>
+        <div ref={parallaxRef} className="sc-parallax">
+          <LazySceneHost
+            scene="home"
+            className="sc-scene-home"
+            style={{ marginBottom: "0.9rem" }}
+          />
+          <TiltCard className="card sc-hero-card sc-enter" floatIdle>
+            <div
+              className="row sc-tilt__layer"
+              style={{ justifyContent: "space-between", alignItems: "center" }}
+            >
+              <div className="sc-auth-brand">
+                <div className="sc-brand-dot" aria-hidden="true">
+                  S
+                </div>
+                <div>
+                  <h1 className="card__title" style={{ fontSize: "1.35rem", margin: 0 }}>
+                    SmartCampus AI
+                  </h1>
+                  <div className="muted" style={{ fontSize: "0.85rem" }}>
+                    Demo Preview · Live Timetable, AI Notes &amp; Events
+                  </div>
                 </div>
               </div>
             </div>
-            <SignInButton />
-          </div>
-        </section>
+          </TiltCard>
+        </div>
 
         <div className="grid-2 sc-enter sc-enter--d1">
-          <section className="card stack">
+          <TiltCard className="card stack sc-hover-lift">
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <h2 className="card__title" style={{ margin: 0 }}>
                 Demo Timetable
@@ -105,9 +129,9 @@ export default function HomePage() {
                 </div>
               </div>
             ))}
-          </section>
+          </TiltCard>
 
-          <section className="card stack">
+          <TiltCard className="card stack sc-hover-lift">
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <h2 className="card__title" style={{ margin: 0 }}>
                 Demo Notes &amp; Events
@@ -132,7 +156,7 @@ export default function HomePage() {
                 </div>
               </div>
             ))}
-          </section>
+          </TiltCard>
         </div>
       </div>
     );
@@ -143,38 +167,131 @@ export default function HomePage() {
   }
 
   const isStaff = user.role === "teacher" || user.role === "hod";
+  const isStudent = user.role === "student" || user.role === "cr";
+
+  if (isStudent) {
+    const activeClasses = (nowClasses?.currentClass ? 1 : 0) + (nowClasses?.nextClass ? 1 : 0);
+    return (
+      <div className="stack" ref={containerRef}>
+        <LazySceneHost scene="home" className="sc-scene-home" />
+        <TiltCard className="card sc-enter sc-hover-lift">
+          <div
+            className="row sc-tilt__layer"
+            style={{ justifyContent: "space-between", alignItems: "center" }}
+          >
+            <div className="row" style={{ alignItems: "center" }}>
+              {user.photoUrl ? (
+                <img
+                  className="avatar"
+                  src={user.photoUrl}
+                  alt={user.name}
+                  referrerPolicy="no-referrer"
+                />
+              ) : null}
+              <div>
+                <h1 className="card__title" style={{ margin: 0 }}>
+                  {user.name}
+                </h1>
+                <div className="muted" style={{ fontSize: "0.85rem" }}>
+                  {user.email} · {user.role.toUpperCase()}
+                </div>
+              </div>
+            </div>
+            {user.role === "cr" ? (
+              <Link className="btn sc-btn-primary" href="/notes">
+                Upload Class Notes
+              </Link>
+            ) : null}
+          </div>
+        </TiltCard>
+
+        <section className="card sc-enter sc-enter--d1">
+          <h2 className="card__title" style={{ marginTop: 0 }}>
+            Your Academic Statistics
+          </h2>
+          <div className="sc-stat-grid">
+            <Link href="/timetable" className="sc-stat-card">
+              <div className="sc-stat-card__value">
+                <AnimatedCounter value={activeClasses} />
+              </div>
+              <div className="sc-stat-card__label">Live / Upcoming Classes</div>
+            </Link>
+            <Link href="/events" className="sc-stat-card">
+              <div className="sc-stat-card__value">
+                <AnimatedCounter value={events.length} />
+              </div>
+              <div className="sc-stat-card__label">Upcoming Events</div>
+            </Link>
+            <Link href="/notes" className="sc-stat-card">
+              <div className="sc-stat-card__value">
+                <AnimatedCounter value={notes.length} />
+              </div>
+              <div className="sc-stat-card__label">Class Notes Available</div>
+            </Link>
+            <Link href="/notifications" className="sc-stat-card">
+              <div className="sc-stat-card__value">
+                <AnimatedCounter value={unreadCount} />
+              </div>
+              <div className="sc-stat-card__label">Unread Alerts</div>
+            </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
-    <div className="stack">
-      <section className="card sc-enter">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+    <div className="stack" ref={containerRef}>
+      <LazySceneHost scene="home" className="sc-scene-home" />
+      <TiltCard className="card sc-enter sc-hover-lift">
+        <div
+          className="row sc-tilt__layer"
+          style={{ justifyContent: "space-between", alignItems: "center" }}
+        >
           <div className="row" style={{ alignItems: "center" }}>
-            {user.photoUrl ? <img className="avatar" src={user.photoUrl} alt={user.name} /> : null}
+            {user.photoUrl ? (
+              <img
+                className="avatar"
+                src={user.photoUrl}
+                alt={user.name}
+                referrerPolicy="no-referrer"
+              />
+            ) : null}
             <div>
               <h1 className="card__title" style={{ margin: 0 }}>
                 {user.name}
               </h1>
               <div className="muted" style={{ fontSize: "0.85rem" }}>
-                {user.email} · <code>{user.role}</code>
+                {user.email}
               </div>
             </div>
           </div>
           {isStaff && (
             <div className="row">
-              <Link className="btn sc-btn-primary" href="/notes">
-                Upload Notes
-              </Link>
+              {user.role === "teacher" && (
+                <Link className="btn sc-btn-primary" href="/notes">
+                  Upload Notes
+                </Link>
+              )}
               <Link className="btn btn--secondary" href="/approvals">
                 Approvals
               </Link>
+              {user.role === "teacher" && (
+                <Link className="btn btn--secondary" href="/onboarding#hod-request">
+                  Request HOD
+                </Link>
+              )}
             </div>
           )}
         </div>
-      </section>
+      </TiltCard>
 
       {/* MAIN FEATURE: Live Timetable */}
-      <section className="card sc-hero-card sc-enter sc-enter--d1">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+      <TiltCard className="card sc-hero-card sc-enter sc-enter--d1" floatIdle>
+        <div
+          className="row sc-tilt__layer"
+          style={{ justifyContent: "space-between", alignItems: "center" }}
+        >
           <div>
             <span className="badge badge--ok">Main Feature</span>
             <h2 className="card__title" style={{ margin: "0.35rem 0 0" }}>
@@ -219,11 +336,11 @@ export default function HomePage() {
             )}
           </div>
         </div>
-      </section>
+      </TiltCard>
 
       {/* IMPORTANT & NEEDED FEATURES */}
-      <div className="grid-2 sc-enter sc-enter--d2">
-        <section className="card">
+      <div className="grid-2 sc-reveal">
+        <TiltCard className="card sc-hover-lift">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
             <div>
               <span className="badge badge--pending">Important</span>
@@ -253,9 +370,9 @@ export default function HomePage() {
               ))
             )}
           </div>
-        </section>
+        </TiltCard>
 
-        <section className="card">
+        <TiltCard className="card sc-hover-lift">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
             <div>
               <span className="badge badge--ok">Needed</span>
@@ -294,7 +411,7 @@ export default function HomePage() {
               </div>
             )}
           </div>
-        </section>
+        </TiltCard>
       </div>
     </div>
   );

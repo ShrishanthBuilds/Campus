@@ -1,0 +1,392 @@
+/* 3D depth, glassmorphism, tilt, and fallback posters (MID & HIGH tiers) */
+
+.sc-stage {
+  perspective: 1200px;
+  perspective-origin: 50% 20%;
+}
+
+/* Glassmorphism ONLY on nav bar, modals, and mobile drawer (HIGH tier) */
+html[data-perf="high"] .sc-glass {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+html[data-perf="mid"] .sc-glass,
+html[data-perf="low"] .sc-glass {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--surface) !important;
+}
+
+/* Low-tier 3D reset */
+html[data-perf="low"] .sc-3d,
+html[data-perf="low"] .sc-tilt,
+html[data-perf="low"] .sc-parallax,
+html[data-motion="reduce"] .sc-3d,
+html[data-motion="reduce"] .sc-tilt,
+html[data-motion="reduce"] .sc-parallax {
+  transform: none !important;
+  transform-style: flat !important;
+}
+
+/* Tilt Card */
+.sc-tilt {
+  position: relative;
+  transition:
+    transform var(--dur-med) var(--ease-out),
+    box-shadow var(--dur-med) var(--ease-out);
+  transform-style: preserve-3d;
+}
+
+.sc-tilt__layer {
+  transform: translateZ(28px);
+}
+
+.sc-tilt::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-med) var(--ease-out);
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.22),
+    transparent 65%
+  );
+}
+
+@media (hover: hover) {
+  .sc-tilt:hover::after {
+    opacity: 0.18;
+  }
+}
+
+/* Touch idle float (at most 4 cards, paused on low/reduce) */
+@media (hover: none) {
+  html:not([data-perf="low"]):not([data-motion="reduce"]) .sc-float-idle {
+    animation: scFloatIdle 6s ease-in-out infinite;
+  }
+}
+
+@keyframes scFloatIdle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* 3D Navigation Hover & Drawer Swing */
+@media (hover: hover) {
+  html:not([data-perf="low"]) .sidebar__link:hover {
+    transform: perspective(600px) translateZ(12px) translateX(2px);
+  }
+}
+
+html:not([data-perf="low"]) .sidebar--open {
+  transform-origin: left center;
+  animation: scDrawerSwing var(--dur-med) var(--ease-spring) forwards;
+}
+
+@keyframes scDrawerSwing {
+  from {
+    opacity: 0.85;
+    transform: perspective(900px) rotateY(-10deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateY(0deg);
+  }
+}
+
+/* Parallax hero layer */
+.sc-parallax {
+  transform: translate3d(0, calc(var(--sy, 0) * -0.1px), 0);
+}
+
+/* Timetable 3D card & day flip */
+html:not([data-perf="low"]) .sc-tt-current {
+  box-shadow:
+    0 0 0 2px rgba(20, 184, 166, 0.35),
+    var(--shadow-2);
+  transform: perspective(900px) translateZ(14px);
+}
+
+html:not([data-perf="low"]) .sc-tt-day {
+  animation: scDayFlipIn 320ms var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 6) * 45ms);
+}
+
+@keyframes scDayFlipIn {
+  from {
+    opacity: 0;
+    transform: perspective(900px) rotateX(-14deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg);
+  }
+}
+
+html:not([data-perf="low"]) .sc-tt-slide {
+  animation: scDaySlide 280ms var(--ease-out) both;
+}
+
+@keyframes scDaySlide {
+  from {
+    opacity: 0;
+    transform: perspective(900px) rotateY(12deg) translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateY(0deg) translateX(0);
+  }
+}
+
+/* Notes folder stack effect & bookmark star burst */
+.sc-folder-stack {
+  position: relative;
+}
+
+html:not([data-perf="low"]) .sc-folder-stack::before,
+html:not([data-perf="low"]) .sc-folder-stack::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  pointer-events: none;
+  z-index: -1;
+}
+
+html:not([data-perf="low"]) .sc-folder-stack::before {
+  transform: translate(4px, 4px);
+  opacity: 0.7;
+}
+
+html:not([data-perf="low"]) .sc-folder-stack::after {
+  transform: translate(8px, 8px);
+  opacity: 0.4;
+}
+
+.sc-bookmark-burst {
+  display: inline-block;
+  transition:
+    transform var(--dur-med) var(--ease-spring),
+    opacity var(--dur-fast);
+}
+
+.sc-bookmark-burst.is-bookmarked {
+  transform: scale(1.22);
+}
+
+/* Calendar month 3D page flip & today ring */
+html:not([data-perf="low"]) .sc-cal-flip {
+  backface-visibility: hidden;
+  animation: scMonthFlip 380ms var(--ease-out) both;
+}
+
+@keyframes scMonthFlip {
+  from {
+    opacity: 0.2;
+    transform: perspective(1000px) rotateY(18deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) rotateY(0deg);
+  }
+}
+
+.sc-today-ring {
+  position: relative;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+html:not([data-perf="low"]) .sc-today-ring::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+  animation: scTodayPulse 1.3s var(--ease-out) 3 forwards;
+}
+
+@keyframes scTodayPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+
+/* Assistant chat spring pop & typing dots */
+.sc-chat-bubble {
+  animation: scBubblePop 260ms var(--ease-spring) both;
+}
+
+@keyframes scBubblePop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sc-typing-dots {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.sc-typing-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: scDotBounce 1s infinite ease-in-out;
+}
+
+.sc-typing-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.sc-typing-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes scDotBounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  40% {
+    transform: translateY(-6px);
+    opacity: 1;
+  }
+}
+
+/* WebGL fallback 3D CSS poster */
+.sc-poster {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 30% 30%, rgba(20, 184, 166, 0.24), transparent 60%),
+    radial-gradient(circle at 75% 70%, rgba(99, 102, 241, 0.22), transparent 60%), var(--surface);
+  border: 1px solid var(--border);
+  perspective: 900px;
+}
+
+.sc-poster__shape {
+  position: absolute;
+  border-radius: 20px;
+  opacity: 0.78;
+}
+
+.sc-poster__shape--1 {
+  width: 96px;
+  height: 96px;
+  top: 18%;
+  left: 16%;
+  background: linear-gradient(135deg, #14b8a6, #0f766e);
+  transform: rotateX(22deg) rotateY(-24deg);
+}
+
+.sc-poster__shape--2 {
+  width: 74px;
+  height: 74px;
+  top: 46%;
+  left: 44%;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #6366f1, #14b8a6);
+  transform: translateZ(30px);
+}
+
+.sc-poster__shape--3 {
+  width: 68px;
+  height: 68px;
+  top: 24%;
+  right: 18%;
+  background: linear-gradient(135deg, #f59e0b, #14b8a6);
+  transform: rotateZ(24deg) rotateX(18deg);
+}
+
+.sc-poster__shape--4 {
+  width: 44px;
+  height: 44px;
+  bottom: 18%;
+  left: 28%;
+  border-radius: 12px;
+  background: rgba(20, 184, 166, 0.55);
+  transform: rotateY(32deg);
+}
+
+.sc-poster__shape--5 {
+  width: 52px;
+  height: 52px;
+  bottom: 20%;
+  right: 24%;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.45);
+  transform: rotateX(-20deg);
+}
+
+html:not([data-perf="low"]):not([data-motion="reduce"]) .sc-poster__shape {
+  animation: scPosterFloat 6s ease-in-out infinite alternate;
+}
+
+html:not([data-perf="low"]):not([data-motion="reduce"]) .sc-poster__shape--2 {
+  animation-delay: -1.5s;
+}
+
+html:not([data-perf="low"]):not([data-motion="reduce"]) .sc-poster__shape--3 {
+  animation-delay: -3s;
+}
+
+@keyframes scPosterFloat {
+  from {
+    transform: translateY(-6px) rotateX(16deg) rotateY(-14deg);
+  }
+  to {
+    transform: translateY(8px) rotateX(-12deg) rotateY(16deg);
+  }
+}
+
+/* 3D Scene Hosts */
+.sc-scene-home {
+  width: 100%;
+  height: 320px;
+  border-radius: 16px;
+}
+
+@media (max-width: 640px) {
+  .sc-scene-home {
+    height: 220px;
+  }
+}
+
+.sc-auth-card {
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+html[data-theme="dark"] .sc-auth-card {
+  background: rgba(15, 23, 42, 0.92);
+}

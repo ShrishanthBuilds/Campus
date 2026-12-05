@@ -1,28 +1,52 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 
-function readRootPublicApiBaseUrl(): string | undefined {
-  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
-    return process.env.NEXT_PUBLIC_API_BASE_URL;
-  }
-  const rootEnvPath = path.resolve(process.cwd(), "../../.env");
-  if (!existsSync(rootEnvPath)) return undefined;
-  const lines = readFileSync(rootEnvPath, "utf8").split(/\r?\n/);
-  for (const line of lines) {
-    const match = /^NEXT_PUBLIC_API_BASE_URL=(.+)$/.exec(line.trim());
-    if (match) {
-      return match[1]!.trim();
+/**
+ * Load NEXT_PUBLIC_API_BASE_URL from `apps/web/.env.local` or the monorepo
+ * root `.env` using Node 22's built-in `process.loadEnvFile` (handles quotes,
+ * comments, `export`, and CRLF safely).
+ */
+function resolvePublicApiBaseUrl(): string {
+  if (!process.env.NEXT_PUBLIC_API_BASE_URL) {
+    const rootEnvPath = path.resolve(process.cwd(), "../../.env");
+    if (existsSync(rootEnvPath) && typeof process.loadEnvFile === "function") {
+      try {
+        process.loadEnvFile(rootEnvPath);
+      } catch {
+        // Ignore unreadable .env and fall back to default
+      }
     }
   }
-  return undefined;
+  return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
 }
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   env: {
-    NEXT_PUBLIC_API_BASE_URL: readRootPublicApiBaseUrl() ?? "http://localhost:4000",
+    NEXT_PUBLIC_API_BASE_URL: resolvePublicApiBaseUrl(),
+    NEXT_PUBLIC_ENABLE_3D: process.env.NEXT_PUBLIC_ENABLE_3D ?? "true",
+  },
+  async headers() {
+    const baseHeaders = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+    ];
+    if (process.env.NODE_ENV === "production") {
+      baseHeaders.push({
+        key: "Strict-Transport-Security",
+        value: "max-age=31536000; includeSubDomains",
+      });
+    }
+    return [
+      {
+        source: "/(.*)",
+        headers: baseHeaders,
+      },
+    ];
   },
 };
 

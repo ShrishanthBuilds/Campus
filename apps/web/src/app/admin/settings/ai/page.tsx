@@ -28,7 +28,6 @@ import {
   updateAiProviderKey,
   updateAiTaskRoute,
 } from "../../../../lib/api";
-import { SignInButton } from "../../../../components/SignInButton";
 
 const PROVIDER_LABELS: Record<AiProviderType, string> = {
   groq: "Groq (Recommended)",
@@ -98,11 +97,12 @@ export default function AdminAiSettingsPage() {
       return;
     }
     setOverview(res.data);
-    if (res.data.providers.length > 0 && !selectedProviderId) {
-      setSelectedProviderId(res.data.providers[0]!.id);
+    const firstProvider = res.data.providers[0];
+    if (firstProvider) {
+      setSelectedProviderId((prev) => prev || firstProvider.id);
     }
     setLoading(false);
-  }, [selectedProviderId]);
+  }, []);
 
   useEffect(() => {
     void loadOverview();
@@ -267,10 +267,10 @@ export default function AdminAiSettingsPage() {
     return (
       <section className="card stack">
         <h1 className="card__title">Sign in required</h1>
-        <p className="muted">Sign in with an administrator account to configure AI providers.</p>
-        <div>
-          <SignInButton />
-        </div>
+        <p className="muted">
+          Use the Sign In button in the top-right corner with an administrator account to configure
+          AI providers.
+        </p>
       </section>
     );
   }
@@ -343,42 +343,6 @@ export default function AdminAiSettingsPage() {
           <p className="error-text" style={{ marginTop: "0.5rem" }}>
             {error}
           </p>
-        )}
-
-        {(overview?.recentEvents ?? []).length > 0 && (
-          <div style={{ marginTop: "1rem" }}>
-            <strong>Recent Error Classifications &amp; Fallback Activity</strong>
-            <table className="table" style={{ marginTop: "0.5rem" }}>
-              <thead>
-                <tr>
-                  <th>Provider / Model</th>
-                  <th>Task</th>
-                  <th>Outcome</th>
-                  <th>Fallback</th>
-                  <th>Latency</th>
-                  <th>Correlation ID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(overview?.recentEvents ?? []).slice(0, 15).map((ev) => (
-                  <tr key={ev.id}>
-                    <td>
-                      <code>{ev.providerType}</code> / <code>{ev.modelId}</code>
-                    </td>
-                    <td>{ev.taskType}</td>
-                    <td>
-                      {ev.success ? "Success" : (ev.errorCategory ?? ev.errorCode ?? "Failed")}
-                    </td>
-                    <td>{ev.isFallback ? "Yes" : "No"}</td>
-                    <td>{ev.latencyMs}ms</td>
-                    <td>
-                      <code>{ev.requestId ? ev.requestId.slice(0, 8) : "—"}</code>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         )}
       </section>
 
@@ -515,42 +479,6 @@ export default function AdminAiSettingsPage() {
                 </div>
               </div>
             ))}
-          </div>
-        )}
-
-        {(overview?.recentEvents ?? []).length > 0 && (
-          <div style={{ marginTop: "1rem" }}>
-            <strong>Recent Error Classifications &amp; Fallback Activity</strong>
-            <table className="table" style={{ marginTop: "0.5rem" }}>
-              <thead>
-                <tr>
-                  <th>Provider / Model</th>
-                  <th>Task</th>
-                  <th>Outcome</th>
-                  <th>Fallback</th>
-                  <th>Latency</th>
-                  <th>Correlation ID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(overview?.recentEvents ?? []).slice(0, 15).map((ev) => (
-                  <tr key={ev.id}>
-                    <td>
-                      <code>{ev.providerType}</code> / <code>{ev.modelId}</code>
-                    </td>
-                    <td>{ev.taskType}</td>
-                    <td>
-                      {ev.success ? "Success" : (ev.errorCategory ?? ev.errorCode ?? "Failed")}
-                    </td>
-                    <td>{ev.isFallback ? "Yes" : "No"}</td>
-                    <td>{ev.latencyMs}ms</td>
-                    <td>
-                      <code>{ev.requestId ? ev.requestId.slice(0, 8) : "—"}</code>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         )}
       </section>
@@ -940,6 +868,14 @@ function TaskRouteRow({
     route.fallbackOrder[0]?.providerId ?? "",
   );
   const [fallbackModelId, setFallbackModelId] = useState(route.fallbackOrder[0]?.modelId ?? "");
+
+  useEffect(() => {
+    setIsEnabled(route.isEnabled);
+    setPrimaryProviderId(route.primaryProviderId ?? "");
+    setPrimaryModelId(route.primaryModelId ?? "");
+    setFallbackProviderId(route.fallbackOrder[0]?.providerId ?? "");
+    setFallbackModelId(route.fallbackOrder[0]?.modelId ?? "");
+  }, [route]);
 
   const primaryModels =
     providers.find((p) => p.id === primaryProviderId)?.models.filter((m) => m.isEnabled) ?? [];

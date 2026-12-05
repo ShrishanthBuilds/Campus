@@ -44,6 +44,10 @@ function requireAuthenticatedPrincipal(prisma: PrismaClient) {
       res.status(401).json(failure("UNAUTHORIZED", "Authentication is required"));
       return;
     }
+    if (request.principal !== undefined) {
+      next();
+      return;
+    }
     try {
       request.principal = await resolvePrincipal(prisma, userId);
       next();

@@ -1,0 +1,301 @@
+================================================================================
+SMARTCAMPUS AI — COMPLETE PROJECT ANALYSIS & TECHNICAL REFERENCE (0 TO 100)
+================================================================================
+Generated: 2026-12-05
+Repository Root: C:\Users\mdnik\Downloads\SkillLab
+License: UNLICENSED (Private Monorepo)
+
+--------------------------------------------------------------------------------
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+SmartCampus AI is an AI-powered college information, academic workflow, and
+resource management platform built as a multi-app monorepo. It unifies Web,
+Desktop (Electron), Mobile (Flutter), WhatsApp (Baileys), and an AI
+understanding service behind a single Express REST API and PostgreSQL database.
+
+Core Architecture Principles:
+- Single Source of Truth: One PostgreSQL database accessed exclusively through
+  the Express API (`apps/api`). No frontend or client accesses the DB directly.
+- Strict Server-Side RBAC & Branch/College Scoping: Every authorization check
+  and data scope is enforced on the server via `@smartcampus/auth` and
+  `apps/api` middleware (`requireAuth`, `attachPrincipal`, `requireCapability`).
+- Multi-Provider AI Routing: Configurable 10-provider AI engine with encrypted
+  API keys, per-task model routing, usage logging, and automatic fallback.
+- Safe File Lifecycle: Uploaded files enter `quarantined` status, undergo AI
+  extraction/classification, and only receive a `permanent_key` when accepted.
+- Unified Subject Colour Slots: Each subject owns a deterministic colour slot
+  so it renders consistently across Timetables, Notes, Events, and Calendars.
+
+--------------------------------------------------------------------------------
+2. TECH STACK & VERSIONS (100% VERIFIED FROM MANIFESTS)
+--------------------------------------------------------------------------------
+Runtime & Package Management:
+- Node.js >= 22.0.0, npm@11.19.0 (npm workspaces)
+- TypeScript ^5.9.3, tsx ^4.23.15
+- Prettier ^3.10.2, ESLint ^10.16.0, typescript-eslint ^8.74.0
+
+Database & ORM:
+- PostgreSQL (local dev on port 51214, database `smartcampus`)
+- Prisma 7.10.1 (`@prisma/adapter-pg` driver adapter, `prisma.config.ts`)
+
+Backend API (`@smartcampus/api` — Port 4000):
+- Express ^5.3.0
+- Zod ^4.6.7 (request/response schema validation)
+- Multer ^2.5.0 (multipart file & timetable uploads)
+- Google Auth Library ^11.3.4 (Google OAuth + PKCE)
+- Nodemailer ^10.6.3 (password reset & transactional emails)
+- @whiskeysockets/baileys ^7.0.1 + qrcode ^1.5.4 (WhatsApp WebSocket bot & OTP)
+- Cookie ^0.7.2, CORS ^2.8.6
+
+Web Frontend (`@smartcampus/web` — Port 3000):
+- Next.js ^16.5.0 (App Router + Turbopack)
+- React ^19.3.1, React DOM ^19.3.1
+
+AI Microservice (`smartcampus-ai-service` — Port 8000):
+- Python >= 3.12
+- FastAPI >= 0.115, Uvicorn[standard] >= 0.32, pydantic-settings >= 2.6, httpx
+- Document Parsers: pypdf >= 5.0, python-docx >= 1.1, openpyxl >= 3.1, python-pptx >= 1.0
+- Tooling: pytest, ruff, mypy
+
+Desktop Client (`@smartcampus/desktop`):
+- Electron ^35.0.0 (main.mjs, preload.cjs, offline.html)
+
+Mobile Client (`smartcampus_mobile`):
+- Flutter / Dart SDK >= 3.5.0 < 4.0.0
+- flutter_secure_storage ^9.2.2, http ^1.2.2
+
+--------------------------------------------------------------------------------
+3. MONOREPO WORKSPACE STRUCTURE
+--------------------------------------------------------------------------------
+apps/
+  api/        - Express 5 REST API server (routes, auth, RBAC, AI router, Baileys)
+  web/        - Next.js 16 web application (21 App Router pages + BFF auth proxy)
+  desktop/    - Electron desktop wrapper
+  mobile/     - Flutter mobile application
+packages/
+  auth/       - Roles (`ROLES`), capabilities (`CAPABILITIES`), scope strategies,
+                and policy matrix (`ROLE_POLICIES`)
+  config/     - Environment validation and AES-GCM secret encryption helpers
+  contracts/  - Shared TypeScript DTOs, enums, API result wrappers
+  database/   - Prisma schema, migrations, generated client, auth & scope queries,
+                seed scripts (`seed.ts`, `seed-demo.ts`, `seed-india-catalog.ts`)
+  ingest/     - File ingestion gate, AI client, adapters, and validation
+  storage/    - Local & S3-compatible storage adapters and deterministic keys
+services/
+  ai/         - Python FastAPI service for document extraction & AI tasks
+
+--------------------------------------------------------------------------------
+4. ROLES & PERMISSIONS (RBAC SYSTEM)
+--------------------------------------------------------------------------------
+5 Roles defined in `RoleName` (`packages/contracts`, `packages/auth`, `schema.prisma`):
+1. `admin`   - Full platform control: user management, role/status updates,
+               AI provider & key management, WhatsApp bot administration,
+               error telemetry, approvals, associations, notes, events, timetable.
+2. `hod`     - Head of Department: scoped to granted branches (`HodBranch`).
+               Can create/manage Associations & Classes, assign teachers & CRs,
+               upload/create class timetables, review/approve teacher requests,
+               approve events/files, and view class stats.
+               (Upload Notes button removed from HOD dashboard.)
+3. `teacher` - Faculty member: scoped to assigned classes/branches.
+               Can upload class timetables (image/Word/PDF/text), assign CRs,
+               approve/reject student class join requests, send one-click
+               class reminders, upload notes, create events, view class stats.
+               Cannot create or edit Associations (HOD-only).
+4. `cr`      - Class Representative: works under a teacher for an assigned class.
+               Has read-only access to their assigned class (`Sem 7`, etc.),
+               class timetable, and public classmate profiles ONLY.
+               Privacy & Visibility Restrictions:
+               - Cannot view private student profiles (`isProfilePublic = false`).
+               - Cannot view class stats (`memberCount`, `pendingMemberCount`,
+                 `fileCount`, `eventCount`), pending requests, or attendance.
+5. `student` - Standard student: scoped to enrolled college/branch/semester.
+               Can view Live Timetable, Notes, Events, Calendar, Assignments,
+               Friends & Study Groups, AI Bot, Notifications, Profile, Settings.
+
+--------------------------------------------------------------------------------
+5. DATABASE SCHEMA (52 PRISMA MODELS)
+--------------------------------------------------------------------------------
+Academic Hierarchy:
+- University, College, Branch, Semester, SubjectColorSlot, Subject, Section,
+  SectionSubject
+
+Identity, Auth & Profiles:
+- Role, User (includes `isProfilePublic`, `tag`, `bio`, `githubUrl`,
+  `linkedinUrl`, `publicCode`, `googleId`, `passwordHash`, `accountStatus`),
+  HodBranch, Enrollment, StudentProfile, TeacherApproval, HodRequest, Session,
+  OAuthTransaction, PasswordResetToken
+
+WhatsApp & OTP:
+- WhatsAppAccount, WhatsAppVerification, WhatsAppSession,
+  WhatsAppWebhookEvent, WhatsAppAuthState, WhatsAppChannelConfig,
+  WhatsAppAllowedGroup, WhatsAppMessageLog
+
+Academics, Files, Events & Timetable:
+- TeacherAssignment, TimetableEntry, TimetableVersion, Note, File,
+  FileAiResult, FileBookmark, Event, Notification, NotificationPreference,
+  AuditLog
+
+Associations & Classes:
+- Association, AssociationClass (with `inviteCode`, `teacherId`, `crId`,
+  `branchId`, `semesterId`), ClassTeacherRequest, ClassMembership,
+  ScheduledReminder
+
+Social & Study Groups:
+- Friendship, StudentGroup, StudentGroupMember, StudentGroupMessage
+
+AI Engine, Security & Telemetry:
+- AiProviderConfig, AiProviderKey, AiModelConfig, AiTaskRoute, AiUsageLog,
+  RateLimitBucket
+
+--------------------------------------------------------------------------------
+6. COMPLETE FEATURE INVENTORY
+--------------------------------------------------------------------------------
+1. Authentication & Security:
+   - Google OAuth 2.0 with PKCE + Email/Password login & registration
+   - Forgot Password / Reset Password flow via email token
+   - Server-side opaque session cookies + CSRF origin/token protection
+   - Mobile token auth support (`/auth/google/mobile`)
+
+2. Profile Customization & Lock Rules (`/profile`, `GET/PATCH /auth/profile`):
+   - Full profile editing for every user:
+     * Display Name
+     * Profile Image / Logo (file upload resized to JPEG data URL, or URL)
+     * Optional Tag (up to 60 chars)
+     * Optional Description / Bio (up to 500 chars)
+     * Optional GitHub Link & LinkedIn Link
+     * Profile Visibility toggle (`Public` vs `Private`)
+   - Academic & Association Lock Rules (enforced server-side & in UI):
+     * 1-Week Grace Period: For 7 days after registration/joining (if not yet
+       verified by a teacher), users can edit college/branch/semester/roll
+       number and leave/switch classes (`POST /associations/classes/:id/leave`).
+     * Teacher Verification / Post-Grace Lock: Once verified by a teacher OR
+       after 1 week expires, college and academic details are locked.
+     * 6-Month Association Lock: Once verified by a teacher or past the 1-week
+       grace period, a student/CR cannot leave their association/class for
+       6 months (180 days).
+
+3. Navigation & Settings Refactor (`AppShell.tsx`, `/settings`):
+   - Removed the `Registration` button from the main sidebar menu.
+   - Added `Profile` (`/profile`) and `Settings` (`/settings`) to the main
+     navigation menu for all signed-in roles.
+   - Moved `Registration` inside `Settings` (`/settings`), and automatically
+     hides/replaces the Registration button with an active role badge once the
+     user has received their requested role (e.g., Teacher approved, HOD, CR,
+     or Admin).
+
+4. Associations & Class Management (`/associations`, `routes/associations.ts`):
+   - HOD creates Associations with multiple Classes, custom names, invite codes,
+     college/branch/semester defaults, and assigns Teachers or CRs.
+   - Teachers manage their assigned classes, upload timetables (image, Word,
+     PDF, or text), approve/reject student join requests, assign CRs, and send
+     one-click scheduled or immediate class reminders.
+   - Students can join classes via teacher invite code (`/join/[inviteCode]`) or
+     send join requests to classes in their college.
+   - CR views their assigned class in read-only mode (public profiles +
+     timetable only; stats and private profiles strictly hidden).
+
+5. Live Timetable (`/timetable`, `routes/timetable.ts`):
+   - Current & Next class resolution with day/week wrap-around
+   - Consistent subject color slots across all views
+   - AI-assisted timetable parsing from uploaded documents/images
+
+6. Notes & Academic File Library (`/notes`, `routes/files.ts`, `routes/library.ts`):
+   - File upload into quarantine -> AI classification/extraction -> review &
+     acceptance into permanent storage
+   - Bookmarks, search, and branch/semester filtering
+
+7. Events, Exams & Calendar (`/events`, `/calendar`, `routes/events.ts`):
+   - Academic events, unit tests, internal/lab/semester exams, hackathons,
+     workshops, seminars, and timetable changes
+   - Explicit expiry boundaries; expired events filtered automatically
+
+8. Assignments & Approvals (`/assignments`, `/approvals`, `routes/approvals.ts`):
+   - Teacher branch approvals, HOD role requests, student enrollment
+     verifications, and event/file review queues
+
+9. Friends & Study Groups (`/friends`, `routes/friends.ts`):
+   - Searchable `publicCode` (e.g. `SC-XXXXXX`), friend requests, study groups,
+     and group messaging
+
+10. AI Assistant & Multi-Provider AI Router (`/assistant`, `/admin/settings/ai`):
+    - 10 supported AI providers (Gemini, OpenAI, Groq, Anthropic, etc.)
+    - Encrypted API keys, per-task routing, connection testing, fallback
+      targets, and usage/latency telemetry
+
+11. WhatsApp Bot & OTP Linking (`/profile/whatsapp`, `/admin/whatsapp`):
+    - Baileys WhatsApp Web integration with QR pairing & persisted PostgreSQL
+      auth state
+    - OTP phone verification (`whatsapp` / `sms`)
+    - Natural-language intent parsing for timetable, events, and announcements
+    - Allowed group management & message logs
+
+12. Notifications & Admin Telemetry (`/notifications`, `/admin/users`):
+    - Unread notification badges, real-time sync events, and user preferences
+    - Admin Control Center with role distribution, user suspension/role updates,
+      audit logs, and cross-app error/performance telemetry
+
+--------------------------------------------------------------------------------
+7. API ROUTE MODULES (`apps/api/src/routes/`)
+--------------------------------------------------------------------------------
+- `health.ts`           : Health & readiness checks
+- `auth.ts`             : Google OAuth, password auth, sessions, `/auth/me`,
+                          `GET/PATCH /auth/profile`, `PATCH /auth/profile/privacy`
+- `onboarding.ts`       : Academic catalog, student registration (with 1-week /
+                          teacher-verification lock), teacher & HOD requests
+- `associations.ts`     : Associations, classes, invite codes, CR assignment,
+                          timetable upload, reminders, `POST .../leave` (6-mo lock)
+- `academic.ts`         : Universities, colleges, branches, semesters, subjects
+- `timetable.ts`        : Live current/next class, timetable versions & entries
+- `files.ts` / `library.ts` : File upload, quarantine, review, bookmarks, notes
+- `events.ts`           : Event creation, approval, listing, expiry filtering
+- `approvals.ts`        : Teacher, HOD, student, file, and event approvals
+- `friends.ts`          : Friendships and student study groups
+- `assistant.ts`        : AI assistant chat & intent handling
+- `notifications.ts`    : Notification inbox & preferences
+- `whatsapp-link.ts`    : User WhatsApp OTP linking & unlinking
+- `whatsapp-webhook.ts` : Incoming webhook & bot dispatch
+- `admin.ts`            : User management, telemetry, audit logs
+- `admin-ai.ts`         : AI provider configs, keys, models, task routes
+- `admin-whatsapp.ts`   : Baileys QR connection, allowed groups, message logs
+
+--------------------------------------------------------------------------------
+8. WEB APPLICATION PAGES (`apps/web/src/app/`)
+--------------------------------------------------------------------------------
+- `/`                       : Role-aware Dashboard (Admin Control Center,
+                              HOD Dashboard [without Upload Notes], Teacher, CR,
+                              Student, or Guest view)
+- `/signin`                 : Google OAuth + Email/Password Sign-In & Register
+- `/reset-password`         : Password reset completion
+- `/onboarding`             : Academic registration & Teacher/HOD role requests
+                              (linked from Settings when role not yet granted)
+- `/profile`                : Full Profile Editor (avatar/logo upload, tag, bio,
+                              GitHub, LinkedIn, Public/Private, academic &
+                              association lock status)
+- `/profile/whatsapp`       : WhatsApp OTP linking & profile privacy
+- `/settings`               : Settings hub (Profile, WhatsApp, Registration)
+- `/associations`           : HOD/Teacher class management & CR read-only view
+- `/join/[inviteCode]`      : Join class via teacher invite link/code
+- `/timetable`              : Live & full weekly timetable
+- `/notes`                  : Notes & study materials library
+- `/events`                 : Campus events & exam schedule
+- `/calendar`               : Academic calendar view
+- `/assignments`            : Assignments tracker
+- `/friends`                : Friends & study groups
+- `/assistant`              : AI Campus Assistant
+- `/approvals`              : HOD/Teacher/Admin approval queues
+- `/notifications`          : Notification center
+- `/admin/users`            : Admin user & role management
+- `/admin/settings/ai`      : Admin multi-provider AI configuration
+- `/admin/whatsapp`         : Admin WhatsApp Baileys QR & group console
+
+--------------------------------------------------------------------------------
+9. BUILD, VERIFICATION & LOCAL PORTS
+--------------------------------------------------------------------------------
+- PostgreSQL        : localhost:51214 (database: `smartcampus`)
+- Python AI Service : http://127.0.0.1:8000 (`uvicorn app.main:app`)
+- Express API       : http://127.0.0.1:4000 (`node dist/index.js`)
+- Next.js Web       : http://localhost:3000 (`npx next start -p 3000`)
+- CI Verification   : `npm run verify:ci` (Prettier + ESLint + TypeScript
+                      project build + workspace unit tests)
+- Full Build        : `npm run build` (`db:generate` + `tsc -b` + `next build`)
+================================================================================

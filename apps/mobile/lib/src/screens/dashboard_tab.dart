@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../ui/floating_shapes.dart';
+import '../ui/motion_widgets.dart';
+import '../ui/tilt_card.dart';
+
 import '../api_client.dart';
 import '../models.dart';
 
@@ -31,6 +35,7 @@ class _DashboardTabState extends State<DashboardTab> {
   List<EventItem> _events = <EventItem>[];
   List<LibraryResource> _notes = <LibraryResource>[];
   List<NotificationItem> _notifications = <NotificationItem>[];
+  int _unreadCount = 0;
 
   @override
   void initState() {
@@ -60,6 +65,7 @@ class _DashboardTabState extends State<DashboardTab> {
       _notifications = notif.ok && notif.data != null
           ? notif.data!.items.take(4).toList()
           : <NotificationItem>[];
+      _unreadCount = notif.ok && notif.data != null ? notif.data!.unreadCount : 0;
       _loading = false;
     });
   }
@@ -72,19 +78,87 @@ class _DashboardTabState extends State<DashboardTab> {
       return const Center(child: CircularProgressIndicator());
     }
 
+    final isStudent = widget.user.role == 'student' || widget.user.role == 'cr';
+    final activeClasses =
+        (_nowClasses?.currentClass != null ? 1 : 0) + (_nowClasses?.nextClass != null ? 1 : 0);
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            child: ListTile(
-              title: Text('Welcome, ${widget.user.name}'),
-              subtitle: Text('${widget.user.email} · ${widget.user.role.toUpperCase()}'),
+          FadeSlideIn(
+            index: 0,
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: FloatingShapes(
+                borderRadius: 12,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Welcome, ${widget.user.name}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${widget.user.email} · ${widget.user.role.toUpperCase()}',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 12),
-          _SectionCard(
+          if (isStudent) ...[
+            FadeSlideIn(
+              index: 1,
+              child: Text(
+                'Your Academic Statistics',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 2,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 1.45,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                _StatTile(
+                  index: 1,
+                  value: activeClasses,
+                  label: 'Live / Upcoming Classes',
+                  onTap: widget.onOpenTimetable,
+                ),
+                _StatTile(
+                  index: 2,
+                  value: _events.length,
+                  label: 'Upcoming Events',
+                  onTap: widget.onOpenEvents,
+                ),
+                _StatTile(
+                  index: 3,
+                  value: _notes.length,
+                  label: 'Class Notes Available',
+                  onTap: widget.onOpenNotes,
+                ),
+                _StatTile(
+                  index: 4,
+                  value: _unreadCount,
+                  label: 'Unread Alerts',
+                  onTap: widget.onOpenNotifications,
+                ),
+              ],
+            ),
+          ] else ...[
+            _SectionCard(
             title: 'Current & Next Class',
             actionLabel: 'Timetable',
             onAction: widget.onOpenTimetable,
@@ -128,6 +202,7 @@ class _DashboardTabState extends State<DashboardTab> {
           ),
           const SizedBox(height: 12),
           _SectionCard(
+            index: 2,
             title: 'Relevant Notes',
             actionLabel: 'Library',
             onAction: widget.onOpenNotes,
@@ -148,6 +223,7 @@ class _DashboardTabState extends State<DashboardTab> {
           ),
           const SizedBox(height: 12),
           _SectionCard(
+            index: 3,
             title: 'Recent Notifications',
             actionLabel: 'Inbox',
             onAction: widget.onOpenNotifications,
@@ -166,7 +242,57 @@ class _DashboardTabState extends State<DashboardTab> {
                         .toList(),
                   ),
           ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  final int index;
+  final int value;
+  final String label;
+  final VoidCallback onTap;
+
+  const _StatTile({
+    required this.index,
+    required this.value,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FadeSlideIn(
+      index: index,
+      child: TiltCard(
+        maxTiltRadians: 0.08,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CountUpText(
+                value: value,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -177,32 +303,38 @@ class _SectionCard extends StatelessWidget {
   final String actionLabel;
   final VoidCallback onAction;
   final Widget child;
+  final int index;
 
   const _SectionCard({
     required this.title,
     required this.actionLabel,
     required this.onAction,
     required this.child,
+    this.index = 1,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                TextButton(onPressed: onAction, child: Text(actionLabel)),
-              ],
-            ),
-            const SizedBox(height: 6),
-            child,
-          ],
+    return FadeSlideIn(
+      index: index,
+      child: TiltCard(
+        maxTiltRadians: 0.08,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  TextButton(onPressed: onAction, child: Text(actionLabel)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              child,
+            ],
+          ),
         ),
       ),
     );

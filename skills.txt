@@ -1,0 +1,242 @@
+================================================================================
+SKILLS.TXT — SmartCampus AI Agent & Codebase Skills Catalog
+================================================================================
+
+PART 1: AVAILABLE AGENT & PLUGIN SKILLS (53)
+--------------------------------------------------------------------------------
+1. a11y-debugging
+   Path: C:\Users\mdnik\.gemini\config\plugins\chrome-devtools-plugin\skills\a11y-debugging\SKILL.md
+   Description: Uses Chrome DevTools MCP for accessibility (a11y) debugging and auditing based on web.dev guidelines. Use when testing semantic HTML, ARIA labels, focus states, keyboard navigation, tap targets, and color contrast.
+
+2. agy-customizations
+   Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\agy-customizations\SKILL.md
+   Description: Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills, rules, plugins, hooks, and MCP servers.
+
+3. antigravity-guide
+   Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\antigravity_guide\SKILL.md
+   Description: Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindings, and customizations (skills, rules, MCP, sidecars).
+
+4. auth0
+   Path: C:\Users\mdnik\.gemini\config\plugins\auth0\skills\auth0\SKILL.md
+   Description: Use when adding, fixing, or improving how an app authenticates users or protects an API, or when using or configuring any Auth0 feature. Covers any web, mobile, or backend framework and every Auth0 SDK, tool, and API.
+
+5. automation
+   Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\automation\SKILL.md
+   Description: Interactive guide to design and create a scheduled background automation.
+
+6. best-practices
+   Path: C:\Users\mdnik\.gemini\config\plugins\mobbin\skills\best-practices\SKILL.md
+   Description: Tells your agent what Mobbin can and can't do and how the Mobbin skills work together, so it picks the right one or says when Mobbin isn't the right tool.
+
+7. chrome-devtools
+   Path: C:\Users\mdnik\.gemini\config\plugins\chrome-devtools-plugin\skills\chrome-devtools\SKILL.md
+   Description: Uses Chrome DevTools via MCP for efficient debugging, troubleshooting and browser automation.
+
+8. conversations
+   Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\conversations\SKILL.md
+   Description: Manage local Antigravity conversations programmatically over HTTP+JSON: create, list, read metadata and run state, rename, archive, pin, star, tag, group, and delete conversations.
+
+9. cookie-debugging
+   Path: C:\Users\mdnik\.gemini\config\plugins\chrome-devtools-plugin\skills\cookie-debugging\SKILL.md
+   Description: Uses Chrome DevTools MCP for inspecting, debugging, and testing cookies, session state, authentication issues, and cookie consent compliance.
+
+10. debug-optimize-lcp
+    Path: C:\Users\mdnik\.gemini\config\plugins\chrome-devtools-plugin\skills\debug-optimize-lcp\SKILL.md
+    Description: Guides debugging and optimizing Largest Contentful Paint (LCP) using Chrome DevTools MCP tools.
+
+11. docs
+    Path: C:\Users\mdnik\.gemini\config\skills\docs\SKILL.md
+    Description: Create structured, shareable documents (reports, resumes, proposals, guides, READMEs) that export cleanly to Markdown, Word (.docx), or PDF.
+
+12. docx
+    Path: C:\Users\mdnik\.gemini\config\skills\docx\SKILL.md
+    Description: Create, read, and edit Word documents (.docx/.dotx) including tracked changes, comments, images, tables, headers/footers, and find/replace.
+
+13. extension-to-functions-codebase
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\extension_to_functions_codebase\SKILL.md
+    Description: Skill for converting an installed Firebase Extension (or extension source) into a standalone Cloud Functions for Firebase codebase or publishable npm package.
+
+14. file-reading
+    Path: C:\Users\mdnik\.gemini\config\skills\file-reading\SKILL.md
+    Description: Choose the right method to inspect and open any file format (zip, csv, json, docx, pptx, xlsx, pdf, images, ebooks, logs).
+
+15. firebase-ai-logic-basics
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_ai_logic_basics\SKILL.md
+    Description: Official skill for integrating Firebase AI Logic (Gemini API) into web applications. Covers setup, multimodal inference, structured output, and security.
+
+16. firebase-app-hosting-basics
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_app_hosting_basics\SKILL.md
+    Description: Deploys and manages full-stack web applications (Next.js, Angular) with Server-Side Rendering (SSR) using Firebase App Hosting.
+
+17. firebase-auth-basics
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_auth_basics\SKILL.md
+    Description: Guide for setting up and using Firebase Authentication.
+
+18. firebase-basics
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_basics\SKILL.md
+    Description: Provides foundational Firebase CLI setup, CLI installation, version checks, CLI login, project creation, project selection, and app config file downloads.
+
+19. firebase-crashlytics
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_crashlytics\SKILL.md
+    Description: Comprehensive guide for Firebase Crashlytics, including provisioning and SDK usage.
+
+20. firebase-data-connect
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_data_connect_basics\SKILL.md
+    Description: Builds and deploys Firebase SQL Connect (Firebase Data Connect) backends with PostgreSQL securely.
+
+21. firebase-firestore
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_firestore\SKILL.md
+    Description: Sets up, manages, queries, and configures Cloud Firestore databases (Standard/Enterprise edition), including data modeling, security rules, indexes, and SDK integrations.
+
+22. firebase-hosting-basics
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_hosting_basics\SKILL.md
+    Description: Deploys and configures classic Firebase Hosting for static websites, single-page apps (SPAs), and microservices.
+
+23. firebase-remote-config-basics
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_remote_config_basics\SKILL.md
+    Description: Manages Firebase Remote Config templates, feature flags, loading strategies, and SDKs.
+
+24. firebase-security-rules-auditor
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firebase_security_rules_auditor\SKILL.md
+    Description: Audits Firebase (Firestore, Cloud Storage) security rules for vulnerabilities, privilege escalation, role bypasses, and ownership checks.
+
+25. firestore-rules-creation
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\firestore_rules_creation\SKILL.md
+    Description: Designs, authors, refactors, and hardens production-grade Cloud Firestore Security Rules (firestore.rules).
+
+26. frontend-design
+    Path: C:\Users\mdnik\.gemini\config\skills\frontend-design\SKILL.md
+    Description: Design distinctive, polished web UIs with intentional typography, layout, colour palettes, motion, and accessibility—avoiding generic AI templates.
+
+27. gemini-api-cli
+    Path: C:\Users\mdnik\.gemini\config\plugins\gemini-api\skills\gemini-api-cli\SKILL.md
+    Description: Call the Gemini API from the shell with gemini-api for media generation, file/YouTube analysis, transcription, Deep Research, and sandboxed agents.
+
+28. gemini-api-dev
+    Path: C:\Users\mdnik\.gemini\config\plugins\gemini-api\skills\gemini-api-dev\SKILL.md
+    Description: Writing code that calls the Gemini API for text, chat, multimodal understanding, image/video/speech/music generation, streaming, function calling, and structured output.
+
+29. gemini-live-api-dev
+    Path: C:\Users\mdnik\.gemini\config\plugins\gemini-api\skills\gemini-live-api-dev\SKILL.md
+    Description: Building real-time, bidirectional streaming applications with the Gemini Live API or migrating legacy Live models to Gemini 3.8 Live.
+
+30. gemini-omni-flash-api
+    Path: C:\Users\mdnik\.gemini\config\plugins\gemini-api\skills\gemini-omni-flash-api\SKILL.md
+    Description: Generative video editing, text-to-video, image/video-referenced video generation, transitions, and extensions using Gemini Omni 1.2 Flash.
+
+31. generative_ui
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\generative_ui\SKILL.md
+    Description: Render rich interactive HTML widgets inline in the chat or as standalone artifacts.
+
+32. genie-4-live-world
+    Path: C:\Users\mdnik\.gemini\config\plugins\gemini-api\skills\genie-4-live-world\SKILL.md
+    Description: Building real-time interactive world generation and simulation apps with Genie 4 over the Live Interactions API.
+
+33. google-antigravity-sdk
+    Path: C:\Users\mdnik\.gemini\config\plugins\google-antigravity-sdk\skills\google-antigravity-sdk\SKILL.md
+    Description: Design, implement, and debug autonomous AI agents and multi-agent systems using the Google Antigravity (AGY) SDK.
+
+34. mcp-app-development
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\mcp-app-development\SKILL.md
+    Description: Build, package, and debug MCP Apps for Antigravity: MCP server tools whose results render as interactive UI.
+
+35. memory-leak-debugging
+    Path: C:\Users\mdnik\.gemini\config\plugins\chrome-devtools-plugin\skills\memory-leak-debugging\SKILL.md
+    Description: Diagnoses and resolves memory leaks in JavaScript/Node.js applications using Chrome DevTools MCP memory tools.
+
+36. migrate-agent-settings
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\migrate-agent-settings\SKILL.md
+    Description: Migrates MCP servers, skills, slash commands, subagents, and instruction files from other coding agents into one new Antigravity plugin.
+
+37. migrate-workflows
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\migrate-workflows\SKILL.md
+    Description: Automatically migrate legacy workflows to modern skills across global and workspace configurations.
+
+38. pdf
+    Path: C:\Users\mdnik\.gemini\config\skills\pdf\SKILL.md
+    Description: Create PDFs, fill PDF forms, merge, split, rotate, watermark, encrypt/decrypt, and run OCR on scanned PDFs.
+
+39. pdf-reading
+    Path: C:\Users\mdnik\.gemini\config\skills\pdf-reading\SKILL.md
+    Description: Inspect and extract content from PDFs: text, page images, tables, attachments, and scanned documents.
+
+40. plain-writing
+    Path: C:\Users\mdnik\.gemini\config\plugins\mobbin\skills\plain-writing\SKILL.md
+    Description: Makes Mobbin skill reports read like a person wrote them, in plain interface terms without AI writing tells.
+
+41. plugin
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\plugin\SKILL.md
+    Description: Manage and create plugins — namespaced bundles of skills, agents, rules, MCP servers and hooks.
+
+42. pptx
+    Path: C:\Users\mdnik\.gemini\config\skills\pptx\SKILL.md
+    Description: Create and edit PowerPoint presentations (.pptx), manage slide layouts, speaker notes, charts/tables, and extract text from slides.
+
+43. redesign-screen
+    Path: C:\Users\mdnik\.gemini\config\plugins\mobbin\skills\redesign-screen\SKILL.md
+    Description: Redesign any screen from patterns real apps ship on Mobbin.
+
+44. run-workflow
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\run-workflow\SKILL.md
+    Description: Write and run a dynamic Python workflow script with the run_workflow tool to orchestrate many agents.
+
+45. search
+    Path: C:\Users\mdnik\.gemini\config\plugins\mobbin\skills\search\SKILL.md
+    Description: Optimizes Mobbin search queries, modes, and result retrieval for search_screens, search_flows, and search_sections.
+
+46. skill-creator
+    Path: C:\Users\mdnik\.gemini\config\skills\skill-creator\SKILL.md
+    Description: Create, test, and improve Antigravity skills in ~/.gemini/config/skills/ or .agents/skills/.
+
+47. study-and-writing
+    Path: C:\Users\mdnik\.gemini\config\skills\study-and-writing\SKILL.md
+    Description: Step-by-step topic explanations, study schedules, practice quizzes, flashcards, concept maps, maths/data explanations, and drafting documents or prompts.
+
+48. swarm_monitor
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\swarm_monitor\SKILL.md
+    Description: Native-swarm worker monitor skill to detect stalls and unblock swarm progress.
+
+49. swarm_pane
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\swarm_pane\SKILL.md
+    Description: Coordinator skill for an active /swarm session to populate the Swarm UI Overview.
+
+50. troubleshooting
+    Path: C:\Users\mdnik\.gemini\config\plugins\chrome-devtools-plugin\skills\troubleshooting\SKILL.md
+    Description: Uses Chrome DevTools MCP and documentation to troubleshoot connection and target issues.
+
+51. ui-plugin-navigation
+    Path: C:\Users\mdnik\.gemini\antigravity\builtin\skills\ui-plugin-navigation\SKILL.md
+    Description: Discover UI plugin panels relevant to the current task and surface a one-click pill to open them in the side pane.
+
+52. xcode-project-setup
+    Path: C:\Users\mdnik\.gemini\config\plugins\firebase\skills\xcode_project_setup\SKILL.md
+    Description: Safely modifies Xcode projects (.pbxproj) to add Swift Packages and link files.
+
+53. xlsx
+    Path: C:\Users\mdnik\.gemini\config\skills\xlsx\SKILL.md
+    Description: Create, edit, and clean spreadsheets (.xlsx, .csv, .tsv) with Excel formulas, formatting, charts, and messy-data repair.
+
+--------------------------------------------------------------------------------
+PART 2: WORKSPACE REPOSITORY SKILLS (.agents/skills/, 20)
+--------------------------------------------------------------------------------
+54. agent-prompt-engineering (.agents/skills/agent-prompt-engineering)
+55. codebase-mapping (.agents/skills/codebase-mapping)
+56. database-migrations (.agents/skills/database-migrations)
+57. dead-code-repo-hygiene (.agents/skills/dead-code-repo-hygiene)
+58. deployment-patterns (.agents/skills/deployment-patterns)
+59. docs-vs-code-reconciliation (.agents/skills/docs-vs-code-reconciliation)
+60. e2e-testing (.agents/skills/e2e-testing)
+61. error-handling (.agents/skills/error-handling)
+62. fastapi-patterns (.agents/skills/fastapi-patterns)
+63. flutter-mobile-engineering (.agents/skills/flutter-mobile-engineering)
+64. multi-provider-ai-engineering (.agents/skills/multi-provider-ai-engineering)
+65. nextjs-react-engineering (.agents/skills/nextjs-react-engineering)
+66. node-express-api-engineering (.agents/skills/node-express-api-engineering)
+67. prisma-patterns (.agents/skills/prisma-patterns)
+68. refactor-upgrade-planning (.agents/skills/refactor-upgrade-planning)
+69. security-review-web-api (.agents/skills/security-review-web-api)
+70. service-to-service-review (.agents/skills/service-to-service-review)
+71. static-analysis-triage (.agents/skills/static-analysis-triage)
+72. test-gap-analysis (.agents/skills/test-gap-analysis)
+73. toolchain-verification (.agents/skills/toolchain-verification)
+================================================================================

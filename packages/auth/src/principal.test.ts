@@ -4,13 +4,14 @@ import { isRole, ROLES } from "./principal.js";
 
 describe("roles", () => {
   it("matches the roles defined in AGENTS.md", () => {
-    assert.deepEqual([...ROLES], ["admin", "hod", "teacher", "student"]);
+    assert.deepEqual([...ROLES], ["admin", "hod", "teacher", "cr", "student"]);
   });
 
   it("narrows known role values", () => {
     assert.equal(isRole("admin"), true);
     assert.equal(isRole("hod"), true);
     assert.equal(isRole("teacher"), true);
+    assert.equal(isRole("cr"), true);
     assert.equal(isRole("student"), true);
   });
 

@@ -20,7 +20,7 @@ export type OtpChannel = (typeof OTP_CHANNELS)[number];
 export const AUTH_SURFACES = ["web", "mobile"] as const;
 export type AuthSurface = (typeof AUTH_SURFACES)[number];
 
-export const USER_ROLES = ["admin", "hod", "teacher", "student"] as const;
+export const USER_ROLES = ["admin", "hod", "teacher", "cr", "student"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const ENROLLMENT_STATUSES = ["active", "completed", "withdrawn"] as const;
@@ -41,8 +41,54 @@ export interface AuthenticatedUser {
   readonly role: UserRole;
   readonly accountStatus: AccountStatus;
   readonly emailVerified: boolean;
+  readonly isProfilePublic?: boolean;
+  readonly tag?: string | null;
+  readonly bio?: string | null;
+  readonly githubUrl?: string | null;
+  readonly linkedinUrl?: string | null;
   readonly branchIds: readonly string[];
   readonly whatsappAccount: WhatsAppAccountSummary | null;
+  readonly teacherVerificationStatus?: ApprovalStatus | null;
+}
+
+export interface UserProfileAcademicSummary {
+  readonly universityId: string;
+  readonly universityName: string;
+  readonly collegeId: string;
+  readonly collegeName: string;
+  readonly branchId: string;
+  readonly branchName: string;
+  readonly rollNumber: string;
+  readonly semesterId: string | null;
+  readonly sectionId: string | null;
+  readonly verificationStatus: VerificationStatus | null;
+  readonly verifiedAt: string | null;
+}
+
+export interface UserProfileClassMembershipSummary {
+  readonly id: string;
+  readonly classId: string;
+  readonly className: string;
+  readonly associationName: string;
+  readonly status: string;
+  readonly joinedAt: string;
+}
+
+export interface UserProfileLockStatus {
+  readonly canEditAcademic: boolean;
+  readonly academicLockReason: string | null;
+  readonly academicGraceEndsAt: string | null;
+  readonly canLeaveClass: boolean;
+  readonly classLeaveLockReason: string | null;
+  readonly classGraceEndsAt: string | null;
+  readonly classLockUntil: string | null;
+}
+
+export interface UserProfileDetailPayload {
+  readonly user: AuthenticatedUser & { readonly createdAt: string };
+  readonly academic: UserProfileAcademicSummary | null;
+  readonly classMembership: UserProfileClassMembershipSummary | null;
+  readonly locks: UserProfileLockStatus;
 }
 
 export interface AuthMePayload {
@@ -170,6 +216,41 @@ export interface PendingTeacherApprovalItem {
   readonly teacherPhotoUrl: string | null;
   readonly branchId: string;
   readonly branchName: string;
+  readonly status: ApprovalStatus;
+  readonly createdAt: string;
+}
+
+export interface HodRequestBody {
+  readonly branchId: string;
+  readonly note?: string;
+}
+
+export interface HodRequestStatusItem {
+  readonly id: string;
+  readonly branchId: string;
+  readonly branchName: string;
+  readonly collegeName: string;
+  readonly note: string | null;
+  readonly status: ApprovalStatus;
+  readonly rejectionReason: string | null;
+  readonly createdAt: string;
+  readonly decidedAt: string | null;
+}
+
+export interface TeacherHodRequestsPayload {
+  readonly requests: readonly HodRequestStatusItem[];
+}
+
+export interface PendingHodRequestItem {
+  readonly requestId: string;
+  readonly teacherId: string;
+  readonly teacherName: string;
+  readonly teacherEmail: string;
+  readonly teacherPhotoUrl: string | null;
+  readonly branchId: string;
+  readonly branchName: string;
+  readonly collegeName: string;
+  readonly note: string | null;
   readonly status: ApprovalStatus;
   readonly createdAt: string;
 }

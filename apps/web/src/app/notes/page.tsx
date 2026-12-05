@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import {
   DOCUMENT_CATEGORIES,
-  type AcademicCatalogPayload,
   type AuthenticatedUser,
   type DocumentCategory,
   type FileIngestionOutcomePayload,
@@ -18,28 +18,25 @@ import {
   fetchCurrentUser,
   fetchFileReviewQueue,
   fetchLibraryResources,
-  fetchOnboardingCatalog,
-  fetchRelevantResources,
   toggleBookmarkResource,
   updateResourceMetadata,
   uploadAcademicFile,
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
-import { SignInButton } from "../../components/SignInButton";
 import { DEMO_NOTES } from "../../lib/demo-data";
 
 export default function NotesLibraryPage() {
+  const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
+  const [hasProfile, setHasProfile] = useState(true);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showWhyTooltip, setShowWhyTooltip] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [resources, setResources] = useState<readonly LibraryResourceDto[]>([]);
-  const [relevant, setRelevant] = useState<readonly LibraryResourceDto[]>([]);
   const [reviewQueue, setReviewQueue] = useState<FileRecordDto[]>([]);
-  const [tab, setTab] = useState<"relevant" | "all" | "bookmarked">("relevant");
   const [search, setSearch] = useState("");
-  const [branchId, setBranchId] = useState("");
-  const [semesterId, setSemesterId] = useState("");
-  const [subjectId, setSubjectId] = useState("");
+  const [searching, setSearching] = useState(false);
   const [viewerResource, setViewerResource] = useState<LibraryResourceDto | null>(null);
   const [editing, setEditing] = useState<LibraryResourceDto | null>(null);
   const [editModule, setEditModule] = useState("");
@@ -47,24 +44,28 @@ export default function NotesLibraryPage() {
   const [editSubjectId, setEditSubjectId] = useState("");
   const [uploadOutcome, setUploadOutcome] = useState<FileIngestionOutcomePayload | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function refreshLibrary(activeTab = tab) {
+  async function refreshLibrary(queryText = search) {
+    const trimmed = queryText.trim();
+    if (!trimmed) {
+      setResources([]);
+      return;
+    }
     setError(null);
-    const [relRes, listRes] = await Promise.all([
-      fetchRelevantResources(),
-      fetchLibraryResources({
-        q: search || undefined,
-        branchId: branchId || undefined,
-        semesterId: semesterId || undefined,
-        subjectId: subjectId || undefined,
-        bookmarked: activeTab === "bookmarked",
-      }),
-    ]);
-
-    if (relRes.ok) setRelevant(relRes.data.relevant);
-    if (listRes.ok) setResources(listRes.data.resources);
+    setSearching(true);
+    try {
+      const listRes = await fetchLibraryResources({ q: trimmed });
+      if (listRes.ok) {
+        setResources(listRes.data.resources);
+      } else {
+        setError(listRes.error.message);
+      }
+    } finally {
+      setSearching(false);
+    }
   }
 
   useEffect(() => {
@@ -77,14 +78,23 @@ export default function NotesLibraryPage() {
       }
       setUser(me.data.user);
 
-      const [catRes, subRes] = await Promise.all([
-        fetchOnboardingCatalog(),
+      const [subRes, regRes] = await Promise.all([
         fetch(`${apiBaseUrl()}/academic/subjects`, { credentials: "include", cache: "no-store" })
           .then((r) => r.json())
           .catch(() => ({ ok: false })),
+        fetch(`${apiBaseUrl()}/students/registration-status`, {
+          credentials: "include",
+          cache: "no-store",
+        })
+          .then((r) => r.json())
+          .catch(() => ({ ok: false })),
       ]);
+      const regProfile = regRes?.ok ? regRes.data?.profile : null;
+      const profileComplete =
+        (me.data.user.branchIds?.length ?? 0) > 0 ||
+        Boolean(regProfile?.collegeId && regProfile?.branchId);
+      setHasProfile(profileComplete);
 
-      if (catRes.ok) setCatalog(catRes.data);
       if (subRes?.ok && Array.isArray(subRes.data?.subjects)) {
         setSubjects(subRes.data.subjects as SubjectDto[]);
       }
@@ -94,45 +104,60 @@ export default function NotesLibraryPage() {
         if (rq.ok) setReviewQueue(rq.data.files);
       }
 
-      await refreshLibrary("relevant");
       setLoading(false);
     }
     void init();
   }, []);
 
-  const filteredSemesters = useMemo(
-    () => (catalog?.semesters ?? []).filter((s) => !branchId || s.branchId === branchId),
-    [catalog, branchId],
-  );
-  const filteredSubjects = useMemo(
-    () =>
-      subjects.filter(
-        (sub) =>
-          (!branchId || sub.branchId === branchId) &&
-          (!semesterId || sub.semesterId === semesterId || sub.semesterId === null),
-      ),
-    [subjects, branchId, semesterId],
-  );
+  useEffect(() => {
+    if (!user) return;
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setResources([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void refreshLibrary(trimmed);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [search, user]);
 
   async function handleSearchSubmit(event: FormEvent) {
     event.preventDefault();
-    setTab("all");
-    await refreshLibrary("all");
+    await refreshLibrary(search);
+  }
+
+  async function performUpload() {
+    if (!selectedFile) return;
+    setError(null);
+    setUploadOutcome(null);
+    setUploading(true);
+    try {
+      const res = await uploadAcademicFile(selectedFile, user?.branchIds?.[0]);
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+      setUploadOutcome(res.data);
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (search.trim()) {
+        await refreshLibrary(search);
+      }
+    } finally {
+      setUploading(false);
+    }
   }
 
   async function handleUpload(event: FormEvent) {
     event.preventDefault();
     if (!selectedFile) return;
-    setError(null);
-    setUploadOutcome(null);
-    const res = await uploadAcademicFile(selectedFile, branchId || undefined);
-    if (!res.ok) {
-      setError(res.error.message);
+    if (!hasProfile) {
+      setShowWhyTooltip(false);
+      setShowProfileModal(true);
       return;
     }
-    setUploadOutcome(res.data);
-    setSelectedFile(null);
-    await refreshLibrary(tab);
+    await performUpload();
   }
 
   async function handleBookmark(item: LibraryResourceDto) {
@@ -141,7 +166,7 @@ export default function NotesLibraryPage() {
       setError(res.error.message);
       return;
     }
-    await refreshLibrary(tab);
+    await refreshLibrary(search);
   }
 
   async function handleSaveCorrection(event: FormEvent) {
@@ -157,7 +182,7 @@ export default function NotesLibraryPage() {
       return;
     }
     setEditing(null);
-    await refreshLibrary(tab);
+    await refreshLibrary(search);
   }
 
   async function handleReviewDecision(fileId: string, decision: "accept" | "reject") {
@@ -173,7 +198,7 @@ export default function NotesLibraryPage() {
     }
     const rq = await fetchFileReviewQueue();
     if (rq.ok) setReviewQueue(rq.data.files);
-    await refreshLibrary(tab);
+    await refreshLibrary(search);
   }
 
   if (loading) {
@@ -193,10 +218,9 @@ export default function NotesLibraryPage() {
                 Sign in to access your branch&apos;s notes and PDF viewer.
               </p>
             </div>
-            <SignInButton />
           </div>
         </section>
-        <section className="card stack sc-enter sc-enter--d1">
+        <section className="card stack sc-enter sc-enter--d1 sc-folder-stack sc-hover-lift">
           {DEMO_NOTES.map((n) => (
             <div key={n.id} className="list-item">
               <div className="row" style={{ justifyContent: "space-between" }}>
@@ -213,8 +237,8 @@ export default function NotesLibraryPage() {
     );
   }
 
-  const displayedList =
-    tab === "relevant" && !search && !branchId && !semesterId && !subjectId ? relevant : resources;
+  const hasQuery = search.trim().length > 0;
+  const displayedList = hasQuery ? resources : [];
 
   return (
     <div className="stack">
@@ -227,110 +251,39 @@ export default function NotesLibraryPage() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search subject, module, filename, or summary"
+            placeholder="Search notes by subject, module, filename, or summary"
             aria-label="Search resources"
+            style={{ flex: 1 }}
           />
-          <select
-            aria-label="Filter by branch"
-            value={branchId}
-            onChange={(e) => {
-              setBranchId(e.target.value);
-              setSemesterId("");
-              setSubjectId("");
-            }}
-          >
-            <option value="">All branches</option>
-            {(catalog?.branches ?? []).map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by semester"
-            value={semesterId}
-            onChange={(e) => {
-              setSemesterId(e.target.value);
-              setSubjectId("");
-            }}
-          >
-            <option value="">All semesters</option>
-            {filteredSemesters.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by subject"
-            value={subjectId}
-            onChange={(e) => setSubjectId(e.target.value)}
-          >
-            <option value="">All subjects</option>
-            {filteredSubjects.map((sub) => (
-              <option key={sub.id} value={sub.id}>
-                {sub.code} — {sub.name}
-              </option>
-            ))}
-          </select>
-          <button type="submit" className="btn">
-            Search
-          </button>
         </form>
-
-        <div className="row">
-          <button
-            type="button"
-            className={`btn ${tab === "relevant" ? "" : "btn--secondary"}`}
-            onClick={() => {
-              setTab("relevant");
-              void refreshLibrary("relevant");
-            }}
-          >
-            Relevant
-          </button>
-          <button
-            type="button"
-            className={`btn ${tab === "all" ? "" : "btn--secondary"}`}
-            onClick={() => {
-              setTab("all");
-              void refreshLibrary("all");
-            }}
-          >
-            All Accepted
-          </button>
-          <button
-            type="button"
-            className={`btn ${tab === "bookmarked" ? "" : "btn--secondary"}`}
-            onClick={() => {
-              setTab("bookmarked");
-              void refreshLibrary("bookmarked");
-            }}
-          >
-            Bookmarked
-          </button>
-        </div>
+        <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
+          Scoped automatically to your university, college, branch, semester, and class.
+        </p>
       </section>
 
-      <section className="card stack">
-        <h2 className="card__title">Upload Academic Resource</h2>
-        <form className="row" onSubmit={handleUpload}>
-          <input
-            type="file"
-            onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-            required
-          />
-          <button type="submit" className="btn" disabled={!selectedFile}>
-            Upload &amp; Analyze
-          </button>
-        </form>
-        {uploadOutcome ? (
-          <div className="muted">
-            Outcome: <strong>{uploadOutcome.outcome}</strong> — {uploadOutcome.message} (
-            {uploadOutcome.file.generatedName ?? uploadOutcome.file.originalName})
-          </div>
-        ) : null}
-      </section>
+      {user.role === "cr" || user.role === "teacher" ? (
+        <section className="card stack">
+          <h2 className="card__title">Upload Academic Resource</h2>
+          <form className="row" onSubmit={handleUpload}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              aria-label="Choose academic resource file"
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+              required
+            />
+            <button type="submit" className="btn" disabled={!selectedFile || uploading}>
+              {uploading ? "Uploading…" : "Upload & Analyze"}
+            </button>
+          </form>
+          {uploadOutcome ? (
+            <div className="muted">
+              Outcome: <strong>{uploadOutcome.outcome}</strong> — {uploadOutcome.message} (
+              {uploadOutcome.file.generatedName ?? uploadOutcome.file.originalName})
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {viewerResource ? (
         <section className="card stack">
@@ -408,8 +361,12 @@ export default function NotesLibraryPage() {
       ) : null}
 
       <section className="card stack">
-        {displayedList.length === 0 ? (
-          <p className="muted">No accepted resources match your current filters.</p>
+        {!hasQuery ? (
+          <p className="muted">Type a keyword above to search notes for your class.</p>
+        ) : searching && displayedList.length === 0 ? (
+          <p className="muted">Searching notes for your class…</p>
+        ) : displayedList.length === 0 ? (
+          <p className="muted">No accepted resources match your search.</p>
         ) : (
           <table className="table">
             <thead>
@@ -462,7 +419,11 @@ export default function NotesLibraryPage() {
                         className="btn btn--secondary"
                         onClick={() => handleBookmark(item)}
                       >
-                        {item.isBookmarked ? "Bookmarked" : "Bookmark"}
+                        <span
+                          className={`sc-bookmark-burst ${item.isBookmarked ? "is-bookmarked" : ""}`}
+                        >
+                          {item.isBookmarked ? "★ Bookmarked" : "☆ Bookmark"}
+                        </span>
                       </button>
                       {(user.role === "teacher" ||
                         user.role === "hod" ||
@@ -530,6 +491,118 @@ export default function NotesLibraryPage() {
             </tbody>
           </table>
         </section>
+      ) : null}
+
+      {showProfileModal ? (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.58)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: "16px",
+          }}
+        >
+          <div
+            className="card stack"
+            style={{
+              width: "100%",
+              maxWidth: "430px",
+              position: "relative",
+              padding: "24px",
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            <div style={{ position: "absolute", top: "14px", right: "14px" }}>
+              <button
+                type="button"
+                onClick={() => setShowWhyTooltip((prev) => !prev)}
+                title="Why we ask for your college, branch, and semester"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--muted, #64748b)",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <span>Why</span>
+                <span
+                  style={{
+                    width: "16px",
+                    height: "16px",
+                    borderRadius: "999px",
+                    border: "1.5px solid currentColor",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "10px",
+                    lineHeight: 1,
+                  }}
+                >
+                  ?
+                </span>
+              </button>
+            </div>
+
+            <h3 className="card__title" style={{ marginTop: "4px" }}>
+              Please complete your profile
+            </h3>
+            <p className="muted" style={{ margin: 0, fontSize: "14px" }}>
+              Your college, branch, and semester details were not found in your profile yet.
+            </p>
+
+            {showWhyTooltip ? (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  background: "rgba(99, 102, 241, 0.1)",
+                  fontSize: "13px",
+                }}
+              >
+                Adding your college, branch, and semester helps SmartCampus AI route your PDF to the
+                right subject and semester automatically. You can still skip and upload directly —
+                we will analyze the filename and up to 10 pages.
+              </div>
+            ) : null}
+
+            <div
+              className="row"
+              style={{ justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}
+            >
+              <button
+                type="button"
+                className="btn"
+                disabled={uploading}
+                onClick={async () => {
+                  setShowProfileModal(false);
+                  await performUpload();
+                }}
+              >
+                {uploading ? "Analyzing..." : "Skip"}
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => {
+                  setShowProfileModal(false);
+                  router.push("/onboarding");
+                }}
+              >
+                Continue to profile
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

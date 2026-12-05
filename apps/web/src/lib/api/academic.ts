@@ -1,0 +1,349 @@
+import type {
+  ApiResult,
+  CurrentAndNextClassPayload,
+  EventDto,
+  EventTypeDto,
+  FileIngestionOutcomePayload,
+  FileRecordDto,
+  FileReviewDecisionRequest,
+  LibraryResourceDto,
+  NotificationDto,
+  NotificationPreferenceDto,
+  PendingHodRequestItem,
+  PendingStudentVerificationItem,
+  PendingTeacherApprovalItem,
+  RelevantResourcesPayload,
+  TimetableCellDto,
+  TimetableVersionDto,
+  UpdateResourceMetadataRequest,
+} from "@smartcampus/contracts";
+import { apiBaseUrl, apiRequest } from "./client";
+
+export function fetchPendingStudentVerifications(): Promise<
+  ApiResult<{ items: PendingStudentVerificationItem[] }>
+> {
+  return apiRequest<{ items: PendingStudentVerificationItem[] }>("/approvals/students");
+}
+
+export function verifyStudentEnrollment(enrollmentId: string): Promise<ApiResult<unknown>> {
+  return apiRequest<unknown>(`/approvals/students/${enrollmentId}/verify`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function rejectStudentEnrollment(
+  enrollmentId: string,
+  reason?: string,
+): Promise<ApiResult<unknown>> {
+  return apiRequest<unknown>(`/approvals/students/${enrollmentId}/reject`, {
+    method: "POST",
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+export function fetchPendingTeacherApprovals(): Promise<
+  ApiResult<{ items: PendingTeacherApprovalItem[] }>
+> {
+  return apiRequest<{ items: PendingTeacherApprovalItem[] }>("/approvals/teachers");
+}
+
+export function approveTeacherRequest(approvalId: string): Promise<ApiResult<unknown>> {
+  return apiRequest<unknown>(`/approvals/teachers/${approvalId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function rejectTeacherRequest(
+  approvalId: string,
+  reason?: string,
+): Promise<ApiResult<unknown>> {
+  return apiRequest<unknown>(`/approvals/teachers/${approvalId}/reject`, {
+    method: "POST",
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+export function fetchPendingHodRequests(): Promise<ApiResult<{ items: PendingHodRequestItem[] }>> {
+  return apiRequest<{ items: PendingHodRequestItem[] }>("/approvals/hod-requests");
+}
+
+export function approveHodRequest(requestId: string): Promise<ApiResult<unknown>> {
+  return apiRequest<unknown>(`/approvals/hod-requests/${requestId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function rejectHodRequest(requestId: string, reason?: string): Promise<ApiResult<unknown>> {
+  return apiRequest<unknown>(`/approvals/hod-requests/${requestId}/reject`, {
+    method: "POST",
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+export function fetchTimetable(): Promise<ApiResult<{ entries: TimetableCellDto[] }>> {
+  return apiRequest<{ entries: TimetableCellDto[] }>("/timetable");
+}
+
+export function fetchCurrentAndNextClass(): Promise<ApiResult<CurrentAndNextClassPayload>> {
+  return apiRequest<CurrentAndNextClassPayload>("/timetable/now");
+}
+
+export function createTimetableEntry(input: {
+  readonly sectionId: string;
+  readonly subjectId: string;
+  readonly dayOfWeek: number;
+  readonly startsAt: string;
+  readonly endsAt: string;
+  readonly teacherId?: string;
+}): Promise<ApiResult<{ entry: TimetableCellDto }>> {
+  return apiRequest<{ entry: TimetableCellDto }>("/timetable", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function fetchAcademicSubjects(): Promise<
+  ApiResult<{
+    subjects: Array<{
+      id: string;
+      name: string;
+      code: string;
+      branchId: string;
+      semesterId: string | null;
+    }>;
+  }>
+> {
+  return apiRequest("/academic/subjects");
+}
+
+export function fetchRelevantResources(): Promise<ApiResult<RelevantResourcesPayload>> {
+  return apiRequest<RelevantResourcesPayload>("/library/relevant");
+}
+
+export function fetchLibraryResources(
+  params: {
+    q?: string;
+    branchId?: string;
+    semesterId?: string;
+    subjectId?: string;
+    bookmarked?: boolean;
+  } = {},
+): Promise<ApiResult<{ resources: LibraryResourceDto[] }>> {
+  const sp = new URLSearchParams();
+  if (params.q) sp.set("q", params.q);
+  if (params.branchId) sp.set("branchId", params.branchId);
+  if (params.semesterId) sp.set("semesterId", params.semesterId);
+  if (params.subjectId) sp.set("subjectId", params.subjectId);
+  if (params.bookmarked) sp.set("bookmarked", "true");
+  const qs = sp.toString();
+  return apiRequest<{ resources: LibraryResourceDto[] }>(`/library/resources${qs ? `?${qs}` : ""}`);
+}
+
+export async function uploadAcademicFile(
+  file: File,
+  branchId?: string,
+): Promise<ApiResult<FileIngestionOutcomePayload>> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    if (branchId) form.append("branchId", branchId);
+    const response = await fetch(`${apiBaseUrl()}/files/upload`, {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+    return (await response.json()) as ApiResult<FileIngestionOutcomePayload>;
+  } catch {
+    return {
+      ok: false,
+      error: { code: "INTERNAL_ERROR", message: "Unable to upload file to the SmartCampus API" },
+    };
+  }
+}
+
+export function toggleBookmarkResource(
+  fileId: string,
+  bookmark: boolean,
+): Promise<ApiResult<{ bookmarked: boolean; fileId: string }>> {
+  return apiRequest<{ bookmarked: boolean; fileId: string }>(
+    `/library/resources/${fileId}/bookmark`,
+    {
+      method: bookmark ? "POST" : "DELETE",
+      body: bookmark ? JSON.stringify({}) : undefined,
+    },
+  );
+}
+
+export function updateResourceMetadata(
+  fileId: string,
+  body: UpdateResourceMetadataRequest,
+): Promise<ApiResult<{ resource: LibraryResourceDto }>> {
+  return apiRequest<{ resource: LibraryResourceDto }>(`/library/resources/${fileId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchFileReviewQueue(): Promise<ApiResult<{ files: FileRecordDto[] }>> {
+  return apiRequest<{ files: FileRecordDto[] }>("/files/review-queue");
+}
+
+export function decideReviewFile(
+  fileId: string,
+  body: FileReviewDecisionRequest,
+): Promise<ApiResult<{ file: FileRecordDto }>> {
+  return apiRequest<{ file: FileRecordDto }>(`/files/${fileId}/decide`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function authenticatedFileContentUrl(fileId: string): string {
+  return `${apiBaseUrl()}/files/${fileId}/content`;
+}
+
+export function fetchEvents(params?: {
+  type?: EventTypeDto;
+  branchId?: string;
+  semesterId?: string;
+  limit?: number;
+  includeUnpublished?: boolean;
+}): Promise<ApiResult<{ events: EventDto[] }>> {
+  const sp = new URLSearchParams();
+  if (params?.type) sp.set("type", params.type);
+  if (params?.branchId) sp.set("branchId", params.branchId);
+  if (params?.semesterId) sp.set("semesterId", params.semesterId);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.includeUnpublished) sp.set("includeUnpublished", "true");
+  const qs = sp.toString();
+  return apiRequest<{ events: EventDto[] }>(`/events${qs ? `?${qs}` : ""}`);
+}
+
+export function fetchCalendarEvents(params?: {
+  from?: string;
+  to?: string;
+  type?: EventTypeDto;
+}): Promise<ApiResult<{ events: EventDto[]; byDate: Record<string, EventDto[]> }>> {
+  const sp = new URLSearchParams();
+  if (params?.from) sp.set("from", params.from);
+  if (params?.to) sp.set("to", params.to);
+  if (params?.type) sp.set("type", params.type);
+  const qs = sp.toString();
+  return apiRequest<{ events: EventDto[]; byDate: Record<string, EventDto[]> }>(
+    `/events/calendar${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function fetchEventHistory(): Promise<ApiResult<{ events: EventDto[] }>> {
+  return apiRequest<{ events: EventDto[] }>("/events/history");
+}
+
+export function createEvent(body: {
+  title: string;
+  description?: string;
+  type: EventTypeDto;
+  status?: "draft" | "pending_approval" | "published";
+  branchId: string;
+  semesterId?: string;
+  subjectId?: string;
+  sectionId?: string;
+  location?: string;
+  organizer?: string;
+  startsAt: string;
+  endsAt?: string;
+  expiresAt?: string;
+}): Promise<ApiResult<{ event: EventDto }>> {
+  return apiRequest<{ event: EventDto }>("/events", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateEvent(
+  id: string,
+  body: {
+    title?: string;
+    isPostponed?: boolean;
+    startsAt?: string;
+    endsAt?: string | null;
+    status?: "draft" | "pending_approval" | "published" | "expired" | "cancelled";
+  },
+): Promise<ApiResult<{ event: EventDto }>> {
+  return apiRequest<{ event: EventDto }>(`/events/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function approveEvent(id: string): Promise<ApiResult<{ event: EventDto }>> {
+  return apiRequest<{ event: EventDto }>(`/events/${id}/approve`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function fetchNotifications(
+  unreadOnly = false,
+  limit = 50,
+): Promise<ApiResult<{ notifications: NotificationDto[]; unreadCount: number }>> {
+  const sp = new URLSearchParams();
+  if (unreadOnly) sp.set("unreadOnly", "true");
+  sp.set("limit", String(limit));
+  return apiRequest<{ notifications: NotificationDto[]; unreadCount: number }>(
+    `/notifications?${sp.toString()}`,
+  );
+}
+
+export function markNotificationRead(
+  id: string,
+): Promise<ApiResult<{ notification: NotificationDto }>> {
+  return apiRequest<{ notification: NotificationDto }>(`/notifications/${id}/read`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function markAllNotificationsRead(): Promise<ApiResult<{ updatedCount: number }>> {
+  return apiRequest<{ updatedCount: number }>("/notifications/read-all", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function fetchNotificationPreferences(): Promise<
+  ApiResult<{ preferences: NotificationPreferenceDto }>
+> {
+  return apiRequest<{ preferences: NotificationPreferenceDto }>("/notifications/preferences");
+}
+
+export function updateNotificationPreferences(body: {
+  eventReminderHours?: number;
+  pushEnabled?: boolean;
+}): Promise<ApiResult<{ preferences: NotificationPreferenceDto }>> {
+  return apiRequest<{ preferences: NotificationPreferenceDto }>("/notifications/preferences", {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchTimetableVersions(
+  sectionId: string,
+): Promise<ApiResult<{ versions: TimetableVersionDto[] }>> {
+  return apiRequest<{ versions: TimetableVersionDto[] }>(
+    `/timetable/versions?sectionId=${encodeURIComponent(sectionId)}`,
+  );
+}
+
+export function createTimetableVersion(body: {
+  sectionId: string;
+  notes?: string;
+  notifyStudents?: boolean;
+}): Promise<ApiResult<{ version: TimetableVersionDto }>> {
+  return apiRequest<{ version: TimetableVersionDto }>("/timetable/versions", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

@@ -13,7 +13,6 @@ import {
   updateAdminWhatsAppGroupsEnabled,
 } from "../../../lib/api";
 import { LoadingScreen } from "../../../components/LoadingScreen";
-import { SignInButton } from "../../../components/SignInButton";
 
 export default function AdminWhatsAppPage() {
   const [me, setMe] = useState<AuthenticatedUser | null>(null);
@@ -50,9 +49,12 @@ export default function AdminWhatsAppPage() {
     void loadStatus();
   }, [loadStatus]);
 
+  const waStatus = wa?.status;
+  const meRole = me?.role;
+
   useEffect(() => {
-    if (!me || me.role !== "admin" || !wa) return;
-    if (wa.status !== "connecting" && wa.status !== "qr_ready" && wa.status !== "reconnecting") {
+    if (meRole !== "admin") return;
+    if (waStatus !== "connecting" && waStatus !== "qr_ready" && waStatus !== "reconnecting") {
       return;
     }
     const timer = window.setInterval(() => {
@@ -61,7 +63,7 @@ export default function AdminWhatsAppPage() {
       });
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [me, wa]);
+  }, [meRole, waStatus]);
 
   async function runAction(
     fn: () => Promise<
@@ -95,10 +97,10 @@ export default function AdminWhatsAppPage() {
     return (
       <section className="card stack sc-enter">
         <h1 className="card__title">Sign in required</h1>
-        <p className="muted">Sign in with an administrator account to manage the WhatsApp bot.</p>
-        <div>
-          <SignInButton />
-        </div>
+        <p className="muted">
+          Use the Sign In button in the top-right corner with an administrator account to manage the
+          WhatsApp bot.
+        </p>
       </section>
     );
   }

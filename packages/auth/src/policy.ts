@@ -166,7 +166,7 @@ export const ROLE_POLICIES: Readonly<Record<Role, readonly PolicyRule[]>> = {
     { capability: "events.write", scope: "owner_or_subject" },
     { capability: "students.verify", scope: "section" },
   ],
-  student: [
+  cr: [
     { capability: "branches.read", scope: "branch" },
     { capability: "semesters.read", scope: "semester" },
     { capability: "subjects.read", scope: "enrolled" },
@@ -175,6 +175,15 @@ export const ROLE_POLICIES: Readonly<Record<Role, readonly PolicyRule[]>> = {
     { capability: "notes.read", scope: "enrolled" },
     { capability: "notes.write", scope: "enrolled" },
     { capability: "files.write", scope: "enrolled" },
+    { capability: "events.read", scope: "enrolled" },
+  ],
+  student: [
+    { capability: "branches.read", scope: "branch" },
+    { capability: "semesters.read", scope: "semester" },
+    { capability: "subjects.read", scope: "enrolled" },
+    { capability: "sections.read", scope: "section" },
+    { capability: "timetable.read", scope: "section" },
+    { capability: "notes.read", scope: "enrolled" },
     { capability: "events.read", scope: "enrolled" },
   ],
 };

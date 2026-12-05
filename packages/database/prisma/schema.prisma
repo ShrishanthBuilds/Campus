@@ -48,6 +48,7 @@ enum RoleName {
   admin
   hod
   teacher
+  cr
   student
 }
 
@@ -163,8 +164,11 @@ model College {
   university      University       @relation(fields: [universityId], references: [id], onDelete: Cascade)
   name            String
   code            String           @unique
+  kind            String           @default("college")
+  sortOrder       Int              @default(100) @map("sort_order")
   branches        Branch[]
   studentProfiles StudentProfile[]
+  associations    Association[]
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")
 
@@ -190,6 +194,7 @@ model Branch {
   timetableVersions TimetableVersion[]
   studentProfiles   StudentProfile[]
   teacherApprovals TeacherApproval[]
+  hodRequests      HodRequest[]
   createdAt        DateTime          @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
 
@@ -216,12 +221,19 @@ model User {
   email    String  @unique
   name     String
   photoUrl String? @map("photo_url")
+  /// Short searchable user ID (e.g. SC-104920) for student friend lookup.
+  publicCode      String?       @unique @map("public_code")
   /// Google subject id. Populated when the account is linked to Google OAuth.
   googleId        String?       @unique @map("google_id")
   /// Scrypt password hash (`scrypt$<saltHex>$<hashHex>`). Null for Google-only accounts.
   passwordHash    String?       @map("password_hash")
   emailVerified   Boolean       @default(false) @map("email_verified")
   emailVerifiedAt DateTime?     @map("email_verified_at")
+  isProfilePublic Boolean       @default(true) @map("is_profile_public")
+  tag             String?       @db.VarChar(60)
+  bio             String?       @db.VarChar(500)
+  githubUrl       String?       @map("github_url")
+  linkedinUrl     String?       @map("linkedin_url")
   roleId          String        @map("role_id")
   role            Role          @relation(fields: [roleId], references: [id])
   isActive        Boolean       @default(true) @map("is_active")
@@ -264,6 +276,19 @@ model User {
   notificationPreference NotificationPreference?
   auditLogs              AuditLog[]              @relation("AuditActor")
   whatsappSessions WhatsAppSession[]
+  hodAssociations        Association[]           @relation("HodAssociations")
+  taughtClasses          AssociationClass[]      @relation("ClassTeacher")
+  crClasses              AssociationClass[]      @relation("ClassCr")
+  classTeacherRequests   ClassTeacherRequest[]
+  classMemberships       ClassMembership[]
+  sentFriendRequests     Friendship[]            @relation("FriendRequester")
+  receivedFriendRequests Friendship[]            @relation("FriendAddressee")
+  createdStudentGroups   StudentGroup[]          @relation("StudentGroupCreator")
+  studentGroupMembers    StudentGroupMember[]
+  studentGroupMessages   StudentGroupMessage[]
+  scheduledReminders     ScheduledReminder[]
+  hodRequests            HodRequest[]            @relation("HodRequestSubject")
+  hodRequestDecisions    HodRequest[]            @relation("HodRequestDecider")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -454,6 +479,27 @@ model TeacherApproval {
   @@unique([teacherId, branchId])
   @@index([branchId, status])
   @@map("teacher_approvals")
+}
+
+/// Teacher request to be promoted to HOD for a specific branch (decided by Admin).
+model HodRequest {
+  id              String         @id @default(uuid())
+  teacherId       String         @map("teacher_id")
+  teacher         User           @relation("HodRequestSubject", fields: [teacherId], references: [id], onDelete: Cascade)
+  branchId        String         @map("branch_id")
+  branch          Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  note            String?
+  status          ApprovalStatus @default(pending)
+  decidedById     String?        @map("decided_by_id")
+  decidedBy       User?          @relation("HodRequestDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt       DateTime?      @map("decided_at")
+  rejectionReason String?        @map("rejection_reason")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  @@unique([teacherId, branchId])
+  @@index([branchId, status])
+  @@map("hod_requests")
 }
 
 /// Server-side session. Stores only SHA-256 token hashes — never plaintext tokens.
@@ -1014,4 +1060,172 @@ model WhatsAppMessageLog {
 
   @@index([createdAt])
   @@map("whatsapp_message_logs")
+}
+
+// -----------------------------------------------------------------------------
+// Associations, Classes, Invites & One-Click Reminders
+// -----------------------------------------------------------------------------
+
+model Association {
+  id        String             @id @default(uuid())
+  name      String
+  collegeId String             @map("college_id")
+  college   College            @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  hodId     String             @map("hod_id")
+  hod       User               @relation("HodAssociations", fields: [hodId], references: [id], onDelete: Cascade)
+  classes   AssociationClass[]
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+
+  @@index([collegeId])
+  @@index([hodId])
+  @@map("associations")
+}
+
+model AssociationClass {
+  id              String                @id @default(uuid())
+  associationId   String                @map("association_id")
+  association     Association           @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  name            String
+  collegeId       String                @map("college_id")
+  branchId        String?               @map("branch_id")
+  semesterId      String?               @map("semester_id")
+  teacherId       String?               @map("teacher_id")
+  teacher         User?                 @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
+  crId            String?               @map("cr_id")
+  cr              User?                 @relation("ClassCr", fields: [crId], references: [id], onDelete: SetNull)
+  inviteCode          String                @unique @map("invite_code")
+  timetableJson       Json?                 @map("timetable_json")
+  timetableSourceName String?               @map("timetable_source_name")
+  timetableUpdatedAt  DateTime?             @map("timetable_updated_at")
+  teacherRequests     ClassTeacherRequest[]
+  memberships     ClassMembership[]
+  reminders       ScheduledReminder[]
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
+
+  @@index([associationId])
+  @@index([teacherId])
+  @@index([collegeId])
+  @@map("association_classes")
+}
+
+model ClassTeacherRequest {
+  id          String           @id @default(uuid())
+  classId     String           @map("class_id")
+  class       AssociationClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacherId   String           @map("teacher_id")
+  teacher     User             @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  status      ApprovalStatus   @default(pending)
+  decidedById String?          @map("decided_by_id")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@unique([classId, teacherId])
+  @@index([status])
+  @@map("class_teacher_requests")
+}
+
+model ClassMembership {
+  id        String           @id @default(uuid())
+  classId   String           @map("class_id")
+  class     AssociationClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  studentId String           @map("student_id")
+  student   User             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  status    String           @default("pending")
+  joinedVia String           @default("request") @map("joined_via")
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  @@unique([classId, studentId])
+  @@index([studentId])
+  @@map("class_memberships")
+}
+
+model ScheduledReminder {
+  id             String            @id @default(uuid())
+  createdById    String            @map("created_by_id")
+  createdBy      User              @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  classId        String?           @map("class_id")
+  class          AssociationClass? @relation(fields: [classId], references: [id], onDelete: Cascade)
+  studentGroupId String?           @map("student_group_id")
+  title          String
+  message        String
+  remindAt       DateTime          @default(now()) @map("remind_at")
+  dispatchedAt   DateTime?         @map("dispatched_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  @@index([remindAt, dispatchedAt])
+  @@map("scheduled_reminders")
+}
+
+// -----------------------------------------------------------------------------
+// Student-to-Student Friends & Study Groups
+// -----------------------------------------------------------------------------
+
+model Friendship {
+  id          String   @id @default(uuid())
+  requesterId String   @map("requester_id")
+  requester   User     @relation("FriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addresseeId String   @map("addressee_id")
+  addressee   User     @relation("FriendAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+  status      String   @default("pending")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
+  @@map("friendships")
+}
+
+model StudentGroup {
+  id        String                @id @default(uuid())
+  name      String
+  creatorId String                @map("creator_id")
+  creator   User                  @relation("StudentGroupCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  members   StudentGroupMember[]
+  messages  StudentGroupMessage[]
+  createdAt DateTime              @default(now()) @map("created_at")
+  updatedAt DateTime              @updatedAt @map("updated_at")
+
+  @@index([creatorId])
+  @@map("student_groups")
+}
+
+model StudentGroupMember {
+  id       String       @id @default(uuid())
+  groupId  String       @map("group_id")
+  group    StudentGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId   String       @map("user_id")
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     String       @default("member")
+  joinedAt DateTime     @default(now()) @map("joined_at")
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@map("student_group_members")
+}
+
+model StudentGroupMessage {
+  id            String       @id @default(uuid())
+  groupId       String       @map("group_id")
+  group         StudentGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  senderId      String       @map("sender_id")
+  sender        User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  body          String
+  taggedEventId String?      @map("tagged_event_id")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@index([groupId, createdAt])
+  @@map("student_group_messages")
+}
+
+model RateLimitBucket {
+  key         String   @id
+  count       Int      @default(1)
+  windowStart DateTime @map("window_start")
+  expiresAt   DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("rate_limit_buckets")
 }

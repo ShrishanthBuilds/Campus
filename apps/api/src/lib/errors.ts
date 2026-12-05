@@ -51,6 +51,14 @@ export class UnauthenticatedRequestError extends ApiError {
   }
 }
 
+/** The caller lacks permission for this action. */
+export class ForbiddenError extends ApiError {
+  constructor(message = "Forbidden") {
+    super(403, "FORBIDDEN", message);
+    this.name = "ForbiddenError";
+  }
+}
+
 /** The resource does not exist. */
 export class NotFoundError extends ApiError {
   constructor(message = "The requested resource does not exist", details?: unknown) {

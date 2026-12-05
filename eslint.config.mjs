@@ -22,6 +22,7 @@ export default tseslint.config(
       "**/__pycache__/**",
       "**/*.d.ts",
       "packages/database/generated/**",
+      ".agents/**",
       "gitleaks-report.*",
       "*.sarif",
     ],
@@ -48,6 +49,21 @@ export default tseslint.config(
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",
+    },
+  },
+  {
+    files: ["**/*.cjs"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "commonjs",
+      globals: {
+        require: "readonly",
+        module: "readonly",
+        process: "readonly",
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
     },
   },
 );

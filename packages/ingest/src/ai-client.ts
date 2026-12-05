@@ -82,18 +82,31 @@ interface PythonAnalyzeResponse {
 export class HttpAiServiceAdapter implements DocumentAnalyzerPort {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
+  private readonly internalToken?: string;
 
-  constructor(options: { readonly baseUrl: string; readonly timeoutSeconds: number }) {
+  constructor(options: {
+    readonly baseUrl: string;
+    readonly timeoutSeconds: number;
+    readonly internalToken?: string;
+  }) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
     this.timeoutMs = options.timeoutSeconds * 1000;
+    const token = options.internalToken ?? process.env["AI_INTERNAL_TOKEN"];
+    if (token) {
+      this.internalToken = token;
+    }
   }
 
   async analyzeDocument(input: DocumentAnalyzerInput): Promise<ExtendedAiAnalysisResult> {
     let response: Response;
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (this.internalToken) {
+      headers["X-Internal-Token"] = this.internalToken;
+    }
     try {
       response = await fetch(`${this.baseUrl}/analyze`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         signal: AbortSignal.timeout(this.timeoutMs),
         body: JSON.stringify({
           filename: input.filename,

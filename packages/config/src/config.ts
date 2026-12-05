@@ -75,6 +75,11 @@ export interface AuthConfig {
   readonly otpMaxAttempts: number;
   readonly otpResendCooldownSeconds: number;
   readonly otpMaxResends: number;
+  readonly rateLimit: {
+    readonly windowSeconds: number;
+    readonly maxIp: number;
+    readonly maxEmail: number;
+  };
 }
 
 export interface AppConfig {
@@ -136,6 +141,11 @@ export function buildConfig(env: AppEnv): AppConfig {
       otpMaxAttempts: env.OTP_MAX_ATTEMPTS,
       otpResendCooldownSeconds: env.OTP_RESEND_COOLDOWN_SECONDS,
       otpMaxResends: env.OTP_MAX_RESENDS,
+      rateLimit: {
+        windowSeconds: env.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        maxIp: env.AUTH_RATE_LIMIT_MAX_IP,
+        maxEmail: env.AUTH_RATE_LIMIT_MAX_EMAIL,
+      },
     },
   };
 }

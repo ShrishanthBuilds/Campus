@@ -125,8 +125,72 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         }),
       ];
 
-      if (query.branchId !== undefined) clauses.push({ branchId: query.branchId });
-      if (query.semesterId !== undefined) clauses.push({ semesterId: query.semesterId });
+      if (principal.role === "student" || principal.role === "cr") {
+        // Backend pre-fills and enforces college, university, branch, semester, and class subjects.
+        let effectiveBranchIds = [...principal.branchIds];
+        let effectiveSemesterIds = [...principal.semesterIds];
+
+        if (effectiveBranchIds.length === 0) {
+          const profile = await options.prisma.studentProfile.findUnique({
+            where: { userId: principal.userId },
+            select: {
+              collegeId: true,
+              branchId: true,
+              universityId: true,
+            },
+          });
+          if (profile?.branchId) {
+            const validBranch = await options.prisma.branch.findFirst({
+              where: {
+                id: profile.branchId,
+                collegeId: profile.collegeId,
+                college: { universityId: profile.universityId },
+              },
+              select: { id: true },
+            });
+            if (validBranch) effectiveBranchIds = [validBranch.id];
+          }
+        }
+        if (effectiveSemesterIds.length === 0 && effectiveBranchIds.length > 0) {
+          const activeSemesters = await options.prisma.semester.findMany({
+            where: {
+              branchId: { in: effectiveBranchIds },
+              isActive: true,
+            },
+            select: { id: true },
+          });
+          effectiveSemesterIds = activeSemesters.map((s) => s.id);
+        }
+
+        if (effectiveBranchIds.length === 0) {
+          res.status(200).json(success({ resources: [] }));
+          return;
+        }
+        clauses.push({ branchId: { in: effectiveBranchIds } });
+        if (principal.collegeIds.length > 0) {
+          const collegeBranches = await options.prisma.branch.findMany({
+            where: {
+              id: { in: effectiveBranchIds },
+              collegeId: { in: [...principal.collegeIds] },
+            },
+            select: { id: true },
+          });
+          clauses.push({ branchId: { in: collegeBranches.map((b) => b.id) } });
+        }
+        if (effectiveSemesterIds.length > 0) {
+          clauses.push({
+            OR: [{ semesterId: { in: effectiveSemesterIds } }, { semesterId: null }],
+          });
+        }
+        if (principal.subjectIds.length > 0) {
+          clauses.push({
+            OR: [{ subjectId: { in: [...principal.subjectIds] } }, { subjectId: null }],
+          });
+        }
+      } else {
+        if (query.branchId !== undefined) clauses.push({ branchId: query.branchId });
+        if (query.semesterId !== undefined) clauses.push({ semesterId: query.semesterId });
+      }
       if (query.subjectId !== undefined) clauses.push({ subjectId: query.subjectId });
       if (query.category !== undefined) clauses.push({ category: query.category });
       if (query.bookmarked === "true") {

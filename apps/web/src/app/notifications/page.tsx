@@ -10,7 +10,6 @@ import {
   markNotificationRead,
   updateNotificationPreferences,
 } from "../../lib/api";
-import { SignInButton } from "../../components/SignInButton";
 
 export default function NotificationsPage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
@@ -52,13 +51,29 @@ export default function NotificationsPage() {
   }, [loadAll]);
 
   async function handleMarkRead(id: string) {
+    setError(null);
     const res = await markNotificationRead(id);
-    if (res.ok) await loadAll();
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("sc-notifications-changed"));
+    }
+    await loadAll();
   }
 
   async function handleMarkAllRead() {
+    setError(null);
     const res = await markAllNotificationsRead();
-    if (res.ok) await loadAll();
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("sc-notifications-changed"));
+    }
+    await loadAll();
   }
 
   async function handleSavePrefs(e: FormEvent) {
@@ -88,11 +103,9 @@ export default function NotificationsPage() {
       <section className="card stack">
         <h1 className="card__title">Sign in required</h1>
         <p className="muted">
-          Sign in with your Google account to view notifications and reminder preferences.
+          Use the Sign In button in the top-right corner to view notifications and reminder
+          preferences.
         </p>
-        <div>
-          <SignInButton />
-        </div>
       </section>
     );
   }

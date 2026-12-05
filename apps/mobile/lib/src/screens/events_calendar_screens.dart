@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../ui/motion_widgets.dart';
+import '../ui/tilt_card.dart';
+
 import '../api_client.dart';
 import '../models.dart';
 
@@ -159,23 +162,28 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         itemBuilder: (context, index) {
                           final day = dates[index];
                           final items = _byDate[day] ?? <EventItem>[];
-                          return Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(day, style: Theme.of(context).textTheme.titleMedium),
-                                  const Divider(),
-                                  ...items.map(
-                                    (e) => ListTile(
-                                      dense: true,
-                                      contentPadding: EdgeInsets.zero,
-                                      title: Text(e.title),
-                                      subtitle: Text(e.type),
+                          return FadeSlideIn(
+                            index: index,
+                            child: TiltCard(
+                              maxTiltRadians: 0.08,
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(day, style: Theme.of(context).textTheme.titleMedium),
+                                    const Divider(),
+                                    ...items.map(
+                                      (e) => ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        title: Text(e.title),
+                                        subtitle: Text(e.type),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           );

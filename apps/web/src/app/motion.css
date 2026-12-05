@@ -1,0 +1,364 @@
+:root {
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur-med: 260ms;
+  --dur-slow: 480ms;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(13, 148, 136, 0.08);
+  --shadow-2: 0 10px 28px rgba(13, 148, 136, 0.18);
+  --glow: 0 0 0 4px rgba(13, 148, 136, 0.18);
+  --accent-grad: linear-gradient(135deg, #14b8a6 0%, #0d9488 55%, #0f766e 100%);
+  --bg-grad:
+    radial-gradient(1200px 600px at 10% -10%, rgba(20, 184, 166, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(99, 102, 241, 0.1), transparent 55%);
+}
+
+html[data-theme="dark"] {
+  --surface: #0f172a;
+  --surface-muted: #090d16;
+  --border: #1e293b;
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --accent: #14b8a6;
+  --accent-hover: #2dd4bf;
+  --danger: #f87171;
+  --warn-bg: rgba(245, 158, 11, 0.18);
+  --warn-text: #fcd34d;
+  --ok-bg: rgba(20, 184, 166, 0.18);
+  --ok-text: #5eead4;
+  --shadow-1: 0 2px 6px rgba(0, 0, 0, 0.45), 0 6px 18px rgba(13, 148, 136, 0.12);
+  --shadow-2: 0 14px 32px rgba(0, 0, 0, 0.6), 0 8px 24px rgba(20, 184, 166, 0.2);
+  --bg-grad:
+    radial-gradient(1200px 600px at 10% -10%, rgba(20, 184, 166, 0.2), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(99, 102, 241, 0.18), transparent 55%);
+}
+
+body {
+  background-color: var(--surface-muted);
+  color: var(--text);
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--bg-grad);
+}
+
+html[data-theme="dark"] .sidebar {
+  background: rgba(15, 23, 42, 0.94);
+  border-color: var(--border);
+}
+
+html[data-theme="dark"] .sc-topbar {
+  background: rgba(15, 23, 42, 0.84);
+  border-color: var(--border);
+}
+
+html[data-theme="dark"] .sc-stat-card__value {
+  color: var(--text);
+}
+
+html[data-theme="dark"] .sc-stat-card__label {
+  color: var(--text-muted);
+}
+
+html[data-theme="dark"] .sc-bar-track {
+  background: #1e293b;
+}
+
+html[data-theme="dark"] .sc-fullpage-main {
+  background: radial-gradient(circle at top right, #0f172a 0%, #090d16 60%, #062825 100%);
+}
+
+html[data-theme="dark"] .sc-choice-card.is-selected {
+  background: rgba(20, 184, 166, 0.18);
+  border-color: var(--accent);
+}
+
+html[data-theme="dark"] .badge--rejected {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .input,
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background: #0b1220;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+html[data-theme="dark"] .list-item {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: var(--border);
+}
+
+html[data-theme="dark"] .sc-segmented {
+  background: #1e293b;
+}
+
+html[data-theme="dark"] .sc-segmented__tab {
+  color: var(--text-muted);
+}
+
+html[data-theme="dark"] .sc-segmented__tab.is-active {
+  background: #0f172a;
+  color: var(--accent-hover);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Upgraded surface, card, and button styles */
+.card {
+  border-radius: 15px;
+  box-shadow: var(--shadow-1);
+  transition:
+    transform var(--dur-med) var(--ease-out),
+    box-shadow var(--dur-med) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .card.sc-hover-lift:hover,
+  .sc-feature-tile:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-2);
+  }
+}
+
+.btn {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.btn:not(.btn--secondary):not(.btn--danger):not(.btn--ghost),
+.sc-btn-primary {
+  background: var(--accent-grad);
+  border-color: #0d9488;
+  color: #ffffff;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:focus-visible,
+.input:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: none;
+  box-shadow: var(--glow);
+}
+
+/* Heading underline animation */
+.sc-heading-line {
+  position: relative;
+  display: inline-block;
+}
+
+.sc-heading-line::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  background: var(--accent-grad);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+.sc-heading-line.is-in::after,
+.sc-reveal.is-in .sc-heading-line::after {
+  transform: scaleX(1);
+}
+
+/* Scroll reveal */
+.sc-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity var(--dur-slow) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out);
+  transition-delay: calc(min(var(--i, 0), 6) * 60ms);
+}
+
+.sc-reveal.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Micro-interactions */
+.sidebar__link {
+  position: relative;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.sidebar__link::after {
+  content: "";
+  position: absolute;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 4px;
+  height: 2px;
+  background: var(--accent-grad);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-med) var(--ease-out);
+}
+
+.sidebar__link:hover::after,
+.sidebar__link--active::after {
+  transform: scaleX(1);
+}
+
+.sidebar__badge {
+  animation: scBadgePulse 1.4s var(--ease-out) 2;
+}
+
+@keyframes scBadgePulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.16);
+  }
+}
+
+.sc-toast,
+.alert {
+  animation: scToastIn var(--dur-med) var(--ease-spring);
+}
+
+@keyframes scToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sc-list-collapse {
+  transform-origin: top;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.sc-list-collapse.is-removing {
+  opacity: 0;
+  transform: scaleY(0);
+}
+
+/* Splash SVG stroke animation */
+.sc-splash-svg-path {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: scSplashDraw 0.9s var(--ease-out) forwards;
+}
+
+@keyframes scSplashDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* View Transitions API */
+::view-transition-old(root) {
+  animation: scVtOut 220ms var(--ease-out) both;
+}
+
+::view-transition-new(root) {
+  animation: scVtIn 240ms var(--ease-out) both;
+}
+
+@keyframes scVtOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes scVtIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+html[data-perf="high"] ::view-transition-new(root) {
+  animation: scVtIn3D 260ms var(--ease-out) both;
+}
+
+@keyframes scVtIn3D {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) rotateY(2deg) translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) rotateY(0deg) translateY(0);
+  }
+}
+
+/* Low-tier & reduced-motion enforcement */
+html[data-perf="low"] *,
+html[data-motion="reduce"] * {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-perf="low"] .sc-spinner,
+html[data-perf="low"] .sc-skeleton,
+html[data-motion="reduce"] .sc-spinner,
+html[data-motion="reduce"] .sc-skeleton {
+  animation-duration: revert !important;
+  animation-iteration-count: infinite !important;
+}
+
+html[data-perf="low"] .sc-reveal,
+html[data-motion="reduce"] .sc-reveal {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .sc-spinner,
+  .sc-skeleton {
+    animation-duration: revert !important;
+    animation-iteration-count: infinite !important;
+  }
+  .sc-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

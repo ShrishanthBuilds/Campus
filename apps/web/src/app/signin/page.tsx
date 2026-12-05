@@ -1,13 +1,62 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { AuthSignInPanel } from "../../components/AuthSignInPanel";
+import { LoadingScreen } from "../../components/LoadingScreen";
+import { LazySceneHost } from "../../components/three/LazySceneHost";
+import { fetchCurrentUser } from "../../lib/api";
 
-export default function SignInPage() {
+function safeNext(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/signin")) {
+    return "/";
+  }
+  return raw;
+}
+
+function SignInContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextRaw = searchParams.get("next");
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    void fetchCurrentUser().then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        router.replace(safeNext(nextRaw));
+        return;
+      }
+      setChecking(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [router, nextRaw]);
+
+  if (checking) {
+    return <LoadingScreen message="Checking session..." />;
+  }
+
   return (
-    <div className="sc-fullpage-auth">
-      <div className="sc-fullpage-auth__inner">
-        <section className="card sc-auth-card sc-enter" style={{ padding: "1.75rem" }}>
+    <div className="sc-fullpage-auth" style={{ position: "relative" }}>
+      <LazySceneHost
+        scene="signin"
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 0,
+          pointerEvents: "none",
+          borderRadius: 0,
+        }}
+      />
+      <div className="sc-fullpage-auth__inner" style={{ position: "relative", zIndex: 1 }}>
+        <section
+          className="card sc-auth-card sc-enter sc-hover-lift"
+          style={{ padding: "1.75rem" }}
+        >
           <div
             className="row"
             style={{ justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}
@@ -30,9 +79,17 @@ export default function SignInPage() {
             </Link>
           </div>
 
-          <AuthSignInPanel />
+          <AuthSignInPanel nextPath={nextRaw} />
         </section>
       </div>
     </div>
+  );
+}
+
+export default function SignInPage() {
+  return (
+    <Suspense fallback={<LoadingScreen message="Loading sign in..." />}>
+      <SignInContent />
+    </Suspense>
   );
 }

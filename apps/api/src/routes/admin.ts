@@ -105,7 +105,7 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
           }),
         ]);
 
-      const roleCounts = { student: 0, teacher: 0, hod: 0, admin: 0 };
+      const roleCounts = { student: 0, cr: 0, teacher: 0, hod: 0, admin: 0 };
       const statusCounts = { active: 0, suspended: 0, deactivated: 0 };
       const userMap = new Map<string, (typeof users)[number]>();
 
@@ -304,7 +304,10 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
         body: z.infer<typeof roleBodySchema>;
       }>(req);
 
-      const user = await options.prisma.user.findUnique({ where: { id: params.userId } });
+      const user = await options.prisma.user.findUnique({
+        where: { id: params.userId },
+        include: { role: { select: { name: true } } },
+      });
       if (user === null) {
         throw new NotFoundError("User not found");
       }
@@ -345,7 +348,10 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
         body: z.infer<typeof statusBodySchema>;
       }>(req);
 
-      const user = await options.prisma.user.findUnique({ where: { id: params.userId } });
+      const user = await options.prisma.user.findUnique({
+        where: { id: params.userId },
+        include: { role: { select: { name: true } } },
+      });
       if (user === null) {
         throw new NotFoundError("User not found");
       }
@@ -393,7 +399,10 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
         body: z.infer<typeof hodBranchesBodySchema>;
       }>(req);
 
-      const user = await options.prisma.user.findUnique({ where: { id: params.userId } });
+      const user = await options.prisma.user.findUnique({
+        where: { id: params.userId },
+        include: { role: { select: { name: true } } },
+      });
       if (user === null) {
         throw new NotFoundError("User not found");
       }
@@ -416,10 +425,12 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
           await tx.hodBranch.createMany({
             data: uniqueBranchIds.map((branchId) => ({ userId: user.id, branchId })),
           });
-          await tx.user.update({
-            where: { id: user.id },
-            data: { roleId: hodRole.id },
-          });
+          if (user.role.name !== "admin") {
+            await tx.user.update({
+              where: { id: user.id },
+              data: { roleId: hodRole.id },
+            });
+          }
         }
 
         await tx.auditLog.create({
@@ -450,7 +461,10 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
         body: z.infer<typeof hodBranchesBodySchema>;
       }>(req);
 
-      const user = await options.prisma.user.findUnique({ where: { id: params.userId } });
+      const user = await options.prisma.user.findUnique({
+        where: { id: params.userId },
+        include: { role: { select: { name: true } } },
+      });
       if (user === null) {
         throw new NotFoundError("User not found");
       }
@@ -466,6 +480,10 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
       }
 
       const now = new Date();
+      const teacherRole =
+        uniqueBranchIds.length > 0 && user.role.name === "student"
+          ? await options.prisma.role.findUniqueOrThrow({ where: { name: "teacher" } })
+          : null;
       await options.prisma.$transaction(async (tx) => {
         await tx.teacherApproval.deleteMany({ where: { teacherId: user.id } });
         if (uniqueBranchIds.length > 0) {
@@ -478,6 +496,12 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
               decidedAt: now,
             })),
           });
+          if (teacherRole !== null) {
+            await tx.user.update({
+              where: { id: user.id },
+              data: { roleId: teacherRole.id },
+            });
+          }
         }
         await tx.auditLog.create({
           data: {
@@ -507,7 +531,10 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
         body: z.infer<typeof verifyEmailBodySchema>;
       }>(req);
 
-      const user = await options.prisma.user.findUnique({ where: { id: params.userId } });
+      const user = await options.prisma.user.findUnique({
+        where: { id: params.userId },
+        include: { role: { select: { name: true } } },
+      });
       if (user === null) {
         throw new NotFoundError("User not found");
       }

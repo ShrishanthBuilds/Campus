@@ -90,6 +90,15 @@ describe("capability matrix", () => {
     assert.equal(hasCapability("hod", "events.write"), true);
   });
 
+  it("allows only CR and teachers (not plain students) to upload/write notes", () => {
+    assert.equal(hasCapability("student", "files.write"), false);
+    assert.equal(hasCapability("student", "notes.write"), false);
+    assert.equal(hasCapability("cr", "files.write"), true);
+    assert.equal(hasCapability("cr", "notes.write"), true);
+    assert.equal(hasCapability("teacher", "files.write"), true);
+    assert.equal(hasCapability("teacher", "notes.write"), true);
+  });
+
   it("gives every role read access to notes, events and the timetable", () => {
     for (const role of ["admin", "hod", "teacher", "student"] as const) {
       assert.equal(hasCapability(role, "notes.read"), true, role);

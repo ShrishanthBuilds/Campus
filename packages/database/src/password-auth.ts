@@ -1,4 +1,7 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+
+const scryptAsync = promisify(scrypt);
 import type { AuthenticatedUser, UserRole } from "@smartcampus/contracts";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import {
@@ -25,19 +28,20 @@ export class PasswordAuthError extends Error {
   }
 }
 
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
-  const derived = scryptSync(password, salt, 64).toString("hex");
-  return `scrypt$${salt}$${derived}`;
+  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  return `scrypt$${salt}$${derived.toString("hex")}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split("$");
   if (parts.length !== 3 || parts[0] !== "scrypt") return false;
   const [, salt, expectedHex] = parts;
   if (!salt || !expectedHex) return false;
   const expected = Buffer.from(expectedHex, "hex");
-  const candidate = scryptSync(password, salt, expected.length);
+  if (expected.length === 0) return false;
+  const candidate = (await scryptAsync(password, salt, expected.length)) as Buffer;
   if (candidate.length !== expected.length) return false;
   return timingSafeEqual(candidate, expected);
 }
@@ -90,7 +94,7 @@ export async function registerWithPassword(
     select: { id: true },
   });
 
-  const passwordHash = hashPassword(input.password);
+  const passwordHash = await hashPassword(input.password);
   const created = await prisma.user.create({
     data: {
       email,
@@ -178,7 +182,10 @@ export async function loginWithPassword(
     );
   }
 
-  if (userRow.passwordHash === null || !verifyPassword(input.password, userRow.passwordHash)) {
+  if (
+    userRow.passwordHash === null ||
+    !(await verifyPassword(input.password, userRow.passwordHash))
+  ) {
     throw new PasswordAuthError("invalid_credentials", "Invalid email or password.");
   }
 
@@ -291,7 +298,7 @@ export async function consumePasswordResetTokenAndSetPassword(
 ): Promise<{ readonly userId: string; readonly email: string }> {
   const now = input.now ?? new Date();
   const tokenHash = hashOpaqueToken(input.token);
-  const newPasswordHash = hashPassword(input.newPassword);
+  const newPasswordHash = await hashPassword(input.newPassword);
 
   return prisma.$transaction(async (tx) => {
     const consumed = await tx.passwordResetToken.updateMany({

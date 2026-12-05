@@ -82,8 +82,8 @@ export class IngestionPipelineService {
     principal: AuthPrincipal,
     requestedBranchId?: string,
   ): Promise<{
-    readonly branchId: string;
-    readonly collegeId: string;
+    readonly branchId: string | null;
+    readonly collegeId: string | null;
     readonly semesterId: string | null;
     readonly collegeCode: string;
     readonly branchCode: string;
@@ -91,6 +91,14 @@ export class IngestionPipelineService {
     readonly aiContext: AiAnalyzeContext;
     readonly subjectMap: Map<string, { id: string; code: string; semesterId: string | null }>;
   }> {
+    if (
+      principal.role !== "admin" &&
+      requestedBranchId !== undefined &&
+      !principal.branchIds.includes(requestedBranchId)
+    ) {
+      throw new BadRequestError("Requested branch is outside your authorized scope");
+    }
+
     const allowedBranches =
       principal.role === "admin"
         ? await this.prisma.branch.findMany({
@@ -98,24 +106,36 @@ export class IngestionPipelineService {
             include: { college: true },
             take: 1,
           })
-        : await this.prisma.branch.findMany({
-            where: {
-              id:
-                requestedBranchId !== undefined
-                  ? requestedBranchId
-                  : { in: [...principal.branchIds] },
-            },
-            include: { college: true },
-            take: 1,
-          });
+        : principal.branchIds.length > 0 || requestedBranchId !== undefined
+          ? await this.prisma.branch.findMany({
+              where: {
+                id:
+                  requestedBranchId !== undefined
+                    ? requestedBranchId
+                    : { in: [...principal.branchIds] },
+              },
+              include: { college: true },
+              take: 1,
+            })
+          : [];
 
     const branch = allowedBranches[0];
     if (branch === undefined) {
-      throw new BadRequestError("No authorized academic branch found for this upload");
-    }
-
-    if (principal.role !== "admin" && !principal.branchIds.includes(branch.id)) {
-      throw new BadRequestError("Requested branch is outside your authorized scope");
+      // Allow uploads even when user skipped profile setup (routed to review queue).
+      return {
+        branchId: null,
+        collegeId: null,
+        semesterId: null,
+        collegeCode: "general",
+        branchCode: "general",
+        semesterCode: "general",
+        aiContext: {
+          collegeName: "Unassigned",
+          branchName: "General",
+          subjects: [],
+        },
+        subjectMap: new Map(),
+      };
     }
 
     const semesterId = principal.semesterIds[0] ?? null;
@@ -206,14 +226,16 @@ export class IngestionPipelineService {
     }
 
     // 3. Exact SHA-256 duplicate check within the branch.
-    const duplicate = await this.prisma.file.findFirst({
-      where: {
-        sha256,
-        branchId: context.branchId,
-        status: "accepted",
-      },
-      select: { id: true, generatedName: true },
-    });
+    const duplicate = context.branchId
+      ? await this.prisma.file.findFirst({
+          where: {
+            sha256,
+            branchId: context.branchId,
+            status: "accepted",
+          },
+          select: { id: true, generatedName: true },
+        })
+      : null;
     if (duplicate !== null) {
       const rejected = await this.rejectAndCleanup(
         initialFile.id,
@@ -355,7 +377,7 @@ export class IngestionPipelineService {
       permanentKey,
       sha256,
       actorId: principal.userId,
-      branchId: context.branchId,
+      branchId: context.branchId!,
       semesterId: subjectMeta.semesterId ?? context.semesterId,
       subjectId: gate.subjectId,
       moduleName: analysis.moduleName,

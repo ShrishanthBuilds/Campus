@@ -16,7 +16,6 @@ import {
   fetchOnboardingCatalog,
   updateEvent,
 } from "../../lib/api";
-import { SignInButton } from "../../components/SignInButton";
 import { DEMO_EVENTS } from "../../lib/demo-data";
 
 export default function EventsPage() {
@@ -37,40 +36,41 @@ export default function EventsPage() {
   const [startsAt, setStartsAt] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
 
-  const loadData = useCallback(
-    async (selectedType: EventTypeDto | "") => {
-      const meRes = await fetchCurrentUser();
-      if (!meRes.ok) {
-        setUser(null);
-        setLoading(false);
-        return;
-      }
-      const me = meRes.data.user;
-      setUser(me);
-      const [evRes, catRes] = await Promise.all([
-        fetchEvents({
-          type: selectedType || undefined,
-          includeUnpublished: me.role !== "student",
-        }),
-        fetchOnboardingCatalog(),
-      ]);
-      if (evRes.ok) {
-        setEvents(evRes.data.events);
-      }
-      if (me.role !== "student") {
-        const histRes = await fetchEventHistory();
-        if (histRes.ok) setHistory(histRes.data.events);
-      }
-      if (catRes.ok) {
-        setBranches(catRes.data.branches.map((b) => ({ id: b.id, name: b.name })));
-        if (catRes.data.branches[0] && !branchId) {
-          setBranchId(catRes.data.branches[0].id);
-        }
-      }
+  const loadData = useCallback(async (selectedType: EventTypeDto | "") => {
+    const meRes = await fetchCurrentUser();
+    if (!meRes.ok) {
+      setUser(null);
       setLoading(false);
-    },
-    [branchId],
-  );
+      return;
+    }
+    const me = meRes.data.user;
+    setUser(me);
+    const [evRes, catRes] = await Promise.all([
+      fetchEvents({
+        type: selectedType || undefined,
+        includeUnpublished: me.role !== "student",
+      }),
+      fetchOnboardingCatalog(),
+    ]);
+    if (evRes.ok) {
+      setEvents(evRes.data.events);
+    } else {
+      setError(evRes.error.message);
+    }
+    if (me.role !== "student") {
+      const histRes = await fetchEventHistory();
+      if (histRes.ok) setHistory(histRes.data.events);
+      else setError(histRes.error.message);
+    }
+    if (catRes.ok) {
+      setBranches(catRes.data.branches.map((b) => ({ id: b.id, name: b.name })));
+      const firstBranch = catRes.data.branches[0];
+      if (firstBranch) {
+        setBranchId((prev) => prev || firstBranch.id);
+      }
+    }
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
     void loadData(typeFilter);
@@ -99,6 +99,8 @@ export default function EventsPage() {
     setMessage(`Created "${res.data.event.title}" (${res.data.event.status}).`);
     setTitle("");
     setLocation("");
+    setStartsAt("");
+    setExpiresAt("");
     await loadData(typeFilter);
   }
 
@@ -146,10 +148,9 @@ export default function EventsPage() {
                 Sign in to view live college events and publish announcements.
               </p>
             </div>
-            <SignInButton />
           </div>
         </section>
-        <section className="card stack sc-enter sc-enter--d1">
+        <section className="card stack sc-enter sc-enter--d1 sc-hover-lift">
           {DEMO_EVENTS.map((ev) => (
             <div key={ev.id} className="list-item">
               <div className="row" style={{ justifyContent: "space-between" }}>
@@ -337,9 +338,10 @@ export default function EventsPage() {
                   <button
                     type="button"
                     className="btn btn--secondary"
+                    disabled={ev.isPostponed}
                     onClick={() => handlePostpone(ev.id)}
                   >
-                    Mark Postponed
+                    {ev.isPostponed ? "Postponed" : "Mark Postponed"}
                   </button>
                 </div>
               )}

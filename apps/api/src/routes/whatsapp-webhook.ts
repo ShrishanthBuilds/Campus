@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { success } from "@smartcampus/contracts";
@@ -70,12 +71,14 @@ export function createWhatsAppWebhookRouter(options: WhatsAppWebhookRouterOption
       const mode = req.query["hub.mode"];
       const token = req.query["hub.verify_token"];
       const challenge = req.query["hub.challenge"];
-      if (
-        mode === "subscribe" &&
-        options.verifyToken &&
-        token === options.verifyToken &&
-        typeof challenge === "string"
-      ) {
+      const expected = options.verifyToken;
+      const tokenMatches =
+        typeof token === "string" &&
+        typeof expected === "string" &&
+        expected.length > 0 &&
+        Buffer.byteLength(token) === Buffer.byteLength(expected) &&
+        timingSafeEqual(Buffer.from(token), Buffer.from(expected));
+      if (mode === "subscribe" && tokenMatches && typeof challenge === "string") {
         res.status(200).type("text/plain").send(challenge);
         return;
       }

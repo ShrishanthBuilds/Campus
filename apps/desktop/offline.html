@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SmartCampus AI — Connecting</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #f8fafc;
+        color: #0f172a;
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+      }
+      .card {
+        max-width: 440px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+        text-align: center;
+      }
+      .dot {
+        width: 48px;
+        height: 48px;
+        margin: 0 auto 14px;
+        border-radius: 14px;
+        background: linear-gradient(135deg, #0f766e, #0ea5e9);
+        color: #fff;
+        font-weight: 800;
+        font-size: 22px;
+        display: grid;
+        place-items: center;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 8px;
+      }
+      p {
+        color: #475569;
+        font-size: 0.92rem;
+        line-height: 1.5;
+        margin: 0 0 18px;
+      }
+      button {
+        background: #0f766e;
+        color: #fff;
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 20px;
+        font-size: 0.92rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #0d9488;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="dot">S</div>
+      <h1>SmartCampus AI Server Offline</h1>
+      <p>
+        Could not reach the SmartCampus AI web server. Start the web &amp; API servers and click
+        Retry.
+      </p>
+      <button type="button" onclick="retry()">Retry Connection</button>
+    </main>
+    <script>
+      function retry() {
+        const params = new URLSearchParams(window.location.search);
+        const target = params.get("target") || "http://localhost:3000";
+        window.location.assign(target);
+      }
+    </script>
+  </body>
+</html>

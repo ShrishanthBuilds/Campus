@@ -57,14 +57,17 @@ Every environment variable name listed below is extracted directly from [`packag
 
 ## 4. Google OAuth & Sessions (`apps/api`)
 
-| Variable                        | Required?      | Default (Dev)                                | Purpose                                                             |
-| ------------------------------- | -------------- | -------------------------------------------- | ------------------------------------------------------------------- |
-| `GOOGLE_CLIENT_ID`              | **Yes (Prod)** | _(empty)_                                    | Google Cloud OAuth 2.0 Web Client ID.                               |
-| `GOOGLE_CLIENT_SECRET`          | **Yes (Prod)** | _(empty)_                                    | Google Cloud OAuth 2.0 Client Secret (never exposed to web/mobile). |
-| `GOOGLE_REDIRECT_URI`           | **Yes (Prod)** | `http://localhost:4000/auth/google/callback` | Authorized redirect URI registered in Google Cloud Console.         |
-| `SESSION_COOKIE_NAME`           | Optional       | `smartcampus_session`                        | Cookie name for web sessions.                                       |
-| `SESSION_TTL_HOURS`             | Optional       | `168`                                        | Session lifetime in hours (7 days).                                 |
-| `OAUTH_TRANSACTION_TTL_MINUTES` | Optional       | `10`                                         | PKCE/state/nonce transaction expiry.                                |
+| Variable                         | Required?      | Default (Dev)                                | Purpose                                                             |
+| -------------------------------- | -------------- | -------------------------------------------- | ------------------------------------------------------------------- |
+| `GOOGLE_CLIENT_ID`               | **Yes (Prod)** | _(empty)_                                    | Google Cloud OAuth 2.0 Web Client ID.                               |
+| `GOOGLE_CLIENT_SECRET`           | **Yes (Prod)** | _(empty)_                                    | Google Cloud OAuth 2.0 Client Secret (never exposed to web/mobile). |
+| `GOOGLE_REDIRECT_URI`            | **Yes (Prod)** | `http://localhost:4000/auth/google/callback` | Authorized redirect URI registered in Google Cloud Console.         |
+| `SESSION_COOKIE_NAME`            | Optional       | `smartcampus_session`                        | Cookie name for web sessions.                                       |
+| `SESSION_TTL_HOURS`              | Optional       | `168`                                        | Session lifetime in hours (7 days).                                 |
+| `OAUTH_TRANSACTION_TTL_MINUTES`  | Optional       | `10`                                         | PKCE/state/nonce transaction expiry.                                |
+| `AUTH_RATE_LIMIT_WINDOW_SECONDS` | Optional       | `900`                                        | Auth rate-limiter sliding window in seconds.                        |
+| `AUTH_RATE_LIMIT_MAX_IP`         | Optional       | `30`                                         | Max auth requests per IP per window.                                |
+| `AUTH_RATE_LIMIT_MAX_EMAIL`      | Optional       | `10`                                         | Max auth requests per email per window.                             |
 
 ---
 
@@ -97,6 +100,8 @@ Every environment variable name listed below is extracted directly from [`packag
 | `AI_API_KEY`                    | Optional (Fallback)        | _(empty)_                      | No longer required in production when AI providers are configured via `/admin/settings/ai`.                                              |
 | `AI_CREDENTIALS_ENCRYPTION_KEY` | **Yes (Prod, >=32 chars)** | Dev fallback in `ai-crypto.ts` | 64-hex-char (32-byte) AES-256-GCM master key for encrypting Admin Portal AI provider keys at rest. Generate with `openssl rand -hex 32`. |
 | `AI_ALLOW_LOCAL_OLLAMA`         | Optional                   | `false`                        | Set `true` only when explicitly authorizing local `http://localhost:11434` Ollama endpoints.                                             |
+| `AI_INTERNAL_TOKEN`             | **Yes (Non-Dev)**          | _(empty)_                      | Shared internal secret sent as `X-Internal-Token` from `apps/api` to `services/ai` (`/analyze`, `/extract-text`).                        |
+| `AI_MAX_PAYLOAD_BYTES`          | Optional                   | `26214400`                     | Maximum decoded document payload size accepted by `services/ai` (25 MB default).                                                         |
 
 ---
 
@@ -114,4 +119,5 @@ Every environment variable name listed below is extracted directly from [`packag
 | Variable                   | Required?                 | Default (Dev)           | Purpose                                                                                                                                                    |
 | -------------------------- | ------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NEXT_PUBLIC_API_BASE_URL` | **Yes (Prod)**            | `http://127.0.0.1:4000` | Public HTTPS URL of the Express API consumed by Next.js in the browser.                                                                                    |
+| `NEXT_PUBLIC_ENABLE_3D`    | Optional                  | `true`                  | Set `false` to disable all WebGL / Three.js 3D scenes globally while preserving CSS transitions.                                                           |
 | `MOBILE_API_BASE_URL`      | Reference / Flutter build | `http://127.0.0.1:4000` | Passed at Flutter build/run time via `--dart-define=API_BASE_URL=https://api.yourdomain.com` (Android emulator default in code is `http://10.0.2.2:4000`). |

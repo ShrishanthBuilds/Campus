@@ -37,8 +37,14 @@ export function createDatabaseClientFromEnv(env: NodeJS.ProcessEnv = process.env
     throw new Error("DATABASE_URL is not configured");
   }
   const poolSize = Number.parseInt(env["DATABASE_POOL_SIZE"] ?? "", 10);
+  const isPrismaDev = connectionString.includes(":51214");
+  const maxConnections = isPrismaDev
+    ? 1
+    : Number.isFinite(poolSize) && poolSize > 0
+      ? poolSize
+      : DEFAULT_POOL_SIZE;
   return createDatabaseClient({
     connectionString,
-    maxConnections: Number.isFinite(poolSize) && poolSize > 0 ? poolSize : DEFAULT_POOL_SIZE,
+    maxConnections,
   });
 }

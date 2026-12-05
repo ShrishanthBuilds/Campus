@@ -32,3 +32,6 @@ gitleaks-report.*
 package-lock.json
 pubspec.lock
 uv.lock
+
+# Agent customizations & ECC installed skills/scripts
+.agents

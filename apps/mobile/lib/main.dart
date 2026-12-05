@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'src/ui/effects_controller.dart';
+import 'src/ui/page_transitions.dart';
+
 import 'src/api_client.dart';
 import 'src/models.dart';
+import 'src/screens/assistant_screen.dart';
 import 'src/screens/dashboard_tab.dart';
 import 'src/screens/events_calendar_screens.dart';
 import 'src/screens/notes_screen.dart';
@@ -23,20 +27,76 @@ class SmartCampusApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final client = apiClient ?? SmartCampusApiClient();
-    return MaterialApp(
-      title: 'SmartCampus AI',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0D9488),
-          brightness: Brightness.light,
+    return _EffectsLifecycleHost(
+      child: MaterialApp(
+        title: 'SmartCampus AI',
+        debugShowCheckedModeBanner: false,
+        scaffoldMessengerKey: _EffectsLifecycleHost.scaffoldMessengerKey,
+        themeMode: ThemeMode.system,
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF0D9488),
+            brightness: Brightness.light,
+          ),
+          scaffoldBackgroundColor: const Color(0xFFF7F9F9),
+          useMaterial3: true,
         ),
-        scaffoldBackgroundColor: const Color(0xFFF7F9F9),
-        useMaterial3: true,
+        darkTheme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF0D9488),
+            brightness: Brightness.dark,
+          ),
+          scaffoldBackgroundColor: const Color(0xFF0B1113),
+          cardTheme: const CardThemeData(
+            color: Color(0xFF131D20),
+          ),
+          useMaterial3: true,
+        ),
+        home: AuthGate(api: client),
       ),
-      home: AuthGate(api: client),
     );
   }
+}
+
+class _EffectsLifecycleHost extends StatefulWidget {
+  const _EffectsLifecycleHost({required this.child});
+
+  static final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+
+  final Widget child;
+
+  @override
+  State<_EffectsLifecycleHost> createState() => _EffectsLifecycleHostState();
+}
+
+class _EffectsLifecycleHostState extends State<_EffectsLifecycleHost> {
+  late final EffectsWatchdog _watchdog;
+
+  @override
+  void initState() {
+    super.initState();
+    EffectsController.instance.init();
+    _watchdog = EffectsWatchdog(
+      onDowngraded: () {
+        _EffectsLifecycleHost.scaffoldMessengerKey.currentState?.showSnackBar(
+          const SnackBar(
+            content: Text('Switched to lighter animations to keep UI smooth'),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      },
+    )..start();
+  }
+
+  @override
+  void dispose() {
+    _watchdog.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class AuthGate extends StatefulWidget {
@@ -101,9 +161,10 @@ class _AuthGateState extends State<AuthGate> {
     }
     if (_user == null) {
       return SignInScreen(
-        apiBaseUrl: widget.api.baseUrl,
+        api: widget.api,
         errorMessage: _error,
         onTokenSubmitted: _signInWithToken,
+        onAuthenticated: _checkSession,
       );
     }
     return AppHomeShell(
@@ -115,95 +176,229 @@ class _AuthGateState extends State<AuthGate> {
 }
 
 class SignInScreen extends StatefulWidget {
-  final String apiBaseUrl;
+  final SmartCampusApiClient api;
   final String? errorMessage;
   final Future<void> Function(String token) onTokenSubmitted;
+  final Future<void> Function() onAuthenticated;
 
   const SignInScreen({
     super.key,
-    required this.apiBaseUrl,
+    required this.api,
     this.errorMessage,
     required this.onTokenSubmitted,
+    required this.onAuthenticated,
   });
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
 }
 
+enum _AuthMode { login, signup, forgot }
+
 class _SignInScreenState extends State<SignInScreen> {
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   final _tokenController = TextEditingController();
+  _AuthMode _mode = _AuthMode.login;
   bool _showTokenEntry = false;
+  bool _submitting = false;
+  String? _localError;
+  String? _notice;
 
   @override
   void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
     _tokenController.dispose();
     super.dispose();
   }
 
+  Future<void> _submitAuth() async {
+    setState(() {
+      _submitting = true;
+      _localError = null;
+      _notice = null;
+    });
+
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    if (_mode == _AuthMode.forgot) {
+      final res = await widget.api.forgotPassword(email);
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        if (res.ok) {
+          _notice = res.data;
+        } else {
+          _localError = res.errorMessage;
+        }
+      });
+      return;
+    }
+
+    if (_mode == _AuthMode.signup) {
+      final res = await widget.api.registerWithPassword(
+        _nameController.text.trim(),
+        email,
+        password,
+      );
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (res.ok) {
+        await widget.onAuthenticated();
+      } else {
+        setState(() => _localError = res.errorMessage);
+      }
+      return;
+    }
+
+    final res = await widget.api.loginWithPassword(email, password);
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    if (res.ok) {
+      await widget.onAuthenticated();
+    } else {
+      setState(() => _localError = res.errorMessage);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final oauthUrl = '${widget.apiBaseUrl}/auth/google/start?surface=mobile';
+    final oauthUrl = '${widget.api.baseUrl}/auth/google/start?surface=mobile';
+    final effectiveError = _localError ?? widget.errorMessage;
     return Scaffold(
       appBar: AppBar(title: const Text('SmartCampus AI')),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'SmartCampus AI',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'AI-powered academic notes, live timetable, campus events, and WhatsApp assistant.',
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: () {
-                      setState(() => _showTokenEntry = true);
-                    },
-                    icon: const Icon(Icons.login),
-                    label: const Text('Sign in with Google'),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'PKCE OAuth endpoint: $oauthUrl',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  if (_showTokenEntry) ...[
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'SmartCampus AI',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'AI-powered academic notes, live timetable, campus events, and WhatsApp assistant.',
+                    ),
                     const SizedBox(height: 16),
+                    SegmentedButton<_AuthMode>(
+                      segments: const [
+                        ButtonSegment(value: _AuthMode.login, label: Text('Login')),
+                        ButtonSegment(value: _AuthMode.signup, label: Text('Create')),
+                        ButtonSegment(value: _AuthMode.forgot, label: Text('Reset')),
+                      ],
+                      selected: <_AuthMode>{_mode},
+                      onSelectionChanged: (s) {
+                        setState(() {
+                          _mode = s.first;
+                          _localError = null;
+                          _notice = null;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    if (_mode == _AuthMode.signup) ...[
+                      TextField(
+                        controller: _nameController,
+                        decoration: const InputDecoration(
+                          labelText: 'Full Name',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     TextField(
-                      controller: _tokenController,
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
-                        labelText: 'Session Bearer Token',
+                        labelText: 'Email Address',
                         border: OutlineInputBorder(),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: () {
-                        final token = _tokenController.text.trim();
-                        if (token.isNotEmpty) {
-                          widget.onTokenSubmitted(token);
-                        }
-                      },
-                      child: const Text('Continue with Token'),
-                    ),
-                  ],
-                  if (widget.errorMessage != null) ...[
+                    if (_mode != _AuthMode.forgot) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _passwordController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Password',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
-                    Text(
-                      widget.errorMessage!,
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    FilledButton(
+                      onPressed: _submitting ? null : _submitAuth,
+                      child: Text(
+                        _submitting
+                            ? 'Please wait...'
+                            : _mode == _AuthMode.signup
+                                ? 'Create Account'
+                                : _mode == _AuthMode.forgot
+                                    ? 'Send Reset Link'
+                                    : 'Login',
+                      ),
                     ),
+                    const Divider(height: 24),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        setState(() => _showTokenEntry = !_showTokenEntry);
+                      },
+                      icon: const Icon(Icons.login),
+                      label: const Text('Sign in with Google'),
+                    ),
+                    if (_showTokenEntry) ...[
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        'PKCE OAuth endpoint: $oauthUrl',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _tokenController,
+                        decoration: const InputDecoration(
+                          labelText: 'Session Bearer Token',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: () {
+                          final token = _tokenController.text.trim();
+                          if (token.isNotEmpty) {
+                            widget.onTokenSubmitted(token);
+                          }
+                        },
+                        child: const Text('Continue with Token'),
+                      ),
+                    ],
+                    if (_notice != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        _notice!,
+                        style: TextStyle(color: Theme.of(context).colorScheme.primary),
+                      ),
+                    ],
+                    if (effectiveError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        effectiveError,
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -234,7 +429,7 @@ class _AppHomeShellState extends State<AppHomeShell> {
 
   void _openRoute(Widget screen) {
     Navigator.of(context).pop();
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    Navigator.of(context).push(CardSwingPageRoute<void>(builder: (_) => screen));
   }
 
   @override
@@ -287,8 +482,21 @@ class _AppHomeShellState extends State<AppHomeShell> {
           children: [
             UserAccountsDrawerHeader(
               decoration: const BoxDecoration(color: Color(0xFF0D9488)),
-              accountName: Text(widget.user.name),
-              accountEmail: Text('${widget.user.email} (${widget.user.role})'),
+              accountName: Row(
+                children: [
+                  Flexible(child: Text(widget.user.name)),
+                  if (widget.user.role == 'teacher' && widget.user.isVerifiedTeacher)
+                    const Padding(
+                      padding: EdgeInsets.only(left: 6),
+                      child: Icon(Icons.verified, color: Colors.white, size: 16),
+                    ),
+                ],
+              ),
+              accountEmail: Text(
+                widget.user.role == 'teacher'
+                    ? '${widget.user.email} · TEACHER (${widget.user.isVerifiedTeacher ? "Verified" : "Not verified"})'
+                    : '${widget.user.email} (${widget.user.role})',
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.home_outlined),
@@ -327,6 +535,11 @@ class _AppHomeShellState extends State<AppHomeShell> {
                 Navigator.of(context).pop();
                 setState(() => _tabIndex = 3);
               },
+            ),
+            ListTile(
+              leading: const Icon(Icons.smart_toy_outlined),
+              title: const Text('AI Bot'),
+              onTap: () => _openRoute(AssistantScreen(api: widget.api)),
             ),
             ListTile(
               leading: const Icon(Icons.notifications_outlined),

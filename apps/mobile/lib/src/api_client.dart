@@ -227,11 +227,74 @@ class SmartCampusApiClient {
     );
   }
 
+  Future<ApiResponse<UserProfile>> loginWithPassword(
+    String email,
+    String password,
+  ) async {
+    final res = await _request(
+      'POST',
+      '/auth/login',
+      body: <String, dynamic>{'email': email, 'password': password},
+      parse: (data) => (
+        user: UserProfile.fromJson(data['user'] as Map<String, dynamic>),
+        token: data['token'] as String?,
+      ),
+    );
+    if (!res.ok || res.data == null) {
+      return ApiResponse(ok: false, errorMessage: res.errorMessage);
+    }
+    if (res.data!.token != null && res.data!.token!.isNotEmpty) {
+      await tokenStorage.writeToken(res.data!.token!);
+    }
+    return ApiResponse(ok: true, data: res.data!.user);
+  }
+
+  Future<ApiResponse<UserProfile>> registerWithPassword(
+    String name,
+    String email,
+    String password,
+  ) async {
+    final res = await _request(
+      'POST',
+      '/auth/register',
+      body: <String, dynamic>{'name': name, 'email': email, 'password': password},
+      parse: (data) => (
+        user: UserProfile.fromJson(data['user'] as Map<String, dynamic>),
+        token: data['token'] as String?,
+      ),
+    );
+    if (!res.ok || res.data == null) {
+      return ApiResponse(ok: false, errorMessage: res.errorMessage);
+    }
+    if (res.data!.token != null && res.data!.token!.isNotEmpty) {
+      await tokenStorage.writeToken(res.data!.token!);
+    }
+    return ApiResponse(ok: true, data: res.data!.user);
+  }
+
+  Future<ApiResponse<String>> forgotPassword(String email) {
+    return _request(
+      'POST',
+      '/auth/forgot-password',
+      body: <String, dynamic>{'email': email},
+      parse: (data) => data['message'] as String? ?? 'Reset link sent if account exists.',
+    );
+  }
+
+  Future<ApiResponse<String>> askAssistant(String message) {
+    return _request(
+      'POST',
+      '/assistant/chat',
+      body: <String, dynamic>{'message': message},
+      parse: (data) => data['reply'] as String? ?? 'No reply received.',
+    );
+  }
+
   Future<ApiResponse<List<PendingStudentItem>>> getPendingStudents() {
     return _request(
       'GET',
       '/approvals/students',
-      parse: (data) => (data['pending'] as List<dynamic>? ?? <dynamic>[])
+      parse: (data) => (data['items'] as List<dynamic>? ?? <dynamic>[])
           .map((e) => PendingStudentItem.fromJson(e as Map<String, dynamic>))
           .toList(),
     );
@@ -241,10 +304,64 @@ class SmartCampusApiClient {
     String enrollmentId,
     String decision,
   ) {
+    final action = decision == 'approve' || decision == 'approved' ? 'verify' : 'reject';
     return _request(
       'POST',
-      '/approvals/students/$enrollmentId/decide',
-      body: <String, dynamic>{'decision': decision},
+      '/approvals/students/$enrollmentId/$action',
+      body: action == 'reject'
+          ? <String, dynamic>{'reason': 'Rejected during mobile verification'}
+          : <String, dynamic>{},
+      parse: (_) => true,
+    );
+  }
+
+  Future<ApiResponse<bool>> requestHodPromotion(String branchId, {String? note}) {
+    return _request(
+      'POST',
+      '/teachers/request-hod',
+      body: <String, dynamic>{
+        'branchId': branchId,
+        if (note != null && note.isNotEmpty) 'note': note,
+      },
+      parse: (_) => true,
+    );
+  }
+
+  Future<ApiResponse<List<Map<String, dynamic>>>> getMyHodRequests() {
+    return _request(
+      'GET',
+      '/teachers/hod-requests',
+      parse: (data) => (data['requests'] as List<dynamic>? ?? <dynamic>[])
+          .cast<Map<String, dynamic>>(),
+    );
+  }
+
+  Future<ApiResponse<List<Map<String, dynamic>>>> getPendingHodRequests() {
+    return _request(
+      'GET',
+      '/approvals/hod-requests',
+      parse: (data) => (data['items'] as List<dynamic>? ?? <dynamic>[])
+          .cast<Map<String, dynamic>>(),
+    );
+  }
+
+  Future<ApiResponse<bool>> decideHodRequest(String requestId, bool approve) {
+    final action = approve ? 'approve' : 'reject';
+    return _request(
+      'POST',
+      '/approvals/hod-requests/$requestId/$action',
+      body: approve
+          ? <String, dynamic>{}
+          : <String, dynamic>{'reason': 'Declined by Admin'},
+      parse: (_) => true,
+    );
+  }
+
+  Future<ApiResponse<bool>> joinByInviteCode(String inviteCode) {
+    return _request(
+      'POST',
+      '/associations/join/${Uri.encodeComponent(inviteCode.trim())}',
+      body: <String, dynamic>{},
       parse: (_) => true,
     );
   }

@@ -3,25 +3,29 @@
 import { useEffect, useState } from "react";
 import type {
   AuthenticatedUser,
+  PendingHodRequestItem,
   PendingStudentVerificationItem,
   PendingTeacherApprovalItem,
 } from "@smartcampus/contracts";
 import {
+  approveHodRequest,
   approveTeacherRequest,
   fetchCurrentUser,
+  fetchPendingHodRequests,
   fetchPendingStudentVerifications,
   fetchPendingTeacherApprovals,
+  rejectHodRequest,
   rejectStudentEnrollment,
   rejectTeacherRequest,
   verifyStudentEnrollment,
 } from "../../lib/api";
-import { SignInButton } from "../../components/SignInButton";
 import { LoadingScreen } from "../../components/LoadingScreen";
 
 export default function ApprovalsPage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [students, setStudents] = useState<PendingStudentVerificationItem[]>([]);
   const [teachers, setTeachers] = useState<PendingTeacherApprovalItem[]>([]);
+  const [hodRequests, setHodRequests] = useState<PendingHodRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,11 +49,18 @@ export default function ApprovalsPage() {
       const teaRes = await fetchPendingTeacherApprovals();
       if (teaRes.ok) setTeachers(teaRes.data.items);
     }
+    if (role === "admin") {
+      const hodRes = await fetchPendingHodRequests();
+      if (hodRes.ok) setHodRequests(hodRes.data.items);
+    }
     setLoading(false);
   }
 
   useEffect(() => {
     void loadQueues();
+    const onRoleSync = () => void loadQueues();
+    window.addEventListener("sc-role-synced", onRoleSync);
+    return () => window.removeEventListener("sc-role-synced", onRoleSync);
   }, []);
 
   async function handleVerifyStudent(enrollmentId: string) {
@@ -92,6 +103,26 @@ export default function ApprovalsPage() {
     await loadQueues();
   }
 
+  async function handleApproveHod(requestId: string) {
+    setError(null);
+    const res = await approveHodRequest(requestId);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    await loadQueues();
+  }
+
+  async function handleRejectHod(requestId: string) {
+    setError(null);
+    const res = await rejectHodRequest(requestId, "Declined by Admin");
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    await loadQueues();
+  }
+
   if (loading) {
     return <LoadingScreen message="Loading pending approvals…" />;
   }
@@ -100,7 +131,7 @@ export default function ApprovalsPage() {
     return (
       <section className="card">
         <h1 className="card__title">Sign in required</h1>
-        <SignInButton />
+        <p className="muted">Use the Sign In button in the top-right corner to continue.</p>
       </section>
     );
   }
@@ -109,7 +140,7 @@ export default function ApprovalsPage() {
     return (
       <section className="card">
         <h1 className="card__title">Approvals</h1>
-        <p className="muted">Student accounts do not have approval permissions.</p>
+        <p className="muted">Your account does not have approval permissions.</p>
       </section>
     );
   }
@@ -203,6 +234,58 @@ export default function ApprovalsPage() {
                           type="button"
                           className="btn btn--danger"
                           onClick={() => handleRejectTeacher(t.approvalId)}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+      {user.role === "admin" && (
+        <section className="card stack">
+          <h2 className="card__title">Pending HOD Promotion Requests</h2>
+          {hodRequests.length === 0 ? (
+            <p className="muted">No pending HOD promotion requests from teachers.</p>
+          ) : (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Teacher</th>
+                  <th>Department / College</th>
+                  <th>Note</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hodRequests.map((h) => (
+                  <tr key={h.requestId}>
+                    <td>
+                      <div>{h.teacherName}</div>
+                      <div className="muted">{h.teacherEmail}</div>
+                    </td>
+                    <td>
+                      <div>{h.branchName}</div>
+                      <div className="muted">{h.collegeName}</div>
+                    </td>
+                    <td>{h.note ?? "—"}</td>
+                    <td>
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn sc-btn-primary"
+                          onClick={() => handleApproveHod(h.requestId)}
+                        >
+                          Approve as HOD
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--danger"
+                          onClick={() => handleRejectHod(h.requestId)}
                         >
                           Reject
                         </button>

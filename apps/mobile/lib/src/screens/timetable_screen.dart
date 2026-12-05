@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../ui/motion_widgets.dart';
+
 import '../api_client.dart';
 import '../models.dart';
 
@@ -92,16 +94,19 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   ),
                   const Divider(),
                   ...items.map(
-                    (c) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        radius: 8,
-                        backgroundColor: _parseColor(c.subject.hexColor),
+                    (c) => PressScale(
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: _ClassTimeRing(
+                          color: _parseColor(c.subject.hexColor),
+                          startsAt: c.startsAt,
+                          endsAt: c.endsAt,
+                        ),
+                        // Subject name only — never display room numbers (AGENTS.md §8)
+                        title: Text(c.subject.name),
+                        subtitle: Text('${_hhmm(c.startsAt)} – ${_hhmm(c.endsAt)}'),
                       ),
-                      // Subject name only — never display room numbers (AGENTS.md §8)
-                      title: Text(c.subject.name),
-                      subtitle: Text('${_hhmm(c.startsAt)} – ${_hhmm(c.endsAt)}'),
                     ),
                   ),
                 ],
@@ -111,5 +116,74 @@ class _TimetableScreenState extends State<TimetableScreen> {
         },
       ),
     );
+  }
+}
+
+class _ClassTimeRing extends StatelessWidget {
+  const _ClassTimeRing({
+    required this.color,
+    required this.startsAt,
+    required this.endsAt,
+  });
+
+  final Color color;
+  final String startsAt;
+  final String endsAt;
+
+  double _computeProgress() {
+    final start = DateTime.tryParse(startsAt)?.toLocal();
+    final end = DateTime.tryParse(endsAt)?.toLocal();
+    if (start == null || end == null || !end.isAfter(start)) return 0;
+    final now = DateTime.now();
+    if (now.isBefore(start) || now.isAfter(end)) return 0;
+    return (now.difference(start).inSeconds / end.difference(start).inSeconds)
+        .clamp(0.05, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = _computeProgress();
+    return RepaintBoundary(
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: CustomPaint(
+          painter: _ClassTimeRingPainter(color: color, progress: progress),
+        ),
+      ),
+    );
+  }
+}
+
+class _ClassTimeRingPainter extends CustomPainter {
+  const _ClassTimeRingPainter({required this.color, required this.progress});
+
+  final Color color;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final dotPaint = Paint()..color = color;
+    canvas.drawCircle(center, 6, dotPaint);
+    if (progress > 0) {
+      final ringPaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: 10),
+        -1.5707963,
+        6.2831853 * progress,
+        false,
+        ringPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ClassTimeRingPainter oldDelegate) {
+    return oldDelegate.color != color || oldDelegate.progress != progress;
   }
 }

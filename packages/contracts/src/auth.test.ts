@@ -17,6 +17,6 @@ describe("auth contracts", () => {
   it("defines supported OTP channels, auth surfaces, and roles", () => {
     assert.deepEqual(OTP_CHANNELS, ["whatsapp", "sms"]);
     assert.deepEqual(AUTH_SURFACES, ["web", "mobile"]);
-    assert.deepEqual(USER_ROLES, ["admin", "hod", "teacher", "student"]);
+    assert.deepEqual(USER_ROLES, ["admin", "hod", "teacher", "cr", "student"]);
   });
 });
