@@ -623,5 +623,168 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
     },
   );
 
+  const teacherApplySchema = z.object({
+    entries: z
+      .array(
+        z.object({
+          day: z.string().trim().min(1).max(32),
+          timeSlot: z.string().trim().min(1).max(32),
+          classLabel: z.string().trim().min(1).max(160),
+          subject: z.string().trim().min(1).max(160),
+          room: z.string().trim().max(64).optional(),
+        }),
+      )
+      .min(1)
+      .max(100),
+    classTimetables: z
+      .array(
+        z.object({
+          classLabel: z.string().trim().min(1).max(160),
+          entries: z.array(
+            z.object({
+              day: z.string().trim().min(1).max(32),
+              timeSlot: z.string().trim().min(1).max(32),
+              subject: z.string().trim().min(1).max(160),
+            }),
+          ),
+        }),
+      )
+      .optional(),
+  });
+
+  router.post(
+    "/timetable/teacher/apply",
+    requireCapability({ capability: "timetable.read", resolvePrincipal: resolve }),
+    csrf,
+    validate({ body: teacherApplySchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      if (principal.role !== "teacher" && principal.role !== "admin" && principal.role !== "hod") {
+        throw new BadRequestError("Only teachers can apply a teaching timetable");
+      }
+      const { body } = validated<{ body: z.infer<typeof teacherApplySchema> }>(req);
+
+      const collegeIds = [...principal.collegeIds];
+      const branchIds = [...principal.branchIds];
+
+      const dbEntries = await options.prisma.timetableEntry.findMany({
+        where: {
+          ...(collegeIds.length > 0
+            ? { branch: { collegeId: { in: collegeIds } } }
+            : branchIds.length > 0
+              ? { branchId: { in: branchIds } }
+              : {}),
+        },
+        include: {
+          branch: { select: { code: true, name: true } },
+          semester: { select: { name: true, academicYear: true } },
+          section: { select: { name: true } },
+          subject: { select: { code: true, name: true } },
+        },
+      });
+
+      const dayNames = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+      ];
+
+      const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+      const matchedClasses = new Set<string>();
+      const unmatchedSlots: string[] = [];
+      const matchedEntryIdsToGrant: string[] = [];
+
+      for (const item of body.entries) {
+        const itemDay = item.day.trim().toLowerCase();
+        const itemSlot = item.timeSlot.replace(/\s+/g, "");
+        const itemSubjNorm = normalize(item.subject);
+        const itemClassNorm = normalize(item.classLabel);
+
+        const dbMatch = dbEntries.find((db) => {
+          const dbDay = dayNames[db.dayOfWeek - 1] ?? "";
+          if (dbDay !== itemDay) return false;
+          const sH = String(db.startsAt.getUTCHours()).padStart(2, "0");
+          const sM = String(db.startsAt.getUTCMinutes()).padStart(2, "0");
+          const eH = String(db.endsAt.getUTCHours()).padStart(2, "0");
+          const eM = String(db.endsAt.getUTCMinutes()).padStart(2, "0");
+          const dbSlot = `${sH}:${sM}-${eH}:${eM}`;
+          if (dbSlot !== itemSlot) return false;
+          const dbSubjNorm = normalize(`${db.subject.name}${db.subject.code}`);
+          const dbClassNorm = normalize(
+            `${db.branch.code}${db.branch.name}${db.semester.name}${db.section.name}`,
+          );
+          const subjMatches =
+            dbSubjNorm.includes(itemSubjNorm) || itemSubjNorm.includes(normalize(db.subject.name));
+          const classMatches =
+            dbClassNorm.includes(itemClassNorm) ||
+            itemClassNorm.includes(normalize(db.branch.code));
+          return subjMatches && classMatches;
+        });
+
+        if (dbMatch) {
+          matchedClasses.add(
+            `${dbMatch.branch.code} · ${dbMatch.semester.name} (${dbMatch.section.name})`,
+          );
+          if (dbMatch.teacherId === null) {
+            matchedEntryIdsToGrant.push(dbMatch.id);
+          }
+          continue;
+        }
+
+        const localMatch = (body.classTimetables ?? []).find((ct) => {
+          const ctNorm = normalize(ct.classLabel);
+          if (!ctNorm.includes(itemClassNorm) && !itemClassNorm.includes(ctNorm)) {
+            return false;
+          }
+          return ct.entries.some((ce) => {
+            const ceDay = ce.day.trim().toLowerCase();
+            const ceSlot = ce.timeSlot.replace(/\s+/g, "");
+            const ceSubj = normalize(ce.subject);
+            return (
+              ceDay === itemDay &&
+              ceSlot === itemSlot &&
+              (ceSubj.includes(itemSubjNorm) || itemSubjNorm.includes(ceSubj))
+            );
+          });
+        });
+
+        if (localMatch) {
+          matchedClasses.add(localMatch.classLabel);
+        } else {
+          unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
+        }
+      }
+
+      if (matchedEntryIdsToGrant.length > 0) {
+        await options.prisma.timetableEntry.updateMany({
+          where: { id: { in: matchedEntryIdsToGrant } },
+          data: { teacherId: principal.userId },
+        });
+      }
+
+      const matchedCount = body.entries.length - unmatchedSlots.length;
+      const matched = matchedCount > 0;
+      const classList = [...matchedClasses];
+
+      res.status(200).json(
+        success({
+          matched,
+          matchedCount,
+          totalCount: body.entries.length,
+          matchedClasses: classList,
+          unmatchedSlots,
+          message: matched
+            ? `Timetable matched (${matchedCount}/${body.entries.length} periods). Access granted to: ${classList.join(", ")}.`
+            : "No classes matched the department class timetables yet. Please verify class, subject, and time.",
+        }),
+      );
+    },
+  );
+
   return router;
 }

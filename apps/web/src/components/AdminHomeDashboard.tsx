@@ -7,6 +7,7 @@ import { fetchAdminTelemetry } from "../lib/api";
 import { useContainerReveal } from "../lib/useReveal";
 import { AnimatedCounter } from "./AnimatedCounter";
 import { LoadingScreen } from "./LoadingScreen";
+import { RoleHeroBanner } from "./RoleHeroBanner";
 
 export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser }) {
   const [telemetry, setTelemetry] = useState<AdminTelemetryPayload | null>(null);
@@ -36,10 +37,13 @@ export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser 
 
   if (error || !telemetry) {
     return (
-      <section className="card sc-enter">
-        <h1 className="card__title">Admin Control Center</h1>
-        <p className="error-text">{error ?? "Unable to load admin telemetry."}</p>
-      </section>
+      <div className="stack">
+        <RoleHeroBanner role={user.role} />
+        <section className="card sc-enter">
+          <h2 className="card__title">Admin Control Center</h2>
+          <p className="error-text">{error ?? "Unable to load admin telemetry."}</p>
+        </section>
+      </div>
     );
   }
 
@@ -59,6 +63,7 @@ export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser 
 
   return (
     <div className="stack" ref={containerRef}>
+      <RoleHeroBanner role={user.role} />
       <section className="card sc-hero-card sc-enter sc-hover-lift">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
           <div>

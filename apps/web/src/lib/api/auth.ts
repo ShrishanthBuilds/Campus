@@ -1,6 +1,7 @@
 import type {
   AcademicCatalogPayload,
   ApiResult,
+  AuthenticatedUser,
   AuthMePayload,
   ForgotPasswordPayload,
   ForgotPasswordRequest,
@@ -21,30 +22,181 @@ import type {
 } from "@smartcampus/contracts";
 import { apiBaseUrl, apiRequest } from "./client";
 
+export type PreviewRole = "admin" | "hod" | "teacher" | "cr" | "student";
+
+const PREVIEW_ROLE_KEY = "sc_preview_role";
+const PROFILE_OVERRIDE_PREFIX = "sc_profile_override_";
+
+export interface ProfileOverride {
+  readonly name?: string;
+  readonly photoUrl?: string | null;
+  readonly college?: string;
+  readonly department?: string;
+  readonly semester?: string;
+  readonly batchYear?: string;
+  readonly githubUrl?: string | null;
+  readonly bio?: string | null;
+}
+
+export function getProfileOverride(userId: string): ProfileOverride | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${PROFILE_OVERRIDE_PREFIX}${userId}`);
+    if (!raw) return null;
+    return JSON.parse(raw) as ProfileOverride;
+  } catch {
+    return null;
+  }
+}
+
+export function setProfileOverride(userId: string, patch: ProfileOverride): void {
+  if (typeof window === "undefined") return;
+  try {
+    const prev = getProfileOverride(userId) ?? {};
+    const next: ProfileOverride = {
+      ...prev,
+      ...patch,
+    };
+    window.localStorage.setItem(`${PROFILE_OVERRIDE_PREFIX}${userId}`, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  window.dispatchEvent(new Event("sc-auth-changed"));
+}
+
+function applyProfileOverride(user: AuthenticatedUser): AuthenticatedUser {
+  const ov = getProfileOverride(user.id);
+  if (!ov) return user;
+  return {
+    ...user,
+    name: ov.name && ov.name.trim().length > 0 ? ov.name : user.name,
+    photoUrl: ov.photoUrl !== undefined ? ov.photoUrl : user.photoUrl,
+    githubUrl: ov.githubUrl !== undefined ? ov.githubUrl : user.githubUrl,
+    bio: ov.bio !== undefined ? ov.bio : user.bio,
+  };
+}
+
+const PREVIEW_USERS: Record<PreviewRole, AuthenticatedUser> = {
+  admin: {
+    id: "preview-admin-1",
+    email: "admin@smartcampus.local",
+    name: "Campus Admin (Preview)",
+    photoUrl: null,
+    role: "admin",
+    accountStatus: "active",
+    emailVerified: true,
+    branchIds: ["cs-branch-1"],
+    whatsappAccount: null,
+  },
+  hod: {
+    id: "preview-hod-1",
+    email: "hod.cse@smartcampus.local",
+    name: "Dr. Meera Iyer (HOD)",
+    photoUrl: null,
+    role: "hod",
+    accountStatus: "active",
+    emailVerified: true,
+    branchIds: ["cs-branch-1"],
+    whatsappAccount: null,
+  },
+  teacher: {
+    id: "preview-teacher-1",
+    email: "ananya.rao@smartcampus.local",
+    name: "Prof. Ananya Rao",
+    photoUrl: null,
+    role: "teacher",
+    accountStatus: "active",
+    emailVerified: true,
+    branchIds: ["cs-branch-1"],
+    whatsappAccount: null,
+    teacherVerificationStatus: "approved",
+  },
+  cr: {
+    id: "preview-cr-1",
+    email: "rohan.cr@smartcampus.local",
+    name: "Rohan Verma (CR)",
+    photoUrl: null,
+    role: "cr",
+    accountStatus: "active",
+    emailVerified: true,
+    branchIds: ["cs-branch-1"],
+    whatsappAccount: null,
+  },
+  student: {
+    id: "preview-student-1",
+    email: "student@smartcampus.local",
+    name: "Aarav Sharma (Student)",
+    photoUrl: null,
+    role: "student",
+    accountStatus: "active",
+    emailVerified: true,
+    branchIds: ["cs-branch-1"],
+    whatsappAccount: null,
+  },
+};
+
+export function getPreviewRole(): PreviewRole | null {
+  if (typeof window === "undefined") return null;
+  const raw = sessionStorage.getItem(PREVIEW_ROLE_KEY);
+  if (raw === "admin" || raw === "hod" || raw === "teacher" || raw === "cr" || raw === "student") {
+    return raw;
+  }
+  return null;
+}
+
+export function setPreviewRole(role: PreviewRole | null): void {
+  if (typeof window === "undefined") return;
+  if (role === null) {
+    sessionStorage.removeItem(PREVIEW_ROLE_KEY);
+  } else {
+    sessionStorage.setItem(PREVIEW_ROLE_KEY, role);
+    sessionStorage.removeItem("sc_guest_demo");
+  }
+  window.dispatchEvent(new Event("sc-auth-changed"));
+}
+
 export function googleSignInUrl(): string {
   return `${apiBaseUrl()}/auth/google/start?surface=web`;
 }
 
-export async function prepareGoogleSignIn(): Promise<string> {
+export type GoogleSignInPrepResult =
+  | { readonly ok: true; readonly url: string }
+  | { readonly ok: false; readonly message: string };
+
+export async function prepareGoogleSignInSafe(): Promise<GoogleSignInPrepResult> {
   try {
     const res = await fetch("/api/auth/start", {
       method: "GET",
       credentials: "same-origin",
       cache: "no-store",
     });
-    if (res.ok) {
-      const json = (await res.json()) as {
-        ok?: boolean;
-        data?: { authorizationUrl?: string };
-      };
-      if (json.ok && json.data?.authorizationUrl) {
-        return json.data.authorizationUrl;
-      }
+    const json = (await res.json()) as {
+      ok?: boolean;
+      data?: { authorizationUrl?: string };
+      error?: { code?: string; message?: string };
+    };
+    if (res.ok && json.ok && json.data?.authorizationUrl) {
+      return { ok: true, url: json.data.authorizationUrl };
     }
+    return {
+      ok: false,
+      message:
+        json.error?.message ||
+        "Google Sign-In is unavailable because the backend or Google OAuth is not configured. Use Email/Password or a Frontend Preview role below.",
+    };
   } catch {
-    // Fall back to direct backend redirect URL if same-origin start route is unavailable.
+    return {
+      ok: false,
+      message:
+        "Google Sign-In is unavailable in frontend-only mode. Use a Frontend Preview role below to test Admin, HOD, Teacher, or Student.",
+    };
   }
-  return googleSignInUrl();
+}
+
+export async function prepareGoogleSignIn(): Promise<string> {
+  const result = await prepareGoogleSignInSafe();
+  if (result.ok) return result.url;
+  throw new Error(result.message);
 }
 
 export async function startGoogleSignIn(): Promise<void> {
@@ -97,11 +249,23 @@ export function resetPasswordApi(
   return sameOriginAuthPost<ResetPasswordPayload>("reset-password", body);
 }
 
-export function fetchCurrentUser(): Promise<ApiResult<AuthMePayload>> {
-  return apiRequest<AuthMePayload>("/auth/me");
+export async function fetchCurrentUser(): Promise<ApiResult<AuthMePayload>> {
+  const previewRole = getPreviewRole();
+  if (previewRole) {
+    return { ok: true, data: { user: applyProfileOverride(PREVIEW_USERS[previewRole]) } };
+  }
+  const res = await apiRequest<AuthMePayload>("/auth/me");
+  if (res.ok) {
+    return { ok: true, data: { user: applyProfileOverride(res.data.user) } };
+  }
+  return res;
 }
 
-export function logoutSession(): Promise<ApiResult<{ revokedCount: number }>> {
+export async function logoutSession(): Promise<ApiResult<{ revokedCount: number }>> {
+  if (getPreviewRole()) {
+    setPreviewRole(null);
+    return { ok: true, data: { revokedCount: 0 } };
+  }
   return apiRequest<{ revokedCount: number }>("/auth/logout", {
     method: "POST",
     body: JSON.stringify({}),

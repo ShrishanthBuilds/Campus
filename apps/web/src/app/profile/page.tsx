@@ -6,9 +6,12 @@ import { LoadingScreen } from "../../components/LoadingScreen";
 import { SignInButton } from "../../components/SignInButton";
 import { TiltCard } from "../../components/TiltCard";
 import {
+  fetchCurrentUser,
   fetchOnboardingCatalog,
   fetchUserProfile,
+  getProfileOverride,
   leaveAssociationClass,
+  setProfileOverride,
   updateUserProfile,
 } from "../../lib/api";
 import { useParallax } from "../../lib/useParallax";
@@ -53,6 +56,10 @@ export default function ProfilePage() {
 
   const [name, setName] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
+  const [collegeName, setCollegeName] = useState("SmartCampus Institute of Technology");
+  const [departmentName, setDepartmentName] = useState("AIML");
+  const [semesterLabel, setSemesterLabel] = useState("Sem 3");
+  const [batchYear, setBatchYear] = useState("2026");
   const [tag, setTag] = useState("");
   const [bio, setBio] = useState("");
   const [githubUrl, setGithubUrl] = useState("");
@@ -74,14 +81,59 @@ export default function ProfilePage() {
     setError(null);
     const [profRes, catRes] = await Promise.all([fetchUserProfile(), fetchOnboardingCatalog()]);
     if (!profRes.ok) {
-      setDetail(null);
+      const meRes = await fetchCurrentUser();
+      if (!meRes.ok) {
+        setDetail(null);
+        setLoading(false);
+        return;
+      }
+      const u = meRes.data.user;
+      const previewDetail: UserProfileDetailPayload = {
+        user: {
+          ...u,
+          createdAt: new Date().toISOString(),
+          isProfilePublic: u.isProfilePublic !== false,
+          tag: u.tag ?? null,
+          bio: u.bio ?? null,
+          githubUrl: u.githubUrl ?? null,
+          linkedinUrl: u.linkedinUrl ?? null,
+        },
+        academic: null,
+        classMembership: null,
+        locks: {
+          canEditAcademic: false,
+          academicLockReason: null,
+          academicGraceEndsAt: null,
+          canLeaveClass: false,
+          classLeaveLockReason: null,
+          classGraceEndsAt: null,
+          classLockUntil: null,
+        },
+      };
+      setDetail(previewDetail);
+      const ov = getProfileOverride(u.id);
+      setName(u.name);
+      setPhotoUrl(u.photoUrl ?? "");
+      setCollegeName(ov?.college ?? "SmartCampus Institute of Technology");
+      setDepartmentName(ov?.department ?? "AIML");
+      setSemesterLabel(ov?.semester ?? "Sem 3");
+      setBatchYear(ov?.batchYear ?? "2026");
+      setTag(u.tag ?? "");
+      setBio(ov?.bio ?? u.bio ?? "");
+      setGithubUrl(ov?.githubUrl ?? u.githubUrl ?? "");
+      setLinkedinUrl(u.linkedinUrl ?? "");
+      setIsProfilePublic(u.isProfilePublic !== false);
       setLoading(false);
       return;
     }
     const d = profRes.data;
+    const ov = getProfileOverride(d.user.id);
     setDetail(d);
     setName(d.user.name);
     setPhotoUrl(d.user.photoUrl ?? "");
+    setCollegeName(d.academic?.collegeName ?? ov?.college ?? "SmartCampus Institute of Technology");
+    setDepartmentName(d.academic?.branchName ?? ov?.department ?? "AIML");
+    setSemesterLabel(ov?.semester ?? "Sem 3");
     setTag(d.user.tag ?? "");
     setBio(d.user.bio ?? "");
     setGithubUrl(d.user.githubUrl ?? "");
@@ -198,12 +250,47 @@ export default function ProfilePage() {
       ...(academicPayload ? { academic: academicPayload } : {}),
     };
 
+    if (detail?.user.id.startsWith("preview-")) {
+      const nextName = name.trim() || detail.user.name;
+      const nextPhoto = photoUrl.trim() || null;
+      setProfileOverride(detail.user.id, {
+        name: nextName,
+        photoUrl: nextPhoto,
+        college: collegeName.trim(),
+        department: departmentName,
+        semester: semesterLabel,
+        batchYear,
+        githubUrl: githubUrl.trim() || null,
+        bio: bio.trim() || null,
+      });
+      setDetail({
+        ...detail,
+        user: {
+          ...detail.user,
+          name: nextName,
+          photoUrl: nextPhoto,
+          tag: tag.trim() || null,
+          bio: bio.trim() || null,
+          githubUrl: githubUrl.trim() || null,
+          linkedinUrl: linkedinUrl.trim() || null,
+          isProfilePublic,
+        },
+      });
+      setSaving(false);
+      setNotice("Profile updated.");
+      return;
+    }
+
     const res = await updateUserProfile(payload);
     setSaving(false);
     if (!res.ok) {
       setError(res.error.message);
       return;
     }
+    setProfileOverride(res.data.user.id, {
+      name: res.data.user.name,
+      photoUrl: res.data.user.photoUrl,
+    });
     setDetail(res.data);
     setEditAcademic(false);
     setNotice("Profile updated successfully.");
@@ -309,7 +396,7 @@ export default function ProfilePage() {
 
           <div className="grid-2">
             <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Display Name</span>
+              <span>Profile Name</span>
               <input
                 className="input"
                 value={name}
@@ -320,40 +407,92 @@ export default function ProfilePage() {
             </label>
 
             <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Profile Image / Logo URL (optional)</span>
-              <input
-                className="input"
-                value={photoUrl.startsWith("data:") ? "" : photoUrl}
-                onChange={(e) => setPhotoUrl(e.target.value)}
-                placeholder="https://example.com/avatar.png"
-              />
+              <span>Profile Email</span>
+              <input className="input" value={detail.user.email} disabled />
             </label>
 
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Tag (optional)</span>
-              <input
-                className="input"
-                value={tag}
-                onChange={(e) => setTag(e.target.value)}
-                placeholder="e.g. Full-Stack Dev, AI Club Lead"
-                maxLength={60}
-              />
-            </label>
+            {(detail.user.role === "student" ||
+              detail.user.role === "cr" ||
+              detail.user.role === "teacher") && (
+              <>
+                <label className="stack" style={{ gap: "0.3rem" }}>
+                  <span>College</span>
+                  <input
+                    className="input"
+                    value={collegeName}
+                    onChange={(e) => setCollegeName(e.target.value)}
+                    placeholder="Your college name"
+                  />
+                </label>
+
+                <label className="stack" style={{ gap: "0.3rem" }}>
+                  <span>Department</span>
+                  <select
+                    className="input"
+                    value={departmentName}
+                    onChange={(e) => setDepartmentName(e.target.value)}
+                  >
+                    {["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"].map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="stack" style={{ gap: "0.3rem" }}>
+                  <span>Semester</span>
+                  <select
+                    className="input"
+                    value={semesterLabel}
+                    onChange={(e) => setSemesterLabel(e.target.value)}
+                  >
+                    {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map(
+                      (s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+
+                <label className="stack" style={{ gap: "0.3rem" }}>
+                  <span>Academic Year / Batch</span>
+                  <select
+                    className="input"
+                    value={batchYear}
+                    onChange={(e) => setBatchYear(e.target.value)}
+                  >
+                    {["2024", "2025", "2026", "2027", "2028"].map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+
+            {detail.user.role === "hod" && (
+              <label className="stack" style={{ gap: "0.3rem" }}>
+                <span>HOD Department / Branch</span>
+                <select
+                  className="input"
+                  value={departmentName}
+                  onChange={(e) => setDepartmentName(e.target.value)}
+                >
+                  {["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"].map((d) => (
+                    <option key={d} value={d}>
+                      {d} Department HOD
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Profile Visibility</span>
-              <select
-                className="input"
-                value={isProfilePublic ? "public" : "private"}
-                onChange={(e) => setIsProfilePublic(e.target.value === "public")}
-              >
-                <option value="public">Public (visible in class directory)</option>
-                <option value="private">Private (hidden from CR &amp; peers)</option>
-              </select>
-            </label>
-
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>GitHub Link (optional)</span>
+              <span>GitHub Account Link (optional)</span>
               <input
                 className="input"
                 type="url"
@@ -362,27 +501,16 @@ export default function ProfilePage() {
                 placeholder="https://github.com/username"
               />
             </label>
-
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>LinkedIn Link (optional)</span>
-              <input
-                className="input"
-                type="url"
-                value={linkedinUrl}
-                onChange={(e) => setLinkedinUrl(e.target.value)}
-                placeholder="https://linkedin.com/in/username"
-              />
-            </label>
           </div>
 
           <label className="stack" style={{ gap: "0.3rem" }}>
-            <span>Description / Bio (optional)</span>
+            <span>Bio (optional)</span>
             <textarea
               className="input"
               rows={3}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
-              placeholder="Write a short bio or description about yourself..."
+              placeholder="Write a short bio about yourself..."
               maxLength={500}
             />
           </label>

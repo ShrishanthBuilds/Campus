@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import type { AcademicCatalogPayload, AuthenticatedUser } from "@smartcampus/contracts";
+import type { AcademicCatalogPayload, AdminUserSummary, AuthenticatedUser } from "@smartcampus/contracts";
 import {
   assignClassCr,
   createAssociation,
@@ -51,6 +51,17 @@ export default function AssociationsPage() {
 
   const [uploadingClassId, setUploadingClassId] = useState<string | null>(null);
 
+  // HOD / Teacher member quick-add (HOD: Teacher, CR, Student; Teacher: CR, Student)
+  const [deptMembers, setDeptMembers] = useState<
+    Array<AdminUserSummary & { department?: string; semester?: string; year?: string }>
+  >([]);
+  const [hodAddRole, setHodAddRole] = useState<"teacher" | "cr" | "student" | null>(null);
+  const [hodMemberName, setHodMemberName] = useState("");
+  const [hodMemberEmail, setHodMemberEmail] = useState("");
+  const [hodMemberDept, setHodMemberDept] = useState("AIML");
+  const [hodMemberSem, setHodMemberSem] = useState("Sem 3");
+  const [hodMemberYear, setHodMemberYear] = useState("2nd Year");
+
   // Edit class modal
   const [editingClass, setEditingClass] = useState<AssociationClassDto | null>(null);
   const [editClassName, setEditClassName] = useState("");
@@ -85,8 +96,95 @@ export default function AssociationsPage() {
       }
 
       const [assocRes, catRes] = await Promise.all([fetchAssociations(), fetchOnboardingCatalog()]);
+      if (typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem("sc_preview_admin_users");
+          if (raw) {
+            const parsed = JSON.parse(raw) as AdminUserSummary[];
+            if (Array.isArray(parsed)) {
+              setDeptMembers(
+                parsed.filter((u) => u.role === "teacher" || u.role === "cr" || u.role === "student"),
+              );
+            }
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      }
       if (assocRes.ok) {
         setData(assocRes.data);
+      } else if (me.data.user.id.startsWith("preview-")) {
+        setData({
+          summary: {
+            associationCount: 1,
+            classCount: 1,
+            totalStudents: 2,
+            totalFiles: 0,
+            totalEvents: 3,
+          },
+          teacherRequests: [],
+          teachers: [
+            {
+              id: "preview-teacher-1",
+              displayName: "Prof. Ananya Rao",
+              email: "ananya.rao@smartcampus.local",
+              publicCode: "TCH01",
+            },
+          ],
+          associations: [
+            {
+              id: "preview-assoc-1",
+              name: "AIML Department · 2026 Batch",
+              collegeId: "preview-college",
+              collegeName: "SmartCampus Institute of Technology",
+              headTeacherId: "preview-hod-1",
+              headTeacherName: "Dr. Meera Iyer (HOD)",
+              createdAt: new Date().toISOString(),
+              classes: [
+                {
+                  id: "preview-class-1",
+                  associationId: "preview-assoc-1",
+                  name: "AIML Sem 3 (2026)",
+                  branchId: "AIML",
+                  branchName: "AIML",
+                  semesterId: "Sem 3",
+                  semesterLabel: "Sem 3",
+                  inviteCode: "AIML2026S3",
+                  classTeacher: {
+                    id: "preview-teacher-1",
+                    displayName: "Prof. Ananya Rao",
+                    email: "ananya.rao@smartcampus.local",
+                    publicCode: "TCH01",
+                  },
+                  cr: {
+                    id: "preview-cr-1",
+                    displayName: "Rohan Verma (CR)",
+                    email: "rohan.cr@smartcampus.local",
+                  },
+                  memberCount: 2,
+                  pendingMemberCount: 0,
+                  fileCount: 0,
+                  eventCount: 3,
+                  myMembershipStatus: "approved",
+                  publicMembers: [
+                    {
+                      id: "preview-cr-1",
+                      name: "Rohan Verma (CR)",
+                      email: "rohan.cr@smartcampus.local",
+                      photoUrl: null,
+                    },
+                    {
+                      id: "preview-student-1",
+                      name: "Aarav Sharma",
+                      email: "aarav.student@smartcampus.local",
+                      photoUrl: null,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
       } else {
         setError(assocRes.error.message);
       }
@@ -153,13 +251,12 @@ export default function AssociationsPage() {
     );
   }
 
-  if (user.role !== "hod" && user.role !== "teacher" && user.role !== "cr") {
+  if (user.role !== "hod" && user.role !== "teacher") {
     return (
       <div className="card stack">
-        <h1 className="page-title">Associations & Classes</h1>
+        <h1 className="page-title">Associations &amp; Classes</h1>
         <p className="muted">
-          Associations are available for Head of Department (HOD), Teacher, and CR accounts only.
-          Redirecting…
+          Associations are available for Head of Department (HOD) and Teacher accounts only.
         </p>
       </div>
     );
@@ -167,7 +264,7 @@ export default function AssociationsPage() {
 
   const isHodOrAdmin = user.role === "hod";
   const isTeacher = user.role === "teacher";
-  const isCr = user.role === "cr";
+  const isCr = false;
 
   async function handleCreateAssociation(e: FormEvent) {
     e.preventDefault();
@@ -260,6 +357,64 @@ export default function AssociationsPage() {
     await loadAll();
   }
 
+  function handleHodAddMember(e: FormEvent) {
+    e.preventDefault();
+    if (!hodAddRole) return;
+    const cleanName = hodMemberName.trim();
+    const cleanEmail = hodMemberEmail.trim().toLowerCase();
+    if (!cleanName || !cleanEmail) return;
+    const created: AdminUserSummary & { department?: string; semester?: string; year?: string } = {
+      id: `u-${hodAddRole}-${Date.now()}`,
+      name: cleanName,
+      email: cleanEmail,
+      role: hodAddRole,
+      accountStatus: "active",
+      emailVerified: true,
+      photoUrl: null,
+      hodBranchIds: [],
+      teacherBranchIds: [],
+      whatsappPhoneE164: null,
+      department: hodMemberDept,
+      semester: hodMemberSem,
+      year: hodMemberYear,
+    };
+    const nextMembers = [created, ...deptMembers];
+    setDeptMembers(nextMembers);
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem("sc_preview_admin_users");
+        const existing = raw ? (JSON.parse(raw) as AdminUserSummary[]) : [];
+        window.localStorage.setItem("sc_preview_admin_users", JSON.stringify([created, ...existing]));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setNotice(
+      `Added ${cleanName} (${cleanEmail}) as ${hodAddRole.toUpperCase()} for ${hodMemberDept} · ${hodMemberSem} · ${hodMemberYear}.`,
+    );
+    setHodAddRole(null);
+    setHodMemberName("");
+    setHodMemberEmail("");
+  }
+
+  function handleDeleteMember(id: string) {
+    const nextMembers = deptMembers.filter((m) => m.id !== id);
+    setDeptMembers(nextMembers);
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem("sc_preview_admin_users");
+        const existing = raw ? (JSON.parse(raw) as AdminUserSummary[]) : [];
+        window.localStorage.setItem(
+          "sc_preview_admin_users",
+          JSON.stringify(existing.filter((u) => u.id !== id)),
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setNotice("Member removed.");
+  }
+
   const summary = data?.summary;
 
   return (
@@ -272,13 +427,154 @@ export default function AssociationsPage() {
             </h1>
             <p className="muted" style={{ margin: "4px 0 0" }}>
               {user.role === "hod"
-                ? "Create associations, assign class teachers, and monitor combined class statistics."
+                ? "Add department Teachers, CRs, and Students, create associations, and assign class teachers."
                 : isCr
                   ? "View your assigned class under your teacher, timetable, and public classmate profiles."
                   : "Manage your assigned classes, upload timetables, and send one-click reminders."}
             </p>
           </div>
+          {(user.role === "hod" || user.role === "teacher") && (
+            <div className="row" style={{ gap: "0.45rem", flexWrap: "wrap" }}>
+              {(user.role === "hod"
+                ? (["teacher", "cr", "student"] as const)
+                : (["cr", "student"] as const)
+              ).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => {
+                    setHodAddRole(r);
+                    setNotice(null);
+                  }}
+                >
+                  + Add {r === "cr" ? "CR" : r.charAt(0).toUpperCase() + r.slice(1)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
+
+        {(user.role === "hod" || user.role === "teacher") && hodAddRole && (
+          <form
+            className="card stack"
+            style={{ background: "rgba(15, 23, 42, 0.7)", padding: "1rem" }}
+            onSubmit={handleHodAddMember}
+          >
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <strong>Add {hodAddRole.toUpperCase()}</strong>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setHodAddRole(null)}
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid-2">
+              <input
+                type="text"
+                className="input sc-input"
+                placeholder="Full name"
+                value={hodMemberName}
+                onChange={(e) => setHodMemberName(e.target.value)}
+                required
+              />
+              <input
+                type="email"
+                className="input sc-input"
+                placeholder="Email address"
+                value={hodMemberEmail}
+                onChange={(e) => setHodMemberEmail(e.target.value)}
+                required
+              />
+            </div>
+            <div className="grid-3">
+              <select
+                className="input sc-input"
+                aria-label="Department"
+                value={hodMemberDept}
+                onChange={(e) => setHodMemberDept(e.target.value)}
+              >
+                {["AIML", "CSE", "ECE", "EEE", "MECH", "CIVIL"].map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input sc-input"
+                aria-label="Semester"
+                value={hodMemberSem}
+                onChange={(e) => setHodMemberSem(e.target.value)}
+              >
+                {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input sc-input"
+                aria-label="Year"
+                value={hodMemberYear}
+                onChange={(e) => setHodMemberYear(e.target.value)}
+              >
+                {["1st Year", "2nd Year", "3rd Year", "4th Year"].map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button type="submit" className="btn sc-btn-primary">
+                Add {hodAddRole.toUpperCase()}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {(user.role === "hod" || user.role === "teacher") && deptMembers.length > 0 && (
+          <div className="stack" style={{ gap: "0.45rem" }}>
+            <div className="muted" style={{ fontSize: "0.82rem", fontWeight: 600 }}>
+              Assigned CRs, Teachers &amp; Students
+            </div>
+            <div className="row" style={{ flexWrap: "wrap", gap: "0.45rem" }}>
+              {deptMembers.map((m) => (
+                <span
+                  key={m.id}
+                  className="badge badge--ok"
+                  style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}
+                >
+                  <span>
+                    {m.name} · {m.role.toUpperCase()}
+                    {m.department ? ` (${m.department} ${m.semester ?? ""})` : ""}
+                  </span>
+                  {(user.role === "hod" || m.role === "cr" || m.role === "student") && (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${m.name}`}
+                      title={`Remove ${m.name}`}
+                      onClick={() => handleDeleteMember(m.id)}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "inherit",
+                        cursor: "pointer",
+                        fontWeight: 700,
+                        padding: 0,
+                        lineHeight: 1,
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {summary && !isCr ? (
           <div className="grid-3">

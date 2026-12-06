@@ -347,3 +347,35 @@ export function createTimetableVersion(body: {
     body: JSON.stringify(body),
   });
 }
+
+export interface TeacherTimetableApplyPayload {
+  readonly matched: boolean;
+  readonly matchedCount: number;
+  readonly totalCount: number;
+  readonly matchedClasses: string[];
+  readonly unmatchedSlots: string[];
+  readonly message: string;
+}
+
+export function applyTeacherTimetable(body: {
+  readonly entries: ReadonlyArray<{
+    readonly day: string;
+    readonly timeSlot: string;
+    readonly classLabel: string;
+    readonly subject: string;
+    readonly room?: string;
+  }>;
+  readonly classTimetables?: ReadonlyArray<{
+    readonly classLabel: string;
+    readonly entries: ReadonlyArray<{
+      readonly day: string;
+      readonly timeSlot: string;
+      readonly subject: string;
+    }>;
+  }>;
+}): Promise<ApiResult<TeacherTimetableApplyPayload>> {
+  return apiRequest<TeacherTimetableApplyPayload>("/timetable/teacher/apply", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

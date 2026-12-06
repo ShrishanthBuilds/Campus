@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { prepareGoogleSignIn } from "../lib/api";
+import { prepareGoogleSignInSafe } from "../lib/api";
 
 export function GoogleSignInButton({
   label = "Sign in with Google",
@@ -16,6 +16,7 @@ export function GoogleSignInButton({
 }) {
   const [pending, setPending] = useState(false);
   const [googleUrl, setGoogleUrl] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const redirectTimerRef = useRef<number | null>(null);
 
@@ -31,17 +32,24 @@ export function GoogleSignInButton({
     if (pending || redirectTimerRef.current !== null) return;
     setPending(true);
     setCopied(false);
+    setErrorMsg(null);
     try {
       if (nextPath && typeof window !== "undefined") {
         sessionStorage.setItem("sc_post_login_next", nextPath);
       }
-      const url = await prepareGoogleSignIn();
-      setGoogleUrl(url);
+      const result = await prepareGoogleSignInSafe();
+      if (!result.ok) {
+        setErrorMsg(result.message);
+        setPending(false);
+        return;
+      }
+      setGoogleUrl(result.url);
       redirectTimerRef.current = window.setTimeout(() => {
         redirectTimerRef.current = null;
-        window.location.assign(url);
+        window.location.assign(result.url);
       }, 1600);
     } catch {
+      setErrorMsg("Unable to start Google Sign-In. Use Email/Password or Frontend Preview below.");
       setPending(false);
     }
   }
@@ -99,6 +107,12 @@ export function GoogleSignInButton({
         )}
         <span>{pending ? "Preparing Google sign-in…" : label}</span>
       </button>
+
+      {errorMsg && (
+        <div className="sc-alert sc-alert--error" role="alert">
+          {errorMsg}
+        </div>
+      )}
 
       {googleUrl && (
         <div

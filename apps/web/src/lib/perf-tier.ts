@@ -116,19 +116,11 @@ export function canWebGL(): boolean {
 }
 
 export function getThemePreference(): ThemePreference {
-  if (typeof window === "undefined") return "auto";
-  try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    // Ignore storage access errors
-  }
-  return "auto";
+  return "dark";
 }
 
 export function resolveSystemTheme(): "light" | "dark" {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "light";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "dark";
 }
 
 export function setThemePreference(pref: ThemePreference): void {

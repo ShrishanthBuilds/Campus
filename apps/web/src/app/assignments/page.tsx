@@ -22,6 +22,10 @@ export default function AssignmentsPage() {
         return;
       }
       setUser(meRes.data.user);
+      if (meRes.data.user.id.startsWith("preview-")) {
+        setLoading(false);
+        return;
+      }
       const [evRes, libRes] = await Promise.all([
         fetchEvents({ type: "assignment" }),
         fetchLibraryResources({}),

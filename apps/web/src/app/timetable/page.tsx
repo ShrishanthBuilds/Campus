@@ -1,494 +1,820 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import type {
-  AcademicCatalogPayload,
-  AuthenticatedUser,
-  CurrentAndNextClassPayload,
-  TimetableCellDto,
-} from "@smartcampus/contracts";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { AuthenticatedUser, TimetableCellDto } from "@smartcampus/contracts";
 import {
-  createTimetableEntry,
-  fetchAcademicSubjects,
-  fetchAssociations,
-  fetchCurrentAndNextClass,
+  applyTeacherTimetable,
   fetchCurrentUser,
-  fetchOnboardingCatalog,
   fetchTimetable,
-  uploadClassTimetable,
-  type AssociationDto,
+  getProfileOverride,
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
-import { TiltCard } from "../../components/TiltCard";
-import { DEMO_CLASSES } from "../../lib/demo-data";
 
-const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+const DEPARTMENTS = ["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"] as const;
+const SEMESTERS = ["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"] as const;
+const YEARS = ["2024", "2025", "2026", "2027", "2028"] as const;
 
-function formatUtcTime(iso: string): string {
-  const date = new Date(iso);
-  const hh = String(date.getUTCHours()).padStart(2, "0");
-  const mm = String(date.getUTCMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
+interface PeriodSlot {
+  readonly id: string;
+  readonly label: string;
+  readonly isBreak?: boolean;
+}
+
+const PERIOD_SLOTS: readonly PeriodSlot[] = [
+  { id: "09:00-10:00", label: "09:00 – 10:00" },
+  { id: "10:00-11:00", label: "10:00 – 11:00" },
+  { id: "11:00-11:15", label: "11:00 – 11:15 (15 min Break)", isBreak: true },
+  { id: "11:15-12:15", label: "11:15 – 12:15" },
+  { id: "12:15-13:15", label: "12:15 – 13:15" },
+  { id: "14:00-15:00", label: "14:00 – 15:00" },
+  { id: "15:00-16:00", label: "15:00 – 16:00" },
+];
+
+interface GridCell {
+  readonly subject: string;
+  readonly teacher: string;
+  readonly room?: string;
+}
+
+type GridMap = Record<string, GridCell>;
+
+const STORAGE_PREFIX = "sc_preview_timetable_class_";
+const TEACHER_STORAGE_PREFIX = "sc_preview_timetable_teacher_";
+const MATCHED_CLASSES_PREFIX = "sc_teacher_matched_classes_";
+
+const DEFAULT_AIML_SEM3_GRID: GridMap = {
+  "Monday|09:00-10:00": { subject: "Machine Learning Foundations (AI301)", teacher: "Prof. Ananya Rao", room: "AIML 301" },
+  "Monday|10:00-11:00": { subject: "Data Structures & Algorithms (CS302)", teacher: "Dr. Vikram Menon", room: "AIML 301" },
+  "Tuesday|09:00-10:00": { subject: "Linear Algebra & Stats (MA301)", teacher: "Prof. Meera Iyer", room: "Room 204" },
+  "Wednesday|11:15-12:15": { subject: "Python for AI Lab (AI303)", teacher: "Prof. Karthik Nair", room: "AI Lab 1" },
+  "Thursday|12:15-13:15": { subject: "Database Systems (CS304)", teacher: "Prof. Meera Iyer", room: "AIML 301" },
+  "Saturday|09:00-10:00": { subject: "AIML Seminar & Mentoring", teacher: "Class CR / Mentor", room: "Seminar Hall" },
+};
+
+const DEFAULT_TEACHER_GRID: GridMap = {
+  "Monday|09:00-10:00": { subject: "Machine Learning Foundations (AI301)", teacher: "AIML · Sem 3 (2026)", room: "AIML 301" },
+  "Tuesday|10:00-11:00": { subject: "Machine Learning Foundations (AI301)", teacher: "CSE · Sem 3 (2026)", room: "CSE 202" },
+  "Wednesday|11:15-12:15": { subject: "Deep Learning Lab (AI503)", teacher: "AIML · Sem 5 (2025)", room: "AI Lab 1" },
+  "Thursday|09:00-10:00": { subject: "Neural Networks Tutorial", teacher: "AIML · Sem 3 (2026)", room: "Room 304" },
+  "Friday|14:00-15:00": { subject: "Project Mentoring & Research", teacher: "Final Year Batch", room: "Faculty Cabin 2" },
+};
+
+function classStorageKey(dept: string, sem: string, year: string): string {
+  return `${STORAGE_PREFIX}${dept}__${sem}__${year}`;
+}
+
+function teacherStorageKey(userId: string): string {
+  return `${TEACHER_STORAGE_PREFIX}${userId}`;
+}
+
+function loadClassGrid(dept: string, sem: string, year: string): GridMap {
+  if (typeof window === "undefined") return {};
+  const key = classStorageKey(dept, sem, year);
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw) {
+      return JSON.parse(raw) as GridMap;
+    }
+    if (dept === "AIML" && sem === "Sem 3" && year === "2026") {
+      window.localStorage.setItem(key, JSON.stringify(DEFAULT_AIML_SEM3_GRID));
+      return DEFAULT_AIML_SEM3_GRID;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return {};
+}
+
+function saveClassGrid(dept: string, sem: string, year: string, grid: GridMap): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(classStorageKey(dept, sem, year), JSON.stringify(grid));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadTeacherGrid(userId: string): GridMap {
+  if (typeof window === "undefined") return {};
+  const key = teacherStorageKey(userId);
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw) {
+      return JSON.parse(raw) as GridMap;
+    }
+    window.localStorage.setItem(key, JSON.stringify(DEFAULT_TEACHER_GRID));
+    return DEFAULT_TEACHER_GRID;
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_TEACHER_GRID;
+}
+
+function saveTeacherGrid(userId: string, grid: GridMap): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(teacherStorageKey(userId), JSON.stringify(grid));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadAllClassTimetablesForMatching(): Array<{
+  classLabel: string;
+  entries: Array<{ day: string; timeSlot: string; subject: string }>;
+}> {
+  const results: Array<{
+    classLabel: string;
+    entries: Array<{ day: string; timeSlot: string; subject: string }>;
+  }> = [];
+  const seenKeys = new Set<string>();
+
+  if (typeof window !== "undefined") {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (!k || !k.startsWith(STORAGE_PREFIX)) continue;
+      seenKeys.add(k);
+      try {
+        const raw = window.localStorage.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as GridMap;
+        const suffix = k.slice(STORAGE_PREFIX.length);
+        const [d, s, y] = suffix.split("__");
+        const classLabel = `${d ?? "AIML"} · ${s ?? "Sem 3"} (${y ?? "2026"})`;
+        const entries = Object.entries(parsed).map(([slotKey, cell]) => {
+          const [day = "", timeSlot = ""] = slotKey.split("|");
+          return { day, timeSlot, subject: cell.subject };
+        });
+        results.push({ classLabel, entries });
+      } catch {
+        // Ignore malformed storage entries
+      }
+    }
+  }
+
+  const defaultKey = `${STORAGE_PREFIX}AIML__Sem 3__2026`;
+  if (!seenKeys.has(defaultKey)) {
+    results.push({
+      classLabel: "AIML · Sem 3 (2026)",
+      entries: Object.entries(DEFAULT_AIML_SEM3_GRID).map(([slotKey, cell]) => {
+        const [day = "", timeSlot = ""] = slotKey.split("|");
+        return { day, timeSlot, subject: cell.subject };
+      }),
+    });
+  }
+  return results;
+}
+
+const SUBJECT_TINTS = [
+  { bg: "rgba(20, 184, 166, 0.14)", border: "rgba(94, 234, 212, 0.32)" },
+  { bg: "rgba(56, 189, 248, 0.14)", border: "rgba(125, 211, 252, 0.32)" },
+  { bg: "rgba(129, 140, 248, 0.14)", border: "rgba(165, 180, 252, 0.32)" },
+  { bg: "rgba(192, 132, 252, 0.14)", border: "rgba(216, 180, 254, 0.32)" },
+  { bg: "rgba(251, 191, 36, 0.13)", border: "rgba(253, 224, 71, 0.30)" },
+  { bg: "rgba(52, 211, 153, 0.14)", border: "rgba(110, 231, 183, 0.32)" },
+  { bg: "rgba(251, 113, 133, 0.13)", border: "rgba(253, 164, 175, 0.30)" },
+] as const;
+
+function getSubjectTint(subject: string): { readonly bg: string; readonly border: string } {
+  const key = subject.trim().toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return SUBJECT_TINTS[hash % SUBJECT_TINTS.length]!;
+}
+
+function formatUtcHHMM(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
 export default function TimetablePage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [entries, setEntries] = useState<TimetableCellDto[]>([]);
-  const [nowClasses, setNowClasses] = useState<CurrentAndNextClassPayload | null>(null);
-  const [associations, setAssociations] = useState<AssociationDto[]>([]);
-  const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
-  const [subjects, setSubjects] = useState<
-    Array<{ id: string; name: string; code: string; branchId: string; semesterId: string | null }>
-  >([]);
+  const [dept, setDept] = useState<string>("AIML");
+  const [sem, setSem] = useState<string>("Sem 3");
+  const [year, setYear] = useState<string>("2026");
+  const [profileSynced, setProfileSynced] = useState(false);
+  const [grid, setGrid] = useState<GridMap>({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Teacher / HOD file upload state
-  const [selectedClassId, setSelectedClassId] = useState("");
-  const [uploading, setUploading] = useState(false);
-
-  // HOD Make Timetable Entry state
-  const [sectionId, setSectionId] = useState("");
-  const [subjectId, setSubjectId] = useState("");
-  const [dayOfWeek, setDayOfWeek] = useState(1);
-  const [startHHMM, setStartHHMM] = useState("09:00");
-  const [endHHMM, setEndHHMM] = useState("10:00");
-  const [creating, setCreating] = useState(false);
-
-  async function loadAll() {
-    setError(null);
-    const me = await fetchCurrentUser();
-    if (!me.ok) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
-    const current = me.data.user;
-    setUser(current);
-
-    const [ttRes, nowRes] = await Promise.all([fetchTimetable(), fetchCurrentAndNextClass()]);
-    if (ttRes.ok) setEntries(ttRes.data.entries);
-    else setError(ttRes.error.message);
-    if (nowRes.ok) setNowClasses(nowRes.data);
-
-    if (current.role === "teacher" || current.role === "hod" || current.role === "admin") {
-      const assocRes = await fetchAssociations();
-      if (assocRes.ok) {
-        setAssociations(assocRes.data.associations);
-        const allClasses = assocRes.data.associations.flatMap((a) => a.classes);
-        const firstManaged =
-          current.role === "teacher"
-            ? allClasses.find((c) => c.classTeacher?.id === current.id)
-            : allClasses[0];
-        if (firstManaged) {
-          setSelectedClassId((prev) => prev || firstManaged.id);
-        }
-      }
-    }
-
-    if (current.role === "hod" || current.role === "admin") {
-      const [catRes, subRes] = await Promise.all([
-        fetchOnboardingCatalog(),
-        fetchAcademicSubjects(),
-      ]);
-      if (catRes.ok) {
-        setCatalog(catRes.data);
-        if (catRes.data.sections[0]) {
-          setSectionId((prev) => prev || catRes.data.sections[0]!.id);
-        }
-      }
-      if (subRes.ok) {
-        setSubjects(subRes.data.subjects);
-        if (subRes.data.subjects[0]) {
-          setSubjectId((prev) => prev || subRes.data.subjects[0]!.id);
-        }
-      }
-    }
-
-    setLoading(false);
-  }
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editSubject, setEditSubject] = useState("");
+  const [editTeacher, setEditTeacher] = useState("");
+  const [editRoom, setEditRoom] = useState("");
+  const [applying, setApplying] = useState(false);
+  const [matchedClasses, setMatchedClasses] = useState<string[]>([]);
+  const [matchError, setMatchError] = useState<string | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    void loadAll();
-    const onRoleSync = () => void loadAll();
-    window.addEventListener("sc-role-synced", onRoleSync);
-    return () => window.removeEventListener("sc-role-synced", onRoleSync);
-  }, []);
+    let active = true;
+    async function init() {
+      const me = await fetchCurrentUser();
+      if (!active) return;
+      const u = me.ok ? me.data.user : null;
+      setUser(u);
 
-  const manageableClasses = useMemo(() => {
-    const all = associations.flatMap((a) =>
-      a.classes.map((c) => ({ ...c, associationName: a.name })),
-    );
-    if (!user) return [];
-    if (user.role === "teacher") {
-      return all.filter((c) => c.classTeacher?.id === user.id);
-    }
-    return all;
-  }, [associations, user]);
+      let activeDept = dept;
+      let activeSem = sem;
+      let activeYear = year;
+      if (u && !profileSynced) {
+        const ov = getProfileOverride(u.id);
+        if (ov?.department) {
+          activeDept = ov.department;
+          setDept(ov.department);
+        }
+        if (ov?.semester) {
+          activeSem = ov.semester;
+          setSem(ov.semester);
+        }
+        if (ov?.batchYear) {
+          activeYear = ov.batchYear;
+          setYear(ov.batchYear);
+        }
+        setProfileSynced(true);
+      }
 
-  const selectedClass = useMemo(
-    () => manageableClasses.find((c) => c.id === selectedClassId) ?? null,
-    [manageableClasses, selectedClassId],
-  );
+      if (u?.role === "teacher") {
+        setGrid(loadTeacherGrid(u.id));
+        if (typeof window !== "undefined") {
+          try {
+            const rawMatched = window.localStorage.getItem(`${MATCHED_CLASSES_PREFIX}${u.id}`);
+            if (rawMatched) setMatchedClasses(JSON.parse(rawMatched) as string[]);
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        setLoading(false);
+        return;
+      }
 
-  async function handleUploadClassTimetable(file: File | null) {
-    if (!file || !selectedClassId) return;
-    setError(null);
-    setNotice(null);
-    setUploading(true);
-    const res = await uploadClassTimetable(selectedClassId, file);
-    setUploading(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
+      const saved = loadClassGrid(activeDept, activeSem, activeYear);
+      const ttRes = await fetchTimetable();
+      if (!active) return;
+      if (ttRes.ok && ttRes.data.entries.length > 0) {
+        const merged: GridMap = { ...saved };
+        ttRes.data.entries.forEach((cell: TimetableCellDto) => {
+          const dayName = DAYS[cell.dayOfWeek - 1];
+          if (!dayName) return;
+          const slotId = `${formatUtcHHMM(cell.startsAt)}-${formatUtcHHMM(cell.endsAt)}`;
+          merged[`${dayName}|${slotId}`] = {
+            subject: `${cell.subject.name} (${cell.subject.code})`,
+            teacher: "Faculty",
+          };
+        });
+        setGrid(merged);
+      } else {
+        setGrid(saved);
+      }
+      setLoading(false);
     }
-    setNotice(
-      `Uploaded timetable "${res.data.sourceName ?? file.name}" (${res.data.entries.length} entries).`,
-    );
-    await loadAll();
-  }
-
-  async function handleMakeTimetableEntry(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    if (!sectionId || !subjectId) {
-      setError("Please select both a section and a subject.");
-      return;
-    }
-    const [sh, sm] = startHHMM.split(":").map(Number);
-    const [eh, em] = endHHMM.split(":").map(Number);
-    if (
-      sh === undefined ||
-      sm === undefined ||
-      eh === undefined ||
-      em === undefined ||
-      sh * 60 + sm >= eh * 60 + em
-    ) {
-      setError("End time must be after start time.");
-      return;
-    }
-    const startsAt = new Date(Date.UTC(2026, 0, 5 + (dayOfWeek - 1), sh, sm, 0)).toISOString();
-    const endsAt = new Date(Date.UTC(2026, 0, 5 + (dayOfWeek - 1), eh, em, 0)).toISOString();
-
-    setCreating(true);
-    const res = await createTimetableEntry({
-      sectionId,
-      subjectId,
-      dayOfWeek,
-      startsAt,
-      endsAt,
-    });
-    setCreating(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    setNotice("Timetable entry created.");
-    await loadAll();
-  }
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [dept, sem, year, profileSynced]);
 
   if (loading) {
-    return <LoadingScreen message="Loading timetable…" />;
+    return <LoadingScreen message="Loading class timetable..." />;
   }
 
-  if (!user) {
+  if (user?.role === "hod") {
     return (
       <div className="stack">
-        <section className="card sc-enter">
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <h1 className="card__title" style={{ margin: 0 }}>
-                Timetable <span className="badge badge--pending">Demo Preview</span>
-              </h1>
-              <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
-                Sign in to view your live class schedule.
-              </p>
-            </div>
-          </div>
-        </section>
-        <section className="card stack sc-enter sc-enter--d1">
-          {DEMO_CLASSES.map((c) => (
-            <div key={c.id} className="list-item" style={{ borderLeft: `4px solid ${c.colorHex}` }}>
-              <strong>
-                {c.code} · {c.subject}
-              </strong>
-              <div className="muted" style={{ fontSize: "0.84rem" }}>
-                {c.day} · {c.time} · {c.teacher}
-              </div>
-            </div>
-          ))}
+        <section className="card stack sc-enter">
+          <h1 className="card__title" style={{ margin: 0 }}>
+            Timetable Not Applicable for HOD
+          </h1>
+          <p className="muted" style={{ margin: 0 }}>
+            HOD accounts do not use a timetable view. Class timetables are managed by each class CR for Students, and Teachers maintain their own teaching schedules.
+          </p>
         </section>
       </div>
     );
   }
 
-  const isTeacher = user.role === "teacher";
-  const isHodOrAdmin = user.role === "hod" || user.role === "admin";
+  const isTeacher = user?.role === "teacher";
+  const canEdit = user?.role === "cr" || isTeacher;
+
+  function openEditor(day: string, slot: PeriodSlot) {
+    if (!canEdit || slot.isBreak) return;
+    const key = `${day}|${slot.id}`;
+    const existing = grid[key];
+    setEditingKey(key);
+    setEditSubject(existing?.subject ?? "");
+    setEditTeacher(existing?.teacher ?? (isTeacher ? `${dept} · ${sem} (${year})` : (user?.name ?? "")));
+    setEditRoom(existing?.room ?? "");
+    setNotice(null);
+    setMatchError(null);
+  }
+
+  function handleSaveCell(e: FormEvent) {
+    e.preventDefault();
+    if (!editingKey) return;
+    const next: GridMap = { ...grid };
+    if (!editSubject.trim()) {
+      delete next[editingKey];
+    } else {
+      next[editingKey] = {
+        subject: editSubject.trim(),
+        teacher: editTeacher.trim() || (isTeacher ? `${dept} · ${sem} (${year})` : "Faculty"),
+        room: editRoom.trim() || undefined,
+      };
+    }
+    setGrid(next);
+    if (isTeacher && user) {
+      saveTeacherGrid(user.id, next);
+      setNotice("Saved to your Teacher Timetable. Press Apply & Match Timetable to verify with class timetables.");
+    } else {
+      saveClassGrid(dept, sem, year, next);
+      setNotice(`Saved class timetable for ${dept} · ${sem} · ${year}.`);
+    }
+    setEditingKey(null);
+  }
+
+  function handleRemoveCell(key: string) {
+    const next: GridMap = { ...grid };
+    delete next[key];
+    setGrid(next);
+    if (isTeacher && user) {
+      saveTeacherGrid(user.id, next);
+      setNotice("Removed slot from your Teacher Timetable.");
+    } else {
+      saveClassGrid(dept, sem, year, next);
+      setNotice(`Removed class from ${dept} · ${sem} · ${year}.`);
+    }
+    setEditingKey(null);
+  }
+
+  async function handleTeacherUpload(file: File | null) {
+    if (!file || !user) return;
+    setUploadedFileName(file.name);
+    setMatchError(null);
+    setNotice(null);
+
+    if (file.name.endsWith(".txt") || file.name.endsWith(".csv") || file.type.startsWith("text/")) {
+      const text = await file.text();
+      const next: GridMap = { ...grid };
+      let imported = 0;
+      for (const rawLine of text.split(/\r?\n/)) {
+        const parts = rawLine.split(",").map((p) => p.trim());
+        if (parts.length < 4) continue;
+        const [dayRaw, slotRaw, classLabel, subject, room] = parts;
+        const matchedDay = DAYS.find((d) =>
+          d.toLowerCase().startsWith((dayRaw ?? "").toLowerCase().slice(0, 3)),
+        );
+        const normSlot = (slotRaw ?? "").replace(/\s+/g, "");
+        if (!matchedDay || !normSlot || !classLabel || !subject) continue;
+        next[`${matchedDay}|${normSlot}`] = {
+          subject,
+          teacher: classLabel,
+          ...(room ? { room } : {}),
+        };
+        imported += 1;
+      }
+      setGrid(next);
+      saveTeacherGrid(user.id, next);
+      setNotice(
+        imported > 0
+          ? `Imported ${imported} periods from "${file.name}". Press Apply & Match Timetable to verify.`
+          : `Attached "${file.name}". Adjust or add your periods below and press Apply & Match Timetable.`,
+      );
+    } else {
+      setNotice(`Attached "${file.name}". Review your periods below and press Apply & Match Timetable.`);
+    }
+  }
+
+  async function handleApplyAndMatch() {
+    if (!user) return;
+    setApplying(true);
+    setNotice(null);
+    setMatchError(null);
+
+    const entries = Object.entries(grid).map(([slotKey, cell]) => {
+      const [day = "", timeSlot = ""] = slotKey.split("|");
+      return {
+        day,
+        timeSlot,
+        classLabel: cell.teacher,
+        subject: cell.subject,
+        ...(cell.room ? { room: cell.room } : {}),
+      };
+    });
+
+    if (entries.length === 0) {
+      setMatchError("Please add or upload at least one period before clicking Apply.");
+      setApplying(false);
+      return;
+    }
+
+    const classTimetables = loadAllClassTimetablesForMatching();
+    const res = await applyTeacherTimetable({ entries, classTimetables });
+
+    let matchedList: string[] = [];
+    let matchedCount = 0;
+
+    if (res.ok) {
+      matchedList = res.data.matchedClasses;
+      matchedCount = res.data.matchedCount;
+      if (!res.data.matched) {
+        setMatchError(res.data.message);
+        setApplying(false);
+        return;
+      }
+    } else {
+      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const found = new Set<string>();
+      for (const item of entries) {
+        const itemDay = item.day.trim().toLowerCase();
+        const itemSlot = item.timeSlot.replace(/\s+/g, "");
+        const itemSubj = norm(item.subject);
+        const itemCls = norm(item.classLabel);
+        const hit = classTimetables.find((ct) => {
+          const ctNorm = norm(ct.classLabel);
+          if (!ctNorm.includes(itemCls) && !itemCls.includes(ctNorm)) return false;
+          return ct.entries.some((ce) => {
+            const ceSubj = norm(ce.subject);
+            return (
+              ce.day.trim().toLowerCase() === itemDay &&
+              ce.timeSlot.replace(/\s+/g, "") === itemSlot &&
+              (ceSubj.includes(itemSubj) || itemSubj.includes(ceSubj))
+            );
+          });
+        });
+        if (hit) {
+          found.add(hit.classLabel);
+          matchedCount += 1;
+        }
+      }
+      matchedList = [...found];
+      if (matchedCount === 0) {
+        setMatchError(
+          "No slots matched the department class timetables yet. Check Class, Subject, and Time, then press Apply.",
+        );
+        setApplying(false);
+        return;
+      }
+    }
+
+    setMatchedClasses(matchedList);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(`${MATCHED_CLASSES_PREFIX}${user.id}`, JSON.stringify(matchedList));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setNotice(
+      `Timetable matched (${matchedCount}/${entries.length} periods)! Access granted to: ${matchedList.join(", ")}.`,
+    );
+    setApplying(false);
+  }
 
   return (
     <div className="stack">
-      {error ? <div className="alert alert--error">{error}</div> : null}
-      {notice ? <div className="alert alert--ok">{notice}</div> : null}
-
-      <div className="grid sc-enter">
-        <TiltCard className={`card ${nowClasses?.currentClass ? "sc-tt-current" : ""}`}>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-            <h2 className="card__title" style={{ margin: 0 }}>
-              Current Class
-            </h2>
-            {nowClasses?.currentClass && (
-              <svg width="28" height="28" viewBox="0 0 36 36" aria-hidden="true">
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="14"
-                  fill="none"
-                  stroke="var(--border)"
-                  strokeWidth="3.5"
-                />
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="14"
-                  fill="none"
-                  stroke="var(--accent)"
-                  strokeWidth="3.5"
-                  strokeDasharray="88"
-                  strokeDashoffset="28"
-                  strokeLinecap="round"
-                  transform="rotate(-90 18 18)"
-                />
-              </svg>
-            )}
+      <section className="card stack sc-enter">
+        <div
+          className="row"
+          style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}
+        >
+          <div>
+            <h1 className="card__title" style={{ margin: 0 }}>
+              {isTeacher ? "My Teaching Timetable (Monday – Saturday)" : "Class Timetable (Monday – Saturday)"}
+            </h1>
+            <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
+              {user?.role === "cr"
+                ? `CR Class Timetable Editor for ${dept} · ${sem} (${year}). All ${dept} ${sem} (${year}) students see this schedule.`
+                : user?.role === "student"
+                  ? `Showing your ${dept} · ${sem} (${year}) class timetable set by your CR.`
+                  : isTeacher
+                    ? "Your own Teacher Timetable (Class on top, Subject below). Upload or edit manually, then press Apply to match with department class timetables."
+                    : "1-hour periods (Monday – Saturday) with a 15-minute break. Scoped per Department, Semester & Year."}
+            </p>
           </div>
-          {nowClasses?.currentClass ? (
-            <div
-              className="badge sc-tilt__layer"
-              style={{
-                marginTop: "0.5rem",
-                backgroundColor: `${nowClasses.currentClass.subject.colorSlot.hexColor}1a`,
-                color: nowClasses.currentClass.subject.colorSlot.hexColor,
-                border: `1px solid ${nowClasses.currentClass.subject.colorSlot.hexColor}`,
-              }}
-            >
-              {nowClasses.currentClass.subject.name} (
-              {formatUtcTime(nowClasses.currentClass.startsAt)}–
-              {formatUtcTime(nowClasses.currentClass.endsAt)})
-            </div>
-          ) : (
-            <p className="muted" style={{ marginTop: "0.5rem" }}>
-              No class in session right now.
-            </p>
-          )}
-        </TiltCard>
-
-        <TiltCard className="card">
-          <h2 className="card__title">Next Class</h2>
-          {nowClasses?.nextClass ? (
-            <div
-              className="badge sc-tilt__layer"
-              style={{
-                backgroundColor: `${nowClasses.nextClass.subject.colorSlot.hexColor}1a`,
-                color: nowClasses.nextClass.subject.colorSlot.hexColor,
-                border: `1px solid ${nowClasses.nextClass.subject.colorSlot.hexColor}`,
-              }}
-            >
-              {nowClasses.nextClass.subject.name} (
-              {DAY_NAMES[nowClasses.nextClass.dayOfWeek - 1] ?? ""}{" "}
-              {formatUtcTime(nowClasses.nextClass.startsAt)}–
-              {formatUtcTime(nowClasses.nextClass.endsAt)})
-            </div>
-          ) : (
-            <p className="muted">No upcoming classes scheduled.</p>
-          )}
-        </TiltCard>
-      </div>
-
-      {(isTeacher || isHodOrAdmin) && (
-        <section className="card stack">
-          <h2 className="card__title" style={{ margin: 0 }}>
-            {isHodOrAdmin ? "Upload Timetable for Any Class" : "Upload Class Timetable"}
-          </h2>
-          <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
-            Upload an image, Word document (.docx), PDF, or text file for a class you manage.
-          </p>
-          {manageableClasses.length === 0 ? (
-            <p className="muted">
-              No managed classes found yet.{" "}
-              {isTeacher
-                ? "Request a class in Associations to upload its timetable."
-                : "Create an association and classes first."}
-            </p>
-          ) : (
-            <div className="row" style={{ gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+          {!isTeacher && (
+            <div className="row" style={{ gap: "0.45rem", flexWrap: "wrap" }}>
               <select
-                className="select sc-input"
-                aria-label="Select managed class"
-                value={selectedClassId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
-                style={{ minWidth: "240px" }}
+                className="input sc-input"
+                aria-label="Department"
+                value={dept}
+                onChange={(e) => {
+                  setDept(e.target.value);
+                  setEditingKey(null);
+                }}
               >
-                {manageableClasses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.associationName} — {c.name}
+                {DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
                   </option>
                 ))}
               </select>
-              <label className="btn sc-btn-primary" style={{ cursor: "pointer" }}>
-                {uploading ? "Uploading…" : "Upload Timetable"}
-                <input
-                  type="file"
-                  accept="image/*,.doc,.docx,.pdf,.txt,.csv,.md"
-                  style={{ display: "none" }}
-                  disabled={uploading || !selectedClassId}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] ?? null;
-                    e.target.value = "";
-                    void handleUploadClassTimetable(file);
-                  }}
-                />
-              </label>
+              <select
+                className="input sc-input"
+                aria-label="Semester"
+                value={sem}
+                onChange={(e) => {
+                  setSem(e.target.value);
+                  setEditingKey(null);
+                }}
+              >
+                {SEMESTERS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input sc-input"
+                aria-label="Year"
+                value={year}
+                onChange={(e) => {
+                  setYear(e.target.value);
+                  setEditingKey(null);
+                }}
+              >
+                {YEARS.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
+        </div>
 
-          {selectedClass && (selectedClass.timetableEntries?.length ?? 0) > 0 ? (
-            <div className="stack" style={{ gap: "4px", marginTop: "6px" }}>
-              <strong style={{ fontSize: "0.9rem" }}>
-                {selectedClass.name} Timetable
-                {selectedClass.timetableSourceName ? ` (${selectedClass.timetableSourceName})` : ""}
-              </strong>
-              {selectedClass.timetableEntries!.slice(0, 10).map((entry, idx) => (
-                <div key={idx} className="muted" style={{ fontSize: "0.85rem" }}>
-                  <strong>{entry.dayLabel}</strong> · {entry.timeSlot} — {entry.subjectLabel}
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </section>
-      )}
+        {notice && <div className="sc-alert sc-alert--success">{notice}</div>}
+        {matchError && <div className="sc-alert sc-alert--error">{matchError}</div>}
 
-      {isHodOrAdmin && (
-        <section className="card stack">
-          <h2 className="card__title" style={{ margin: 0 }}>
-            Make Timetable Entry (HOD)
-          </h2>
-          <form className="grid-2" onSubmit={handleMakeTimetableEntry}>
-            <label className="sc-field">
-              <span className="sc-field__label">Section</span>
-              <select
-                className="select sc-input"
-                value={sectionId}
-                onChange={(e) => setSectionId(e.target.value)}
-                required
+        {isTeacher && (
+          <div
+            className="row"
+            style={{
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "0.75rem",
+              paddingTop: "0.5rem",
+              borderTop: "1px solid var(--border)",
+            }}
+          >
+            <div className="row" style={{ alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.csv,.pdf,.png,.jpg,.jpeg,.docx"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  void handleTeacherUpload(f);
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => fileInputRef.current?.click()}
               >
-                <option value="">Select section…</option>
-                {(catalog?.sections ?? []).slice(0, 120).map((sec) => (
-                  <option key={sec.id} value={sec.id}>
-                    {sec.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="sc-field">
-              <span className="sc-field__label">Subject</span>
-              <select
-                className="select sc-input"
-                value={subjectId}
-                onChange={(e) => setSubjectId(e.target.value)}
-                required
-              >
-                <option value="">Select subject…</option>
-                {subjects.slice(0, 150).map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {sub.code} — {sub.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="sc-field">
-              <span className="sc-field__label">Day</span>
-              <select
-                className="select sc-input"
-                value={dayOfWeek}
-                onChange={(e) => setDayOfWeek(Number(e.target.value))}
-              >
-                {DAY_NAMES.map((day, idx) => (
-                  <option key={day} value={idx + 1}>
-                    {day}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="row" style={{ gap: "8px" }}>
-              <label className="sc-field" style={{ flex: 1 }}>
-                <span className="sc-field__label">Start</span>
-                <input
-                  type="time"
-                  className="input sc-input"
-                  value={startHHMM}
-                  onChange={(e) => setStartHHMM(e.target.value)}
-                  required
-                />
-              </label>
-              <label className="sc-field" style={{ flex: 1 }}>
-                <span className="sc-field__label">End</span>
-                <input
-                  type="time"
-                  className="input sc-input"
-                  value={endHHMM}
-                  onChange={(e) => setEndHHMM(e.target.value)}
-                  required
-                />
-              </label>
-            </div>
-            <div>
-              <button type="submit" className="btn sc-btn-primary" disabled={creating}>
-                {creating ? "Saving…" : "Make Timetable Entry"}
+                Upload Timetable
               </button>
+              <span className="muted" style={{ fontSize: "0.82rem" }}>
+                {uploadedFileName
+                  ? `Selected: ${uploadedFileName}`
+                  : "Upload CSV/TXT/PDF or click any slot below"}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn sc-btn-primary"
+              disabled={applying}
+              onClick={() => void handleApplyAndMatch()}
+            >
+              {applying ? "Matching…" : "Apply & Match Timetable"}
+            </button>
+          </div>
+        )}
+
+        {isTeacher && matchedClasses.length > 0 && (
+          <div className="row" style={{ alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+            <span className="muted" style={{ fontSize: "0.82rem", fontWeight: 600 }}>
+              Teaching Classes (Access Granted):
+            </span>
+            {matchedClasses.map((cls) => (
+              <span key={cls} className="badge badge--ok">
+                {cls}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {editingKey && canEdit && (
+        <section className="card stack sc-enter">
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <strong>
+              {isTeacher ? "Edit Teaching Slot" : `Edit ${dept} (${sem})`} · {editingKey.replace("|", " · ")}
+            </strong>
+            <button type="button" className="btn btn--secondary" onClick={() => setEditingKey(null)}>
+              Cancel
+            </button>
+          </div>
+          <form className="stack" onSubmit={handleSaveCell}>
+            <div className="grid-2">
+              {isTeacher ? (
+                <>
+                  <input
+                    type="text"
+                    className="input sc-input"
+                    placeholder="Class & Semester (e.g. AIML · Sem 3 (2026))"
+                    value={editTeacher}
+                    onChange={(e) => setEditTeacher(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="text"
+                    className="input sc-input"
+                    placeholder="Subject name & code (e.g. Machine Learning AI301)"
+                    value={editSubject}
+                    onChange={(e) => setEditSubject(e.target.value)}
+                    required
+                  />
+                </>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    className="input sc-input"
+                    placeholder="Subject name & code (e.g. Machine Learning AI301)"
+                    value={editSubject}
+                    onChange={(e) => setEditSubject(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="text"
+                    className="input sc-input"
+                    placeholder="Teacher name"
+                    value={editTeacher}
+                    onChange={(e) => setEditTeacher(e.target.value)}
+                  />
+                </>
+              )}
+            </div>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+              <input
+                type="text"
+                className="input sc-input"
+                style={{ maxWidth: "240px" }}
+                placeholder="Room / Lab (optional)"
+                value={editRoom}
+                onChange={(e) => setEditRoom(e.target.value)}
+              />
+              <div className="row" style={{ gap: "0.5rem" }}>
+                {grid[editingKey] && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={() => handleRemoveCell(editingKey)}
+                  >
+                    Remove Class
+                  </button>
+                )}
+                <button type="submit" className="btn sc-btn-primary">
+                  Save Class
+                </button>
+              </div>
             </div>
           </form>
         </section>
       )}
 
-      <section className="card stack">
-        <h1 className="card__title">Weekly Timetable</h1>
-        {entries.length === 0 ? (
-          <p className="muted">No timetable entries available for your current scope.</p>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Day</th>
-                <th>Time</th>
-                <th>Subject</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((cell, idx) => (
-                <tr key={cell.id} className="sc-tt-day" style={{ ["--i" as string]: idx }}>
-                  <td>{DAY_NAMES[cell.dayOfWeek - 1] ?? `Day ${cell.dayOfWeek}`}</td>
-                  <td>
-                    {formatUtcTime(cell.startsAt)}–{formatUtcTime(cell.endsAt)}
-                  </td>
-                  <td>
-                    <span
-                      className="badge"
-                      style={{
-                        backgroundColor: `${cell.subject.colorSlot.hexColor}1a`,
-                        color: cell.subject.colorSlot.hexColor,
-                        border: `1px solid ${cell.subject.colorSlot.hexColor}`,
-                      }}
-                    >
-                      {cell.subject.name}
-                    </span>
-                  </td>
-                </tr>
+      <section className="card" style={{ overflowX: "auto" }}>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            minWidth: "780px",
+            fontSize: "0.86rem",
+          }}
+        >
+          <thead>
+            <tr>
+              <th style={{ textAlign: "left", padding: "0.65rem", borderBottom: "1px solid var(--border)" }}>
+                Time
+              </th>
+              {DAYS.map((day) => (
+                <th
+                  key={day}
+                  style={{ textAlign: "left", padding: "0.65rem", borderBottom: "1px solid var(--border)" }}
+                >
+                  {day}
+                </th>
               ))}
-            </tbody>
-          </table>
-        )}
+            </tr>
+          </thead>
+          <tbody>
+            {PERIOD_SLOTS.map((slot) => (
+              <tr
+                key={slot.id}
+                style={slot.isBreak ? { background: "rgba(94, 234, 212, 0.08)" } : undefined}
+              >
+                <td
+                  style={{
+                    padding: "0.65rem",
+                    borderBottom: "1px solid var(--border)",
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {slot.label}
+                </td>
+                {slot.isBreak ? (
+                  <td
+                    colSpan={DAYS.length}
+                    style={{
+                      padding: "0.65rem",
+                      borderBottom: "1px solid var(--border)",
+                      textAlign: "center",
+                      color: "#5eead4",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Short Break (15 minutes)
+                  </td>
+                ) : (
+                  DAYS.map((day) => {
+                    const key = `${day}|${slot.id}`;
+                    const cell = grid[key];
+                    return (
+                      <td
+                        key={key}
+                        style={{
+                          padding: "0.5rem",
+                          borderBottom: "1px solid var(--border)",
+                          verticalAlign: "top",
+                        }}
+                      >
+                        {cell ? (
+                          <div
+                            onClick={() => openEditor(day, slot)}
+                            style={{
+                              padding: "0.45rem 0.55rem",
+                              borderRadius: "8px",
+                              background: getSubjectTint(cell.subject).bg,
+                              border: `1px solid ${getSubjectTint(cell.subject).border}`,
+                              cursor: canEdit ? "pointer" : "default",
+                            }}
+                          >
+                            {isTeacher ? (
+                              <>
+                                <div style={{ fontWeight: 700 }}>{cell.teacher}</div>
+                                <div style={{ fontSize: "0.8rem", marginTop: "2px" }}>
+                                  {cell.subject}
+                                </div>
+                                {cell.room ? (
+                                  <div className="muted" style={{ fontSize: "0.74rem" }}>
+                                    {cell.room}
+                                  </div>
+                                ) : null}
+                              </>
+                            ) : (
+                              <>
+                                <div style={{ fontWeight: 600 }}>{cell.subject}</div>
+                                <div className="muted" style={{ fontSize: "0.76rem" }}>
+                                  {cell.teacher}
+                                  {cell.room ? ` · ${cell.room}` : ""}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        ) : canEdit ? (
+                          <button
+                            type="button"
+                            className="btn btn--secondary"
+                            style={{
+                              width: "100%",
+                              padding: "0.35rem",
+                              fontSize: "0.76rem",
+                              opacity: 0.75,
+                            }}
+                            onClick={() => openEditor(day, slot)}
+                          >
+                            {isTeacher ? "+ Free / Add Class" : "+ Add Period"}
+                          </button>
+                        ) : (
+                          <span className="muted" style={{ fontSize: "0.78rem" }}>
+                            —
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
     </div>
   );

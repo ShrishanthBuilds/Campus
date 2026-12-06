@@ -24,15 +24,111 @@ import {
 } from "../../../lib/api";
 import { LoadingScreen } from "../../../components/LoadingScreen";
 
+const PREVIEW_USERS_KEY = "sc_preview_admin_users";
+
+const SEED_PREVIEW_USERS: AdminUserSummary[] = [
+  {
+    id: "u-admin-1",
+    name: "Campus Admin",
+    email: "admin@smartcampus.local",
+    role: "admin",
+    accountStatus: "active",
+    emailVerified: true,
+    photoUrl: null,
+    hodBranchIds: [],
+    teacherBranchIds: [],
+    whatsappPhoneE164: null,
+  },
+  {
+    id: "u-hod-1",
+    name: "Dr. Meera Iyer",
+    email: "hod.cse@smartcampus.local",
+    role: "hod",
+    accountStatus: "active",
+    emailVerified: true,
+    photoUrl: null,
+    hodBranchIds: [],
+    teacherBranchIds: [],
+    whatsappPhoneE164: null,
+  },
+  {
+    id: "u-teacher-1",
+    name: "Prof. Ananya Rao",
+    email: "ananya.rao@smartcampus.local",
+    role: "teacher",
+    accountStatus: "active",
+    emailVerified: true,
+    photoUrl: null,
+    hodBranchIds: [],
+    teacherBranchIds: [],
+    whatsappPhoneE164: null,
+  },
+  {
+    id: "u-cr-1",
+    name: "Rohan Verma",
+    email: "rohan.cr@smartcampus.local",
+    role: "cr",
+    accountStatus: "active",
+    emailVerified: true,
+    photoUrl: null,
+    hodBranchIds: [],
+    teacherBranchIds: [],
+    whatsappPhoneE164: null,
+  },
+  {
+    id: "u-student-1",
+    name: "Aarav Sharma",
+    email: "aarav.student@smartcampus.local",
+    role: "student",
+    accountStatus: "active",
+    emailVerified: true,
+    photoUrl: null,
+    hodBranchIds: [],
+    teacherBranchIds: [],
+    whatsappPhoneE164: null,
+  },
+];
+
+function loadPreviewAdminUsers(): AdminUserSummary[] {
+  if (typeof window === "undefined") return SEED_PREVIEW_USERS;
+  try {
+    const raw = window.localStorage.getItem(PREVIEW_USERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as AdminUserSummary[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+    window.localStorage.setItem(PREVIEW_USERS_KEY, JSON.stringify(SEED_PREVIEW_USERS));
+  } catch {
+    // Ignore storage errors
+  }
+  return SEED_PREVIEW_USERS;
+}
+
+function savePreviewAdminUsers(list: AdminUserSummary[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PREVIEW_USERS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export default function AdminUsersPage() {
   const [me, setMe] = useState<AuthenticatedUser | null>(null);
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
+  const [usingLocalList, setUsingLocalList] = useState(false);
   const [telemetry, setTelemetry] = useState<AdminTelemetryPayload | null>(null);
   const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
   const [roleFilter, setRoleFilter] = useState<UserRole | "all">("all");
   const [userSearch, setUserSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Add user modal/inline form state per role
+  const [addingRole, setAddingRole] = useState<UserRole | null>(null);
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
 
   // Compact per-user department assignment modal
   const [deptUser, setDeptUser] = useState<AdminUserSummary | null>(null);
@@ -57,10 +153,14 @@ export default function AdminUsersPage() {
         fetchAdminTelemetry(),
       ]);
       if (usersRes.ok) {
+        setUsingLocalList(false);
         setUsers(usersRes.data.users);
         setDeptUser((prev) =>
           prev ? (usersRes.data.users.find((u) => u.id === prev.id) ?? null) : null,
         );
+      } else {
+        setUsingLocalList(true);
+        setUsers(loadPreviewAdminUsers());
       }
       if (catRes.ok) setCatalog(catRes.data);
       if (telRes.ok) setTelemetry(telRes.data);
@@ -198,6 +298,54 @@ export default function AdminUsersPage() {
     return col ? `${b.name} (${col.code})` : b.name;
   }
 
+  function handleAddUserSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!addingRole) return;
+    const cleanName = newName.trim();
+    const cleanEmail = newEmail.trim().toLowerCase();
+    if (!cleanName || !cleanEmail) {
+      setError("Please enter both name and email.");
+      return;
+    }
+    if (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      setError(`A user with email ${cleanEmail} already exists.`);
+      return;
+    }
+    const created: AdminUserSummary = {
+      id: `u-${addingRole}-${Date.now()}`,
+      name: cleanName,
+      email: cleanEmail,
+      role: addingRole,
+      accountStatus: "active",
+      emailVerified: true,
+      photoUrl: null,
+      hodBranchIds: [],
+      teacherBranchIds: [],
+      whatsappPhoneE164: null,
+    };
+    const nextList = [created, ...users];
+    setUsers(nextList);
+    if (usingLocalList) {
+      savePreviewAdminUsers(nextList);
+    }
+    setRoleFilter(addingRole);
+    setNotice(
+      `Added ${cleanName} (${cleanEmail}) as ${addingRole.toUpperCase()}${usingLocalList ? " (saved in frontend preview)" : ""}.`,
+    );
+    setAddingRole(null);
+    setNewName("");
+    setNewEmail("");
+    setError(null);
+  }
+
+  const roleCounts = USER_ROLES.reduce(
+    (acc, role) => {
+      acc[role] = users.filter((u) => u.role === role).length;
+      return acc;
+    },
+    {} as Record<UserRole, number>,
+  );
+
   return (
     <div className="stack">
       <section className="card stack sc-enter sc-hover-lift">
@@ -215,23 +363,87 @@ export default function AdminUsersPage() {
               Users, Permissions &amp; Performance
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
-              Manage roles, account status, assigned departments, and per-user activity &amp;
-              errors.
+              View admins, HODs, teachers, CRs, and students, or click + next to any role to add a
+              person.
             </p>
           </div>
-          <div className="row" style={{ flexWrap: "wrap", gap: "6px" }}>
-            {(["all", ...USER_ROLES] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                className={`btn ${roleFilter === r ? "sc-btn-primary" : "btn--secondary"}`}
-                onClick={() => setRoleFilter(r)}
-              >
-                {r === "all" ? `All (${users.length})` : r.toUpperCase()}
-              </button>
+          <div className="row" style={{ flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+            <button
+              type="button"
+              className={`btn ${roleFilter === "all" ? "sc-btn-primary" : "btn--secondary"}`}
+              onClick={() => setRoleFilter("all")}
+            >
+              All ({users.length})
+            </button>
+            {USER_ROLES.map((r) => (
+              <div key={r} className="row" style={{ gap: "2px", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className={`btn ${roleFilter === r ? "sc-btn-primary" : "btn--secondary"}`}
+                  onClick={() => setRoleFilter(r)}
+                >
+                  {r.toUpperCase()} ({roleCounts[r] ?? 0})
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  title={`Add ${r.toUpperCase()}`}
+                  aria-label={`Add ${r.toUpperCase()}`}
+                  style={{ paddingInline: "0.55rem", fontWeight: 700 }}
+                  onClick={() => {
+                    setAddingRole(r);
+                    setError(null);
+                    setNotice(null);
+                  }}
+                >
+                  +
+                </button>
+              </div>
             ))}
           </div>
         </div>
+
+        {addingRole && (
+          <form
+            className="card stack"
+            style={{ background: "rgba(15, 23, 42, 0.7)", padding: "1rem" }}
+            onSubmit={handleAddUserSubmit}
+          >
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <strong>Add New {addingRole.toUpperCase()}</strong>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setAddingRole(null)}
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid-2">
+              <input
+                type="text"
+                className="input sc-input"
+                placeholder="Full name (e.g. Dr. Priya Nair)"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                required
+              />
+              <input
+                type="email"
+                className="input sc-input"
+                placeholder="Email address (e.g. partner@college.edu)"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                required
+              />
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button type="submit" className="btn sc-btn-primary">
+                Add {addingRole.toUpperCase()}
+              </button>
+            </div>
+          </form>
+        )}
 
         <input
           type="text"
@@ -241,6 +453,7 @@ export default function AdminUsersPage() {
           onChange={(e) => setUserSearch(e.target.value)}
         />
 
+        {notice ? <div className="sc-alert sc-alert--success">{notice}</div> : null}
         {error ? <p className="error-text">{error}</p> : null}
 
         <div className="stack" style={{ gap: "10px" }}>

@@ -2,11 +2,17 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
-import { fetchCurrentUser, fetchNotifications, logoutSession, recordGuestVisit } from "../lib/api";
-import { getPerfTier } from "../lib/perf-tier";
-import { SignInButton } from "./SignInButton";
+import {
+  fetchCurrentUser,
+  fetchNotificationPreferences,
+  fetchNotifications,
+  recordGuestVisit,
+  updateNotificationPreferences,
+} from "../lib/api";
+import { CosmicDotCanvas } from "./CosmicDotCanvas";
+import { LiquidGlassBottomNav } from "./LiquidGlassBottomNav";
 import { SplashIntro } from "./SplashIntro";
 
 interface NavItem {
@@ -19,13 +25,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [authChecked, setAuthChecked] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [pendingTeacherChoice, setPendingTeacherChoice] = useState(false);
+  const [reminderHours, setReminderHours] = useState(24);
+  const [pushEnabled, setPushEnabled] = useState(true);
+  const [prefsSaved, setPrefsSaved] = useState(false);
 
   const isFullPageAuth = pathname === "/signin" || pathname === "/reset-password";
+  const isNotificationsTab = pathname.startsWith("/notifications");
 
   useEffect(() => {
     let active = true;
@@ -67,6 +74,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             setUnreadCount(nRes.data.unreadCount);
           }
         });
+        if (pathname.startsWith("/notifications")) {
+          void fetchNotificationPreferences().then((pRes) => {
+            if (active && pRes.ok) {
+              setReminderHours(pRes.data.preferences.eventReminderHours);
+              setPushEnabled(pRes.data.preferences.pushEnabled);
+            }
+          });
+        }
       } else if (res.error.code === "UNAUTHORIZED") {
         setUser(null);
         setUnreadCount(0);
@@ -79,7 +94,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           recordGuestVisit();
         }
       }
-      setAuthChecked(true);
     }
 
     void syncUser();
@@ -144,17 +158,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("pointerdown", handleButtonWave);
   }, []);
 
-  async function handleLogout() {
-    await logoutSession();
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem("sc_pending_teacher_choice");
-      sessionStorage.removeItem("sc_onboarding_deferred");
-      sessionStorage.removeItem("sc_guest_demo");
+  async function handleSaveTopbarPrefs(e: FormEvent) {
+    e.preventDefault();
+    setPrefsSaved(false);
+    const res = await updateNotificationPreferences({
+      eventReminderHours: reminderHours,
+      pushEnabled,
+    });
+    if (res.ok) {
+      setPrefsSaved(true);
+      window.setTimeout(() => setPrefsSaved(false), 2000);
     }
-    setPendingTeacherChoice(false);
-    setUser(null);
-    setUnreadCount(0);
-    window.location.href = "/";
   }
 
   if (isFullPageAuth) {
@@ -166,21 +180,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         { href: "/", label: "Home" },
         { href: "/notes", label: "Notes" },
         { href: "/events", label: "Events" },
-        { href: "/calendar", label: "Calendar" },
         { href: "/timetable", label: "Timetable" },
         { href: "/assignments", label: "Assignments" },
+        { href: "/signin", label: "Login" },
       ]
     : user.role === "admin"
       ? [
           { href: "/", label: "Admin Home" },
-          { href: "/admin/users", label: "Users & Permissions" },
-          { href: "/admin/settings/ai", label: "API Keys & AI" },
-          { href: "/admin/whatsapp", label: "WhatsApp Bot" },
+          { href: "/admin/users", label: "Users" },
+          { href: "/admin/whatsapp", label: "WhatsApp" },
           { href: "/approvals", label: "Approvals" },
-          { href: "/notes", label: "Notes" },
-          { href: "/events", label: "Events" },
-          { href: "/calendar", label: "Calendar" },
-          { href: "/timetable", label: "Timetable" },
           { href: "/assistant", label: "AI Bot" },
           {
             href: "/notifications",
@@ -193,10 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       : user.role === "hod"
         ? [
             { href: "/", label: "Home" },
-            { href: "/notes", label: "Notes" },
             { href: "/events", label: "Events" },
-            { href: "/calendar", label: "Calendar" },
-            { href: "/timetable", label: "Timetable" },
             { href: "/associations", label: "Associations" },
             { href: "/approvals", label: "Approvals" },
             { href: "/assistant", label: "AI Bot" },
@@ -213,7 +219,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               { href: "/", label: "Home" },
               { href: "/notes", label: "Notes" },
               { href: "/events", label: "Events" },
-              { href: "/calendar", label: "Calendar" },
               { href: "/timetable", label: "Timetable" },
               { href: "/associations", label: "Associations" },
               { href: "/approvals", label: "Approvals" },
@@ -231,10 +236,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 { href: "/", label: "Home" },
                 { href: "/notes", label: "Notes" },
                 { href: "/events", label: "Events" },
-                { href: "/calendar", label: "Calendar" },
                 { href: "/timetable", label: "Timetable" },
                 { href: "/assignments", label: "Assignments" },
-                { href: "/associations", label: "Associations" },
                 { href: "/assistant", label: "AI Bot" },
                 {
                   href: "/notifications",
@@ -248,10 +251,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 { href: "/", label: "Home" },
                 { href: "/notes", label: "Notes" },
                 { href: "/events", label: "Events" },
-                { href: "/calendar", label: "Calendar" },
                 { href: "/timetable", label: "Timetable" },
                 { href: "/assignments", label: "Assignments" },
-                { href: "/friends", label: "Friends" },
                 { href: "/assistant", label: "AI Bot" },
                 {
                   href: "/notifications",
@@ -301,110 +302,38 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
-  function navigateWithTransition(e: React.MouseEvent<HTMLAnchorElement>, href: string) {
-    setMobileOpen(false);
-    if (
-      e.metaKey ||
-      e.ctrlKey ||
-      e.shiftKey ||
-      e.altKey ||
-      e.button !== 0 ||
-      pathname === href ||
-      getPerfTier() === "low"
-    ) {
-      return;
-    }
-    const doc = document as Document & {
-      startViewTransition?: (cb: () => void) => unknown;
-    };
-    if (typeof doc.startViewTransition === "function") {
-      e.preventDefault();
-      doc.startViewTransition(() => {
-        router.push(href);
-      });
-    }
-  }
-
   return (
     <div className="app-layout">
+      <div className="sc-global-cosmic-bg" aria-hidden="true">
+        <CosmicDotCanvas count={260} className="sc-global-cosmic-bg__scene" />
+      </div>
       <SplashIntro />
-      <aside
-        className={`sidebar sc-glass ${mobileOpen ? "sidebar--open" : ""}`}
-        aria-label="Sidebar"
-      >
-        <div className="sidebar__brand">
-          <Link href="/" className="sidebar__logo" onClick={() => setMobileOpen(false)}>
-            SmartCampus AI
-          </Link>
-          <button
-            type="button"
-            className="sidebar__toggle"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label="Toggle navigation"
-            aria-expanded={mobileOpen}
-          >
-            {mobileOpen ? "✕" : "☰"}
-          </button>
-        </div>
 
-        <nav className="sidebar__nav" aria-label="Primary">
-          {navItems.map((item) => {
-            const isActive = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`sidebar__link ${isActive ? "sidebar__link--active" : ""}`}
-                onClick={(e) => navigateWithTransition(e, item.href)}
-              >
-                <span>{item.label}</span>
-                {item.badge !== undefined && <span className="sidebar__badge">{item.badge}</span>}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar__footer">
-          {user ? (
-            <div className="sidebar__user">
-              <div className="sidebar__user-name">{user.name}</div>
-              {isTeacherDisplay ? (
-                <div>
-                  <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--muted)" }}>
-                    TEACHER
-                    {isVerifiedTeacher ? renderVerifiedBlueTick() : null}
-                  </div>
-                  {!isVerifiedTeacher ? (
-                    <div className="muted" style={{ fontSize: "0.72rem", marginTop: "2px" }}>
-                      Not verified
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="muted" style={{ fontSize: "0.78rem" }}>
-                  Signed in
-                </div>
-              )}
-              <button
-                type="button"
-                className="btn btn--secondary"
-                style={{ width: "100%", marginTop: "0.5rem" }}
-                onClick={() => setShowSignOutConfirm(true)}
-              >
-                Sign out
-              </button>
-            </div>
-          ) : (
-            <div className="muted" style={{ fontSize: "0.8rem" }}>
-              Demo preview mode
-            </div>
-          )}
-        </div>
-      </aside>
-
-      <main className="app-main sc-stage">
+      <main className="app-main sc-stage" style={{ width: "100%" }}>
         <header className="sc-topbar sc-glass">
-          <div className="sc-topbar__title">
+          <div className="sc-topbar__title" style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <Link
+              href="/"
+              title="SmartCampus AI"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.55rem",
+                textDecoration: "none",
+                color: "inherit",
+                fontWeight: 700,
+                fontSize: "1.02rem",
+              }}
+            >
+              <img
+                src="/images/logo-mark.png"
+                alt="SmartCampus AI logo"
+                width={30}
+                height={30}
+                style={{ objectFit: "contain", flexShrink: 0 }}
+              />
+              <span>SmartCampus AI</span>
+            </Link>
             {user ? (
               isTeacherDisplay ? (
                 <div
@@ -430,115 +359,87 @@ export function AppShell({ children }: { children: ReactNode }) {
               ) : (
                 <span className="badge badge--ok">{user.role.toUpperCase()}</span>
               )
-            ) : authChecked ? (
-              <span className="badge badge--pending">Guest Demo Mode</span>
             ) : null}
           </div>
-          <div className="sc-topbar__actions">
+          <div className="sc-topbar__actions" style={{ flexDirection: "column", alignItems: "flex-end", gap: "0.35rem" }}>
             {user ? (
-              <div className="row" style={{ alignItems: "center", gap: "0.55rem" }}>
-                {user.photoUrl ? (
-                  <img
-                    src={user.photoUrl}
-                    alt={user.name}
-                    width={28}
-                    height={28}
-                    referrerPolicy="no-referrer"
-                    style={{
-                      borderRadius: "999px",
-                      objectFit: "cover",
-                      border: "1px solid var(--border)",
-                    }}
-                  />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: "28px",
-                      height: "28px",
-                      borderRadius: "999px",
-                      background: "linear-gradient(135deg, #4f46e5, #0ea5e9)",
-                      color: "#fff",
-                      fontSize: "0.78rem",
-                      fontWeight: 700,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
+              <>
+                <Link
+                  href="/profile"
+                  className="row"
+                  title="Edit Profile & Photo"
+                  style={{ alignItems: "center", gap: "0.55rem", textDecoration: "none", color: "inherit" }}
+                >
+                  {user.photoUrl ? (
+                    <img
+                      src={user.photoUrl}
+                      alt={user.name}
+                      width={30}
+                      height={30}
+                      referrerPolicy="no-referrer"
+                      style={{
+                        borderRadius: "999px",
+                        objectFit: "cover",
+                        border: "1px solid var(--border)",
+                      }}
+                    />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: "30px",
+                        height: "30px",
+                        borderRadius: "999px",
+                        background: "linear-gradient(135deg, #4f46e5, #0ea5e9)",
+                        color: "#fff",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span style={{ fontSize: "0.86rem", fontWeight: 600 }}>
+                    {user.name || user.email}
                   </span>
-                )}
-                <span className="muted" style={{ fontSize: "0.85rem" }}>
-                  {user.email}
-                </span>
-              </div>
-            ) : authChecked ? (
-              <SignInButton next={pathname === "/" ? undefined : pathname} />
+                </Link>
+                {isNotificationsTab ? (
+                  <form className="sc-reminder-mini" onSubmit={handleSaveTopbarPrefs}>
+                    <span className="muted">Remind</span>
+                    <input
+                      type="number"
+                      aria-label="Reminder hours before event"
+                      min={1}
+                      max={168}
+                      value={reminderHours}
+                      onChange={(e) => setReminderHours(Number(e.target.value))}
+                    />
+                    <span className="muted">h</span>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={pushEnabled}
+                        onChange={(e) => setPushEnabled(e.target.checked)}
+                      />
+                      <span>Push</span>
+                    </label>
+                    <button type="submit" className="btn sc-btn-primary" style={{ padding: "0.22rem 0.6rem", fontSize: "0.72rem", minHeight: "auto" }}>
+                      {prefsSaved ? "Saved" : "Save"}
+                    </button>
+                  </form>
+                ) : null}
+              </>
             ) : null}
           </div>
         </header>
-        <div className="app-main__inner">{children}</div>
-      </main>
-
-      {showSignOutConfirm ? (
-        <div
-          className="sc-glass"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sc-signout-title"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.58)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1200,
-            padding: "16px",
-          }}
-        >
-          <div
-            className="card stack"
-            style={{
-              width: "100%",
-              maxWidth: "380px",
-              padding: "24px",
-              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.3)",
-            }}
-          >
-            <h2 id="sc-signout-title" className="card__title" style={{ margin: 0 }}>
-              Sign out?
-            </h2>
-            <p className="muted" style={{ margin: 0, fontSize: "0.9rem" }}>
-              Are you sure you want to sign out of your SmartCampus AI account?
-            </p>
-            <div
-              className="row"
-              style={{ justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}
-            >
-              <button
-                type="button"
-                className="btn btn--secondary"
-                onClick={() => setShowSignOutConfirm(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn--danger"
-                onClick={() => {
-                  setShowSignOutConfirm(false);
-                  void handleLogout();
-                }}
-              >
-                Sign out
-              </button>
-            </div>
-          </div>
+        <div className="app-main__inner" style={{ paddingBottom: "1.5rem" }}>
+          {children}
         </div>
-      ) : null}
+        <LiquidGlassBottomNav items={navItems} />
+      </main>
     </div>
   );
 }

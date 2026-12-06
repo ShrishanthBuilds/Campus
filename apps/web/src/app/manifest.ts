@@ -12,5 +12,12 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#0f766e",
     orientation: "any",
     categories: ["education", "productivity"],
+    icons: [
+      {
+        src: "/images/logo-mark.png",
+        sizes: "512x512",
+        type: "image/png",
+      },
+    ],
   };
 }

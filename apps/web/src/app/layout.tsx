@@ -24,12 +24,10 @@ const PREPAINT_TIER_AND_THEME_SCRIPT = `
     var saved = localStorage.getItem("sc_perf");
     d.dataset.perf = reduce ? "low" : ((saved === "low" || saved === "mid" || saved === "high") ? saved : tier);
     d.dataset.motion = reduce ? "reduce" : "full";
-    var savedTheme = localStorage.getItem("sc_theme");
-    var sysDark = matchMedia("(prefers-color-scheme: dark)").matches;
-    d.dataset.theme = (savedTheme === "light" || savedTheme === "dark") ? savedTheme : (sysDark ? "dark" : "light");
+    d.dataset.theme = "dark";
   } catch (e) {
     document.documentElement.dataset.perf = "low";
-    document.documentElement.dataset.theme = "light";
+    document.documentElement.dataset.theme = "dark";
   }
 })();
 `.trim();

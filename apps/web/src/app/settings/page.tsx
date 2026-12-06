@@ -1,60 +1,47 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { SignInButton } from "../../components/SignInButton";
-import { fetchCurrentUser } from "../../lib/api";
-import {
-  getPerfPreference,
-  getPerfTier,
-  getThemePreference,
-  onTierChange,
-  setPerfPreference,
-  setThemePreference,
-  type PerfPreference,
-  type PerfTier,
-  type ThemePreference,
-} from "../../lib/perf-tier";
-
-const PERF_OPTIONS: readonly { value: PerfPreference; label: string }[] = [
-  { value: "auto", label: "Auto" },
-  { value: "high", label: "Full" },
-  { value: "mid", label: "Balanced" },
-  { value: "low", label: "Lite" },
-];
-
-const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
-  { value: "auto", label: "Auto" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
+import { fetchCurrentUser, logoutSession, setPreviewRole, type PreviewRole } from "../../lib/api";
 
 export default function SettingsPage() {
+  const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const [perfPref, setPerfPref] = useState<PerfPreference>("auto");
-  const [effectiveTier, setEffectiveTier] = useState<PerfTier>("mid");
-  const [themePref, setThemePref] = useState<ThemePreference>("auto");
 
   useEffect(() => {
-    setPerfPref(getPerfPreference());
-    setEffectiveTier(getPerfTier());
-    setThemePref(getThemePreference());
-    const unsub = onTierChange((tier) => setEffectiveTier(tier));
-
     let active = true;
-    void fetchCurrentUser().then((res) => {
-      if (!active) return;
-      setUser(res.ok ? res.data.user : null);
-      setLoading(false);
-    });
+    const sync = () => {
+      void fetchCurrentUser().then((res) => {
+        if (!active) return;
+        setUser(res.ok ? res.data.user : null);
+        setLoading(false);
+      });
+    };
+    sync();
+    window.addEventListener("sc-role-synced", sync);
+    window.addEventListener("sc-auth-changed", sync);
     return () => {
       active = false;
-      unsub();
+      window.removeEventListener("sc-role-synced", sync);
+      window.removeEventListener("sc-auth-changed", sync);
     };
   }, []);
+
+  async function handleSignOut() {
+    await logoutSession();
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("sc_pending_teacher_choice");
+      sessionStorage.removeItem("sc_onboarding_deferred");
+      sessionStorage.removeItem("sc_guest_demo");
+      window.dispatchEvent(new CustomEvent("sc-auth-changed"));
+    }
+    router.replace("/signin");
+  }
 
   if (loading) return <LoadingScreen message="Loading settings..." />;
 
@@ -72,69 +59,10 @@ export default function SettingsPage() {
           Settings
         </h1>
         <p className="muted" style={{ margin: 0 }}>
-          Manage visual effects, theme, profile, registration, and WhatsApp integration.
+          {user?.role === "admin"
+            ? "Manage API keys, AI providers, registration, and WhatsApp integration."
+            : "Manage registration, role switching, sign out, and WhatsApp integration."}
         </p>
-      </section>
-
-      <section className="card stack">
-        <h2 className="card__title" style={{ margin: 0 }}>
-          Appearance &amp; Visual Effects
-        </h2>
-        <div className="grid-2">
-          <div className="stack" style={{ gap: "0.4rem" }}>
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <strong>Visual effects</strong>
-              <span className="badge badge--ok">Active: {effectiveTier.toUpperCase()}</span>
-            </div>
-            <div
-              className="sc-segmented"
-              role="group"
-              aria-label="Visual effects"
-              style={{ gridTemplateColumns: `repeat(${PERF_OPTIONS.length}, minmax(0, 1fr))` }}
-            >
-              {PERF_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`sc-segmented__tab${perfPref === opt.value ? " is-active" : ""}`}
-                  aria-pressed={perfPref === opt.value}
-                  onClick={() => {
-                    setPerfPreference(opt.value);
-                    setPerfPref(opt.value);
-                    setEffectiveTier(getPerfTier());
-                  }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="stack" style={{ gap: "0.4rem" }}>
-            <strong>Dark mode</strong>
-            <div
-              className="sc-segmented"
-              role="group"
-              aria-label="Dark mode"
-              style={{ gridTemplateColumns: `repeat(${THEME_OPTIONS.length}, minmax(0, 1fr))` }}
-            >
-              {THEME_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`sc-segmented__tab${themePref === opt.value ? " is-active" : ""}`}
-                  aria-pressed={themePref === opt.value}
-                  onClick={() => {
-                    setThemePreference(opt.value);
-                    setThemePref(opt.value);
-                  }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
       </section>
 
       {!user ? (
@@ -151,20 +79,68 @@ export default function SettingsPage() {
         </section>
       ) : (
         <div className="grid-2">
-          <section className="card stack">
-            <h2 className="card__title" style={{ margin: 0 }}>
-              Profile &amp; Privacy
-            </h2>
-            <p className="muted" style={{ margin: 0 }}>
-              Edit your display name, avatar/logo, tag, description, GitHub &amp; LinkedIn links,
-              and public/private visibility.
-            </p>
-            <div>
-              <Link className="btn sc-btn-primary" href="/profile">
-                Open Profile Editor
-              </Link>
+          <section className="card stack" style={{ gridColumn: "1 / -1" }}>
+            <div
+              className="row"
+              style={{
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "0.75rem",
+              }}
+            >
+              <div>
+                <h2 className="card__title" style={{ margin: 0 }}>
+                  Account, Role Switch &amp; Sign Out
+                </h2>
+                <p className="muted" style={{ margin: "0.2rem 0 0" }}>
+                  Signed in as <strong>{user.name}</strong> ({user.role.toUpperCase()}). Switch roles
+                  or sign out here.
+                </p>
+              </div>
+              <button type="button" className="btn btn--danger" onClick={handleSignOut}>
+                Sign out
+              </button>
             </div>
+            {user.id.startsWith("preview-") && (
+              <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+                {(["admin", "hod", "teacher", "cr", "student"] as const).map((role: PreviewRole) => (
+                  <button
+                    key={role}
+                    type="button"
+                    className={`btn ${user.role === role ? "sc-btn-primary" : "btn--secondary"}`}
+                    onClick={() => {
+                      setPreviewRole(role);
+                      window.dispatchEvent(new CustomEvent("sc-role-synced"));
+                      window.dispatchEvent(new CustomEvent("sc-auth-changed"));
+                    }}
+                  >
+                    {role === "hod"
+                      ? "HOD"
+                      : role === "cr"
+                        ? "CR"
+                        : role.charAt(0).toUpperCase() + role.slice(1)}
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
+
+          {user.role === "admin" && (
+            <section className="card stack">
+              <h2 className="card__title" style={{ margin: 0 }}>
+                API Keys &amp; AI Providers
+              </h2>
+              <p className="muted" style={{ margin: 0 }}>
+                Add, rotate, and manage AI provider API keys and model routing for SmartCampus AI.
+              </p>
+              <div>
+                <Link className="btn sc-btn-primary" href="/admin/settings/ai">
+                  Manage API Keys &amp; AI
+                </Link>
+              </div>
+            </section>
+          )}
 
           <section className="card stack">
             <h2 className="card__title" style={{ margin: 0 }}>

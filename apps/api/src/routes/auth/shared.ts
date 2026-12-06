@@ -2,7 +2,7 @@ import { serialize as serializeCookie } from "cookie";
 import type { Request } from "express";
 import { z } from "zod";
 import type { AuthenticatedUser, UserRole, WhatsAppAccountSummary } from "@smartcampus/contracts";
-import { createSessionRecord, resolvePrincipal, type PrismaClient } from "@smartcampus/database";
+import { createSessionRecord, resolvePrincipal, seedRoles, type PrismaClient } from "@smartcampus/database";
 import type { EmailDeliveryAdapter } from "../../auth/email-delivery.js";
 import {
   OAuthProviderError,
@@ -158,7 +158,11 @@ export async function signInWithVerifiedGoogleIdentity(
   });
 
   if (existing === null) {
-    const studentRole = await prisma.role.findUniqueOrThrow({ where: { name: "student" } });
+    let studentRole = await prisma.role.findUnique({ where: { name: "student" } });
+    if (studentRole === null) {
+      await seedRoles(prisma);
+      studentRole = await prisma.role.findUniqueOrThrow({ where: { name: "student" } });
+    }
     existing = await prisma.user.create({
       data: {
         email: identity.email,

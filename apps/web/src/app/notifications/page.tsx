@@ -1,25 +1,51 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import type { AuthenticatedUser, NotificationDto } from "@smartcampus/contracts";
 import {
   fetchCurrentUser,
-  fetchNotificationPreferences,
   fetchNotifications,
   markAllNotificationsRead,
   markNotificationRead,
-  updateNotificationPreferences,
 } from "../../lib/api";
+
+const PREVIEW_NOTIFICATIONS: NotificationDto[] = [
+  {
+    id: "preview-notif-1",
+    userId: "preview",
+    type: "event_reminder",
+    title: "AIML Department Technical Symposium",
+    body: "Starts Dec 10 at 09:30 AM. Please bring your College ID Card and Laptop.",
+    branchId: null,
+    semesterId: null,
+    sectionId: null,
+    eventId: null,
+    readAt: null,
+    createdAt: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
+  },
+  {
+    id: "preview-notif-2",
+    userId: "preview",
+    type: "timetable_change",
+    title: "Class Timetable Synced",
+    body: "Your Monday – Saturday class schedule has been updated for this semester.",
+    branchId: null,
+    semesterId: null,
+    sectionId: null,
+    eventId: null,
+    readAt: null,
+    createdAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
+  },
+];
 
 export default function NotificationsPage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [reminderHours, setReminderHours] = useState(24);
-  const [pushEnabled, setPushEnabled] = useState(true);
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     const meRes = await fetchCurrentUser();
@@ -28,20 +54,25 @@ export default function NotificationsPage() {
       setLoading(false);
       return;
     }
-    setUser(meRes.data.user);
-    const [nRes, pRes] = await Promise.all([
-      fetchNotifications(false, 50),
-      fetchNotificationPreferences(),
-    ]);
+    const u = meRes.data.user;
+    setUser(u);
+
+    if (u.id.startsWith("preview-")) {
+      setNotifications(PREVIEW_NOTIFICATIONS);
+      setUnreadCount(PREVIEW_NOTIFICATIONS.filter((n) => n.readAt === null).length);
+      setLoading(false);
+      return;
+    }
+
+    const nRes = await fetchNotifications(false, 50);
     if (nRes.ok) {
       setNotifications(nRes.data.notifications);
       setUnreadCount(nRes.data.unreadCount);
+    } else if (nRes.error.code === "UNAUTHORIZED") {
+      setNotifications([]);
+      setUnreadCount(0);
     } else {
       setError(nRes.error.message);
-    }
-    if (pRes.ok) {
-      setReminderHours(pRes.data.preferences.eventReminderHours);
-      setPushEnabled(pRes.data.preferences.pushEnabled);
     }
     setLoading(false);
   }, []);
@@ -52,6 +83,15 @@ export default function NotificationsPage() {
 
   async function handleMarkRead(id: string) {
     setError(null);
+    if (user?.id.startsWith("preview-")) {
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, readAt: nowIso } : n)),
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+      setNotice("Notification marked as read.");
+      return;
+    }
     const res = await markNotificationRead(id);
     if (!res.ok) {
       setError(res.error.message);
@@ -60,11 +100,19 @@ export default function NotificationsPage() {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("sc-notifications-changed"));
     }
+    setNotice("Notification marked as read.");
     await loadAll();
   }
 
   async function handleMarkAllRead() {
     setError(null);
+    if (user?.id.startsWith("preview-")) {
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })));
+      setUnreadCount(0);
+      setNotice("All notifications marked as read.");
+      return;
+    }
     const res = await markAllNotificationsRead();
     if (!res.ok) {
       setError(res.error.message);
@@ -73,21 +121,8 @@ export default function NotificationsPage() {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("sc-notifications-changed"));
     }
+    setNotice("All notifications marked as read.");
     await loadAll();
-  }
-
-  async function handleSavePrefs(e: FormEvent) {
-    e.preventDefault();
-    setMessage(null);
-    const res = await updateNotificationPreferences({
-      eventReminderHours: reminderHours,
-      pushEnabled,
-    });
-    if (res.ok) {
-      setMessage("Notification preferences saved.");
-    } else {
-      setError(res.error.message);
-    }
   }
 
   if (loading) {
@@ -103,17 +138,21 @@ export default function NotificationsPage() {
       <section className="card stack">
         <h1 className="card__title">Sign in required</h1>
         <p className="muted">
-          Use the Sign In button in the top-right corner to view notifications and reminder
-          preferences.
+          Sign in to view your notifications and manage event reminder preferences.
         </p>
+        <div>
+          <Link href="/signin?next=/notifications" className="btn sc-btn-primary">
+            Sign In
+          </Link>
+        </div>
       </section>
     );
   }
 
   return (
     <div className="stack">
-      <section className="card">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+      <section className="card stack">
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
           <div>
             <h1 className="card__title" style={{ margin: 0 }}>
               Notifications ({unreadCount} unread)
@@ -128,54 +167,27 @@ export default function NotificationsPage() {
             </button>
           )}
         </div>
+        {notice && <div className="sc-alert sc-alert--success">{notice}</div>}
         {error && (
-          <p className="error-text" style={{ marginTop: "0.5rem" }}>
+          <p className="error-text" style={{ margin: 0 }}>
             {error}
           </p>
         )}
       </section>
 
-      <section className="card">
-        <h2 className="card__title">Reminder Preferences</h2>
-        <form className="row" style={{ alignItems: "center" }} onSubmit={handleSavePrefs}>
-          <label className="row" style={{ alignItems: "center", gap: "0.5rem" }}>
-            <span className="muted">Remind me before events (hours):</span>
-            <input
-              className="input"
-              type="number"
-              min={1}
-              max={168}
-              style={{ width: "90px" }}
-              value={reminderHours}
-              onChange={(e) => setReminderHours(Number(e.target.value))}
-            />
-          </label>
-          <label className="row" style={{ alignItems: "center", gap: "0.4rem" }}>
-            <input
-              type="checkbox"
-              checked={pushEnabled}
-              onChange={(e) => setPushEnabled(e.target.checked)}
-            />
-            <span>Push notifications enabled</span>
-          </label>
-          <button type="submit" className="btn">
-            Save Preferences
-          </button>
-          {message && <span className="badge badge--ok">{message}</span>}
-        </form>
-      </section>
-
       <section className="stack">
         {notifications.length === 0 ? (
           <div className="card">
-            <p className="muted">No notifications yet.</p>
+            <p className="muted" style={{ margin: 0 }}>
+              You&apos;re all caught up — no notifications right now.
+            </p>
           </div>
         ) : (
           notifications.map((n) => (
             <div key={n.id} className="card">
               <div
                 className="row"
-                style={{ justifyContent: "space-between", alignItems: "center" }}
+                style={{ justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}
               >
                 <div>
                   <strong>{n.title}</strong>

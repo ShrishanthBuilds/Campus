@@ -25,6 +25,25 @@ import {
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { DEMO_NOTES } from "../../lib/demo-data";
 
+const SUBJECT_PALETTE = [
+  { hex: "#2dd4bf", bg: "rgba(20, 184, 166, 0.14)", border: "rgba(94, 234, 212, 0.35)" },  // Teal
+  { hex: "#38bdf8", bg: "rgba(56, 189, 248, 0.14)", border: "rgba(125, 211, 252, 0.35)" }, // Sky
+  { hex: "#818cf8", bg: "rgba(129, 140, 248, 0.14)", border: "rgba(165, 180, 252, 0.35)" }, // Indigo
+  { hex: "#c084fc", bg: "rgba(192, 132, 252, 0.14)", border: "rgba(216, 180, 254, 0.35)" }, // Violet
+  { hex: "#fbbf24", bg: "rgba(251, 191, 36, 0.13)", border: "rgba(253, 224, 71, 0.32)" },  // Amber
+  { hex: "#34d399", bg: "rgba(52, 211, 153, 0.14)", border: "rgba(110, 231, 183, 0.35)" }, // Emerald
+  { hex: "#fb7185", bg: "rgba(251, 113, 133, 0.13)", border: "rgba(253, 164, 175, 0.32)" }, // Rose
+] as const;
+
+function getSubjectColor(subject?: string | null) {
+  const key = (subject ?? "general").trim().toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return SUBJECT_PALETTE[hash % SUBJECT_PALETTE.length]!;
+}
+
 export default function NotesLibraryPage() {
   const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
@@ -44,9 +63,57 @@ export default function NotesLibraryPage() {
   const [editSubjectId, setEditSubjectId] = useState("");
   const [uploadOutcome, setUploadOutcome] = useState<FileIngestionOutcomePayload | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [noteFolderName, setNoteFolderName] = useState("");
+  const [noteSubject, setNoteSubject] = useState("");
+  const [noteSubjectCode, setNoteSubjectCode] = useState("");
+  const [noteModule, setNoteModule] = useState("");
+  const [noteDept, setNoteDept] = useState("AIML");
+  const [noteSem, setNoteSem] = useState("Sem 3");
+  const [noteYear, setNoteYear] = useState("2026");
+  const [browseCollege, setBrowseCollege] = useState("SmartCampus Institute of Technology");
+  const [browseYear, setBrowseYear] = useState("2026");
+  const [browseDept, setBrowseDept] = useState("AIML");
+  const [browseSem, setBrowseSem] = useState("Sem 3");
+  const [browseSubject, setBrowseSubject] = useState("");
+  const [browseTriggered, setBrowseTriggered] = useState(false);
+  const [localUploadNotice, setLocalUploadNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  function loadLocalNotes(): LibraryResourceDto[] {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem("sc_preview_notes");
+      if (raw) return JSON.parse(raw) as LibraryResourceDto[];
+    } catch {
+      // Ignore storage errors
+    }
+    return [];
+  }
+
+  function saveLocalNote(item: LibraryResourceDto): void {
+    if (typeof window === "undefined") return;
+    try {
+      const existing = loadLocalNotes();
+      window.localStorage.setItem("sc_preview_notes", JSON.stringify([item, ...existing]));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function handleRemoveNote(id: string): void {
+    if (typeof window !== "undefined") {
+      try {
+        const existing = loadLocalNotes().filter((n) => n.id !== id);
+        window.localStorage.setItem("sc_preview_notes", JSON.stringify(existing));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setResources((prev) => prev.filter((item) => item.id !== id));
+    setLocalUploadNotice("Removed note from library.");
+  }
 
   async function refreshLibrary(queryText = search) {
     const trimmed = queryText.trim();
@@ -57,9 +124,50 @@ export default function NotesLibraryPage() {
     setError(null);
     setSearching(true);
     try {
+      const qLower = trimmed.toLowerCase();
+      const localMatches = loadLocalNotes().filter(
+        (n) =>
+          (n.generatedName ?? "").toLowerCase().includes(qLower) ||
+          n.originalName.toLowerCase().includes(qLower) ||
+          (n.subjectName ?? "").toLowerCase().includes(qLower) ||
+          (n.subjectCode ?? "").toLowerCase().includes(qLower) ||
+          (n.moduleName ?? "").toLowerCase().includes(qLower) ||
+          (n.summary ?? "").toLowerCase().includes(qLower),
+      );
       const listRes = await fetchLibraryResources({ q: trimmed });
       if (listRes.ok) {
-        setResources(listRes.data.resources);
+        setResources([...localMatches, ...listRes.data.resources]);
+      } else if (user?.id.startsWith("preview-") || localMatches.length > 0) {
+        const demoMatches: LibraryResourceDto[] = DEMO_NOTES.filter(
+          (d) =>
+            d.title.toLowerCase().includes(qLower) ||
+            d.subject.toLowerCase().includes(qLower) ||
+            d.summary.toLowerCase().includes(qLower),
+        ).map((d) => ({
+          id: d.id,
+          originalName: `${d.title}.pdf`,
+          generatedName: d.title,
+          mimeType: "application/pdf",
+          sizeBytes: 245760,
+          branchId: "AIML",
+          semesterId: "Sem 3 (2026)",
+          subjectId: d.subject,
+          moduleName: d.category,
+          category: "notes",
+          version: 1,
+          status: "accepted",
+          sha256: "demo",
+          rejectionReason: null,
+          parentFileId: null,
+          uploadedByName: "Faculty",
+          summary: d.summary,
+          isBookmarked: false,
+          subjectName: d.subject,
+          subjectCode: "CS",
+          colorHex: "#0d9488",
+          createdAt: new Date().toISOString(),
+        }));
+        setResources([...localMatches, ...demoMatches]);
       } else {
         setError(listRes.error.message);
       }
@@ -131,8 +239,49 @@ export default function NotesLibraryPage() {
     if (!selectedFile) return;
     setError(null);
     setUploadOutcome(null);
+    setLocalUploadNotice(null);
     setUploading(true);
     try {
+      const displayTitle = noteFolderName.trim() || selectedFile.name;
+      if (user?.id.startsWith("preview-")) {
+        const localItem: LibraryResourceDto = {
+          id: `local-note-${Date.now()}`,
+          originalName: selectedFile.name,
+          generatedName: displayTitle,
+          mimeType: selectedFile.type || "application/pdf",
+          sizeBytes: selectedFile.size,
+          branchId: noteDept,
+          semesterId: `${noteSem} (${noteYear})`,
+          subjectId: noteSubjectCode.trim() || "SUBJ",
+          moduleName: noteModule.trim() || "Module 1",
+          category: "notes",
+          version: 1,
+          status: "accepted",
+          sha256: "local",
+          rejectionReason: null,
+          parentFileId: null,
+          uploadedByName: user.name,
+          summary: `${noteDept} · ${noteSem} · ${noteYear}${noteModule ? ` · ${noteModule}` : ""}`,
+          isBookmarked: false,
+          subjectName: noteSubject.trim() || "General",
+          subjectCode: noteSubjectCode.trim() || "CS",
+          colorHex: "#0d9488",
+          createdAt: new Date().toISOString(),
+        };
+        saveLocalNote(localItem);
+        setLocalUploadNotice(
+          `Saved "${displayTitle}" (${noteSubject || "Subject"} · ${noteSubjectCode || "Code"}) into ${noteDept} · ${noteSem} · ${noteYear}.`,
+        );
+        setSelectedFile(null);
+        setNoteFolderName("");
+        setNoteModule("");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        if (search.trim()) {
+          await refreshLibrary(search);
+        }
+        return;
+      }
+
       const res = await uploadAcademicFile(selectedFile, user?.branchIds?.[0]);
       if (!res.ok) {
         setError(res.error.message);
@@ -237,7 +386,7 @@ export default function NotesLibraryPage() {
     );
   }
 
-  const hasQuery = search.trim().length > 0;
+  const hasQuery = search.trim().length > 0 || browseTriggered;
   const displayedList = hasQuery ? resources : [];
 
   return (
@@ -259,23 +408,223 @@ export default function NotesLibraryPage() {
         <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
           Scoped automatically to your university, college, branch, semester, and class.
         </p>
+
+        <div className="grid-2" style={{ marginTop: "0.35rem" }}>
+          <input
+            type="text"
+            className="input sc-input"
+            aria-label="College"
+            placeholder="College name"
+            value={browseCollege}
+            onChange={(e) => setBrowseCollege(e.target.value)}
+          />
+          <div className="grid-3">
+            <select
+              className="input sc-input"
+              aria-label="Year"
+              value={browseYear}
+              onChange={(e) => setBrowseYear(e.target.value)}
+            >
+              {["2024", "2025", "2026", "2027", "2028"].map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+            <select
+              className="input sc-input"
+              aria-label="Department"
+              value={browseDept}
+              onChange={(e) => setBrowseDept(e.target.value)}
+            >
+              {["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"].map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <select
+              className="input sc-input"
+              aria-label="Semester"
+              value={browseSem}
+              onChange={(e) => setBrowseSem(e.target.value)}
+            >
+              {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+          <input
+            type="text"
+            className="input sc-input"
+            aria-label="Subject name"
+            placeholder="Subject name (optional, e.g. Machine Learning)"
+            value={browseSubject}
+            onChange={(e) => setBrowseSubject(e.target.value)}
+          />
+          <div className="row" style={{ justifyContent: "flex-end", alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn sc-btn-primary"
+              onClick={() => {
+                setBrowseTriggered(true);
+                const localMatches = loadLocalNotes().filter((n) => {
+                  const deptMatch = !n.branchId || n.branchId === browseDept;
+                  const semMatch =
+                    !n.semesterId ||
+                    (n.semesterId.includes(browseSem) && n.semesterId.includes(browseYear));
+                  const subjMatch =
+                    !browseSubject.trim() ||
+                    (n.subjectName ?? "").toLowerCase().includes(browseSubject.trim().toLowerCase()) ||
+                    (n.generatedName ?? "").toLowerCase().includes(browseSubject.trim().toLowerCase());
+                  return deptMatch && semMatch && subjMatch;
+                });
+                setResources(localMatches);
+              }}
+            >
+              Browse Modules
+            </button>
+          </div>
+        </div>
       </section>
 
       {user.role === "cr" || user.role === "teacher" ? (
         <section className="card stack">
-          <h2 className="card__title">Upload Academic Resource</h2>
-          <form className="row" onSubmit={handleUpload}>
-            <input
-              ref={fileInputRef}
-              type="file"
-              aria-label="Choose academic resource file"
-              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-              required
-            />
-            <button type="submit" className="btn" disabled={!selectedFile || uploading}>
-              {uploading ? "Uploading…" : "Upload & Analyze"}
-            </button>
+          <h2 className="card__title" style={{ margin: 0 }}>
+            Add Notes · Upload Academic Resource ({user.role.toUpperCase()})
+          </h2>
+          <form className="stack" onSubmit={handleUpload}>
+            <div className="grid-2">
+              <label className="sc-field">
+                <span className="sc-field__label">Select File (from Desktop / Device)</span>
+                <div className="row" style={{ alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    aria-label="Choose academic resource file"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      setSelectedFile(f);
+                      if (f && !noteFolderName) {
+                        setNoteFolderName(f.name.replace(/\.[^.]+$/, ""));
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      background: "linear-gradient(135deg, #14b8a6, #0ea5e9)",
+                      color: "#ffffff",
+                      border: "none",
+                      fontWeight: 600,
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Choose File
+                  </button>
+                  <span className="badge badge--ok" style={{ fontSize: "0.8rem" }}>
+                    {selectedFile ? selectedFile.name : "No file selected"}
+                  </span>
+                </div>
+              </label>
+              <label className="sc-field">
+                <span className="sc-field__label">Folder / Rename File</span>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="e.g. Unit 2 - Decision Trees Notes"
+                  value={noteFolderName}
+                  onChange={(e) => setNoteFolderName(e.target.value)}
+                />
+              </label>
+              <label className="sc-field">
+                <span className="sc-field__label">Subject Name</span>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="e.g. Machine Learning"
+                  value={noteSubject}
+                  onChange={(e) => setNoteSubject(e.target.value)}
+                />
+              </label>
+              <label className="sc-field">
+                <span className="sc-field__label">Subject Code / USN</span>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="e.g. 21AI301"
+                  value={noteSubjectCode}
+                  onChange={(e) => setNoteSubjectCode(e.target.value)}
+                />
+              </label>
+              <label className="sc-field">
+                <span className="sc-field__label">Module Name</span>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="e.g. Module 2"
+                  value={noteModule}
+                  onChange={(e) => setNoteModule(e.target.value)}
+                />
+              </label>
+              <div className="grid-3">
+                <label className="sc-field">
+                  <span className="sc-field__label">Department</span>
+                  <select
+                    className="input sc-input"
+                    value={noteDept}
+                    onChange={(e) => setNoteDept(e.target.value)}
+                  >
+                    {["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"].map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="sc-field">
+                  <span className="sc-field__label">Semester</span>
+                  <select
+                    className="input sc-input"
+                    value={noteSem}
+                    onChange={(e) => setNoteSem(e.target.value)}
+                  >
+                    {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map(
+                      (s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <label className="sc-field">
+                  <span className="sc-field__label">Year</span>
+                  <select
+                    className="input sc-input"
+                    value={noteYear}
+                    onChange={(e) => setNoteYear(e.target.value)}
+                  >
+                    {["2024", "2025", "2026", "2027", "2028"].map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button type="submit" className="btn sc-btn-primary" disabled={!selectedFile || uploading}>
+                {uploading ? "Sending…" : "Send & Store Notes"}
+              </button>
+            </div>
           </form>
+          {localUploadNotice ? <div className="sc-alert sc-alert--success">{localUploadNotice}</div> : null}
           {uploadOutcome ? (
             <div className="muted">
               Outcome: <strong>{uploadOutcome.outcome}</strong> — {uploadOutcome.message} (
@@ -378,8 +727,16 @@ export default function NotesLibraryPage() {
               </tr>
             </thead>
             <tbody>
-              {displayedList.map((item) => (
-                <tr key={item.id}>
+              {displayedList.map((item) => {
+                const subjColor = getSubjectColor(item.subjectName ?? item.generatedName ?? item.originalName);
+                return (
+                <tr
+                  key={item.id}
+                  style={{
+                    backgroundColor: subjColor.bg,
+                    boxShadow: `inset 3px 0 0 ${subjColor.hex}`,
+                  }}
+                >
                   <td>
                     <div>
                       <strong>{item.generatedName ?? item.originalName}</strong>{" "}
@@ -394,8 +751,9 @@ export default function NotesLibraryPage() {
                       <span
                         className="badge"
                         style={{
-                          backgroundColor: `${item.colorHex ?? "#0d9488"}1a`,
-                          color: item.colorHex ?? "#0d9488",
+                          backgroundColor: subjColor.bg,
+                          border: `1px solid ${subjColor.border}`,
+                          color: subjColor.hex,
                         }}
                       >
                         {item.subjectName}
@@ -441,10 +799,23 @@ export default function NotesLibraryPage() {
                           Edit
                         </button>
                       )}
+                      {(user.role === "cr" ||
+                        user.role === "teacher" ||
+                        user.role === "hod" ||
+                        user.role === "admin") && (
+                        <button
+                          type="button"
+                          className="btn btn--danger"
+                          onClick={() => handleRemoveNote(item.id)}
+                        >
+                          Remove
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}

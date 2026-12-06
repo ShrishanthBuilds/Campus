@@ -347,16 +347,28 @@ export default function OnboardingPage() {
           )}
           {teacherStatus && teacherStatus.approvals.length > 0 && (
             <div className="stack" style={{ gap: "0.4rem" }}>
-              {teacherStatus.approvals.map((a) => (
-                <div
-                  key={a.id}
-                  className="list-item row"
-                  style={{ justifyContent: "space-between" }}
-                >
-                  <span>Branch {a.branchId.slice(0, 8)}…</span>
-                  <span className="badge badge--pending">{a.status}</span>
-                </div>
-              ))}
+              {teacherStatus.approvals.map((a) => {
+                const branchObj = catalog?.branches.find((b) => b.id === a.branchId);
+                const collegeObj = branchObj
+                  ? catalog?.colleges.find((c) => c.id === branchObj.collegeId)
+                  : undefined;
+                const deptName = branchObj?.name ?? "the relevant department";
+                const colName = collegeObj?.name ?? "the relevant college";
+                return (
+                  <div
+                    key={a.id}
+                    className="list-item row"
+                    style={{ justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}
+                  >
+                    <span>
+                      {a.status === "approved"
+                        ? `Approved by HOD of ${deptName} of ${colName}.`
+                        : `Request has been sent to HOD of ${deptName} of ${colName}.`}
+                    </span>
+                    <span className="badge badge--pending">{a.status}</span>
+                  </div>
+                );
+              })}
             </div>
           )}
           <div className="row">
@@ -395,9 +407,9 @@ export default function OnboardingPage() {
                 required
               >
                 <option value="">Select department…</option>
-                {(catalog?.branches ?? []).map((b) => (
+                {(filteredBranches.length > 0 ? filteredBranches : (catalog?.branches ?? []).filter((b, idx, arr) => arr.findIndex((x) => x.name.trim().toLowerCase() === b.name.trim().toLowerCase()) === idx)).map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.name} ({b.code})
+                    {b.name}
                   </option>
                 ))}
               </select>
@@ -658,11 +670,10 @@ export default function OnboardingPage() {
             {step === 2 && (
               <div className="stack">
                 <h1 className="card__title" style={{ margin: 0 }}>
-                  Select your department / branch / stream
+                  Select your branch
                 </h1>
                 <p className="muted" style={{ margin: 0 }}>
-                  Search across degree branches (engineering, medical, commerce, science, arts,
-                  law).
+                  Choose your branch or stream.
                 </p>
                 <input
                   type="text"
@@ -683,7 +694,7 @@ export default function OnboardingPage() {
                   <option value="">Select branch…</option>
                   {filteredBranches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name} ({b.code})
+                      {b.name}
                     </option>
                   ))}
                 </select>

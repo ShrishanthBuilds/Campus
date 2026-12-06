@@ -9,6 +9,14 @@ export function Poster3D({
   readonly variant: SceneName;
   readonly compact?: boolean;
 }) {
+  if (variant === "home" || variant === "signin") {
+    return (
+      <div className="sc-poster sc-poster--cosmic" aria-hidden="true" data-variant={variant}>
+        <div className="sc-poster-dots" />
+      </div>
+    );
+  }
+
   return (
     <div
       className="sc-poster"

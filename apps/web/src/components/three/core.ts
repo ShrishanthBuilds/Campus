@@ -48,12 +48,41 @@ export function createManagedScene(opts: SceneRuntimeOptions): SceneHandle {
       : false;
   const isDark = document.documentElement.dataset.theme === "dark";
 
-  const renderer = new THREE.WebGLRenderer({
-    canvas: opts.canvas,
-    antialias: !touch,
-    alpha: true,
-    powerPreference: "high-performance",
-  });
+  let renderer: THREE.WebGLRenderer;
+  try {
+    const contextAttrs: WebGLContextAttributes = {
+      alpha: true,
+      antialias: !touch,
+      powerPreference: "high-performance",
+    };
+    const gl =
+      (opts.canvas.getContext("webgl2", contextAttrs) as WebGL2RenderingContext | null) ??
+      (opts.canvas.getContext("webgl", contextAttrs) as WebGLRenderingContext | null);
+    if (!gl) {
+      opts.onContextLost();
+      return {
+        stop() {},
+        pause() {},
+        resume() {},
+        setState() {},
+      };
+    }
+    renderer = new THREE.WebGLRenderer({
+      canvas: opts.canvas,
+      context: gl,
+      antialias: !touch,
+      alpha: true,
+      powerPreference: "high-performance",
+    });
+  } catch {
+    opts.onContextLost();
+    return {
+      stop() {},
+      pause() {},
+      resume() {},
+      setState() {},
+    };
+  }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2));
   activeContextCount += 1;

@@ -42,7 +42,13 @@ export default function SceneHost({
           ? mountSigninScene
           : mountAssistantScene;
 
-    const handle = mountFn(canvas, { onDowngrade, onContextLost });
+    let handle: SceneHandle;
+    try {
+      handle = mountFn(canvas, { onDowngrade, onContextLost });
+    } catch {
+      onContextLost();
+      return;
+    }
     handleRef.current = handle;
     currentHandle = handle;
 

@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AuthSignInPanel } from "../../components/AuthSignInPanel";
+import { CosmicDotCanvas } from "../../components/CosmicDotCanvas";
 import { LoadingScreen } from "../../components/LoadingScreen";
-import { LazySceneHost } from "../../components/three/LazySceneHost";
 import { fetchCurrentUser } from "../../lib/api";
 
 function safeNext(raw: string | null): string {
@@ -42,16 +42,9 @@ function SignInContent() {
 
   return (
     <div className="sc-fullpage-auth" style={{ position: "relative" }}>
-      <LazySceneHost
-        scene="signin"
-        style={{
-          position: "fixed",
-          inset: 0,
-          zIndex: 0,
-          pointerEvents: "none",
-          borderRadius: 0,
-        }}
-      />
+      <div className="sc-global-cosmic-bg" aria-hidden="true">
+        <CosmicDotCanvas count={260} className="sc-global-cosmic-bg__scene" />
+      </div>
       <div className="sc-fullpage-auth__inner" style={{ position: "relative", zIndex: 1 }}>
         <section
           className="card sc-auth-card sc-enter sc-hover-lift"
@@ -62,9 +55,13 @@ function SignInContent() {
             style={{ justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}
           >
             <div className="sc-auth-brand">
-              <div className="sc-brand-dot" aria-hidden="true">
-                S
-              </div>
+              <img
+                src="/images/logo-mark.png"
+                alt="SmartCampus AI logo"
+                width={44}
+                height={44}
+                style={{ objectFit: "contain", flexShrink: 0 }}
+              />
               <div>
                 <h1 className="card__title" style={{ margin: 0, fontSize: "1.35rem" }}>
                   SmartCampus AI

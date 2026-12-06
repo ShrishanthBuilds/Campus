@@ -1,15 +1,17 @@
 import * as THREE from "three";
 import { createManagedScene, type Disposable, type SceneHandle } from "../core";
+import { createCosmicDotField, type CosmicDotFieldHandle } from "./particle-field";
 
 /**
- * Sign-in background scene: <= 1,200 points particle field + 1 glowing icosahedron orb.
+ * Sign-in background scene: multi-color cosmic dot field drifting right-to-left
+ * with progressive sizing, circular float, and cursor responsiveness.
  */
 export function mountSigninScene(
   canvas: HTMLCanvasElement,
   callbacks: { readonly onDowngrade: () => void; readonly onContextLost: () => void },
 ): SceneHandle {
   let orb: THREE.Mesh | null = null;
-  let field: THREE.Points | null = null;
+  let field: CosmicDotFieldHandle | null = null;
 
   return createManagedScene({
     canvas,
@@ -21,49 +23,37 @@ export function mountSigninScene(
       const orbMat = new THREE.MeshLambertMaterial({
         color: isDark ? 0x14b8a6 : 0x0d9488,
         emissive: isDark ? 0x0f766e : 0x0d9488,
-        emissiveIntensity: 0.35,
+        emissiveIntensity: 0.3,
         wireframe: true,
+        transparent: true,
+        opacity: 0.35,
       });
       disposables.push(orbGeo, orbMat);
       orb = new THREE.Mesh(orbGeo, orbMat);
-      orb.position.set(0, 0, -1.5);
+      orb.position.set(0, 0, -2.0);
       scene.add(orb);
 
-      const count = 1200;
-      const positions = new Float32Array(count * 3);
-      for (let i = 0; i < count; i += 1) {
-        positions[i * 3] = (Math.random() - 0.5) * 18;
-        positions[i * 3 + 1] = (Math.random() - 0.5) * 12;
-        positions[i * 3 + 2] = (Math.random() - 0.5) * 8 - 2;
-      }
-      const pGeo = new THREE.BufferGeometry();
-      pGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      const pMat = new THREE.PointsMaterial({
-        color: isDark ? 0x6366f1 : 0x14b8a6,
-        size: 0.055,
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0.52,
-        depthWrite: false,
+      field = createCosmicDotField(scene, disposables, isDark, {
+        count: 1600,
+        width: 22,
+        height: 13,
+        depth: 8,
+        baseSize: 0.26,
+        speed: 0.52,
       });
-      disposables.push(pGeo, pMat);
-      field = new THREE.Points(pGeo, pMat);
-      scene.add(field);
 
       return { hoverTargets: [] };
     },
     onFrame({ elapsedSec, pointerX, pointerY }, camera) {
-      camera.position.x = pointerX * 0.45;
-      camera.position.y = pointerY * 0.3;
+      camera.position.x = pointerX * 0.55;
+      camera.position.y = pointerY * 0.35;
       camera.lookAt(0, 0, -1);
 
       if (orb) {
-        orb.rotation.x = elapsedSec * 0.14;
-        orb.rotation.y = elapsedSec * 0.22;
+        orb.rotation.x = elapsedSec * 0.14 + pointerY * 0.25;
+        orb.rotation.y = elapsedSec * 0.22 + pointerX * 0.25;
       }
-      if (field) {
-        field.rotation.y = elapsedSec * 0.025;
-      }
+      field?.update(elapsedSec, pointerX, pointerY);
     },
   });
 }

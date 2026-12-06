@@ -7,6 +7,8 @@ import {
   loginWithPasswordApi,
   recordGuestVisit,
   registerWithPasswordApi,
+  setPreviewRole,
+  type PreviewRole,
 } from "../lib/api";
 import { GoogleSignInButton } from "./GoogleSignInButton";
 
@@ -37,11 +39,18 @@ export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: strin
   }
 
   function handleExploreWithoutSigningIn() {
+    setPreviewRole(null);
     recordGuestVisit();
     if (typeof window !== "undefined") {
       sessionStorage.setItem("sc_guest_demo", "1");
     }
     router.push("/");
+  }
+
+  function handlePreviewRole(role: PreviewRole) {
+    setPreviewRole(role);
+    const safeNext = getSafeNextPath(nextPath);
+    router.push(safeNext ?? "/");
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -244,6 +253,31 @@ export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: strin
       >
         Explore without signing in
       </button>
+
+      <div className="stack" style={{ gap: "0.45rem", marginTop: "0.25rem" }}>
+        <div className="muted" style={{ fontSize: "0.78rem", textAlign: "center" }}>
+          Frontend Role Preview (no backend required)
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: "0.45rem",
+          }}
+        >
+          {(["admin", "hod", "teacher", "cr", "student"] as const).map((role) => (
+            <button
+              key={role}
+              type="button"
+              className="btn btn--secondary"
+              style={{ textTransform: "capitalize" }}
+              onClick={() => handlePreviewRole(role)}
+            >
+              Preview {role === "hod" ? "HOD" : role === "cr" ? "CR" : role}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
