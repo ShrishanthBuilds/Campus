@@ -160,8 +160,7 @@ export function googleSignInUrl(): string {
 }
 
 export type GoogleSignInPrepResult =
-  | { readonly ok: true; readonly url: string }
-  | { readonly ok: false; readonly message: string };
+  { readonly ok: true; readonly url: string } | { readonly ok: false; readonly message: string };
 
 export async function prepareGoogleSignInSafe(): Promise<GoogleSignInPrepResult> {
   try {

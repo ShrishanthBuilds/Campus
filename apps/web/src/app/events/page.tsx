@@ -210,7 +210,10 @@ export default function EventsPage() {
   return (
     <div className="stack">
       <section className="card stack sc-enter">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+        <div
+          className="row"
+          style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
+        >
           <div>
             <h1 className="card__title" style={{ margin: 0 }}>
               Campus Events &amp; Requirements
@@ -390,12 +393,27 @@ export default function EventsPage() {
                   borderLeft: `4px solid ${st.badge}`,
                 }}
               >
-                <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
-                  <div className="row" style={{ alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                <div
+                  className="row"
+                  style={{
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "0.5rem",
+                  }}
+                >
+                  <div
+                    className="row"
+                    style={{ alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}
+                  >
                     <strong style={{ fontSize: "1.05rem" }}>{ev.eventName}</strong>
                     <span
                       className="badge"
-                      style={{ background: st.bg, border: `1px solid ${st.border}`, color: st.badge }}
+                      style={{
+                        background: st.bg,
+                        border: `1px solid ${st.border}`,
+                        color: st.badge,
+                      }}
                     >
                       {ev.department}
                     </span>
@@ -413,7 +431,10 @@ export default function EventsPage() {
                     </button>
                   )}
                 </div>
-                <div className="row" style={{ gap: "1.5rem", flexWrap: "wrap", fontSize: "0.88rem" }}>
+                <div
+                  className="row"
+                  style={{ gap: "1.5rem", flexWrap: "wrap", fontSize: "0.88rem" }}
+                >
                   <span>
                     <strong>Date:</strong> {ev.eventDate}
                   </span>

@@ -2,7 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import type { AcademicCatalogPayload, AdminUserSummary, AuthenticatedUser } from "@smartcampus/contracts";
+import type {
+  AcademicCatalogPayload,
+  AdminUserSummary,
+  AuthenticatedUser,
+} from "@smartcampus/contracts";
 import {
   assignClassCr,
   createAssociation,
@@ -103,7 +107,9 @@ export default function AssociationsPage() {
             const parsed = JSON.parse(raw) as AdminUserSummary[];
             if (Array.isArray(parsed)) {
               setDeptMembers(
-                parsed.filter((u) => u.role === "teacher" || u.role === "cr" || u.role === "student"),
+                parsed.filter(
+                  (u) => u.role === "teacher" || u.role === "cr" || u.role === "student",
+                ),
               );
             }
           }
@@ -384,7 +390,10 @@ export default function AssociationsPage() {
       try {
         const raw = window.localStorage.getItem("sc_preview_admin_users");
         const existing = raw ? (JSON.parse(raw) as AdminUserSummary[]) : [];
-        window.localStorage.setItem("sc_preview_admin_users", JSON.stringify([created, ...existing]));
+        window.localStorage.setItem(
+          "sc_preview_admin_users",
+          JSON.stringify([created, ...existing]),
+        );
       } catch {
         // Ignore storage errors
       }
@@ -508,11 +517,13 @@ export default function AssociationsPage() {
                 value={hodMemberSem}
                 onChange={(e) => setHodMemberSem(e.target.value)}
               >
-                {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
+                {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map(
+                  (s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ),
+                )}
               </select>
               <select
                 className="input sc-input"

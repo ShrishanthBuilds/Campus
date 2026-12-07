@@ -96,7 +96,10 @@ html[data-theme="dark"] textarea {
   font-size: 1rem;
   min-height: 3.1rem;
   padding: 0.78rem 1.05rem;
-  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background 180ms ease;
 }
 
 html[data-theme="dark"] textarea {
@@ -394,8 +397,7 @@ html,
 body {
   background:
     radial-gradient(circle at 20% 25%, rgba(20, 184, 166, 0.14), transparent 55%),
-    radial-gradient(circle at 80% 75%, rgba(15, 118, 110, 0.16), transparent 60%),
-    #070d19 !important;
+    radial-gradient(circle at 80% 75%, rgba(15, 118, 110, 0.16), transparent 60%), #070d19 !important;
   color: #e2e8f0;
 }
 
@@ -414,8 +416,7 @@ body {
     radial-gradient(circle at 18% 22%, rgba(20, 184, 166, 0.16), transparent 48%),
     radial-gradient(circle at 82% 26%, rgba(99, 102, 241, 0.15), transparent 50%),
     radial-gradient(circle at 72% 82%, rgba(56, 189, 248, 0.12), transparent 52%),
-    radial-gradient(circle at 26% 78%, rgba(168, 85, 247, 0.10), transparent 50%),
-    #04070e;
+    radial-gradient(circle at 26% 78%, rgba(168, 85, 247, 0.1), transparent 50%), #04070e;
 }
 
 .sc-global-cosmic-bg__scene {
@@ -477,7 +478,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 150ms ease, color 150ms ease;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
 }
 
 .sidebar__collapse-btn:hover {
@@ -786,7 +789,9 @@ html[data-motion="reduce"] .sc-reveal {
   color: #94b8b8;
   text-decoration: none !important;
   white-space: nowrap;
-  transition: color 180ms ease, transform 200ms ease;
+  transition:
+    color 180ms ease,
+    transform 200ms ease;
 }
 
 .sc-liquid-nav__badge {
@@ -810,7 +815,9 @@ html[data-motion="reduce"] .sc-reveal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 200ms ease, filter 200ms ease;
+  transition:
+    transform 200ms ease,
+    filter 200ms ease;
 }
 
 .sc-liquid-nav__label {

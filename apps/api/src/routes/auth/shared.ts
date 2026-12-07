@@ -2,7 +2,12 @@ import { serialize as serializeCookie } from "cookie";
 import type { Request } from "express";
 import { z } from "zod";
 import type { AuthenticatedUser, UserRole, WhatsAppAccountSummary } from "@smartcampus/contracts";
-import { createSessionRecord, resolvePrincipal, seedRoles, type PrismaClient } from "@smartcampus/database";
+import {
+  createSessionRecord,
+  resolvePrincipal,
+  seedRoles,
+  type PrismaClient,
+} from "@smartcampus/database";
 import type { EmailDeliveryAdapter } from "../../auth/email-delivery.js";
 import {
   OAuthProviderError,

@@ -44,20 +44,64 @@ const TEACHER_STORAGE_PREFIX = "sc_preview_timetable_teacher_";
 const MATCHED_CLASSES_PREFIX = "sc_teacher_matched_classes_";
 
 const DEFAULT_AIML_SEM3_GRID: GridMap = {
-  "Monday|09:00-10:00": { subject: "Machine Learning Foundations (AI301)", teacher: "Prof. Ananya Rao", room: "AIML 301" },
-  "Monday|10:00-11:00": { subject: "Data Structures & Algorithms (CS302)", teacher: "Dr. Vikram Menon", room: "AIML 301" },
-  "Tuesday|09:00-10:00": { subject: "Linear Algebra & Stats (MA301)", teacher: "Prof. Meera Iyer", room: "Room 204" },
-  "Wednesday|11:15-12:15": { subject: "Python for AI Lab (AI303)", teacher: "Prof. Karthik Nair", room: "AI Lab 1" },
-  "Thursday|12:15-13:15": { subject: "Database Systems (CS304)", teacher: "Prof. Meera Iyer", room: "AIML 301" },
-  "Saturday|09:00-10:00": { subject: "AIML Seminar & Mentoring", teacher: "Class CR / Mentor", room: "Seminar Hall" },
+  "Monday|09:00-10:00": {
+    subject: "Machine Learning Foundations (AI301)",
+    teacher: "Prof. Ananya Rao",
+    room: "AIML 301",
+  },
+  "Monday|10:00-11:00": {
+    subject: "Data Structures & Algorithms (CS302)",
+    teacher: "Dr. Vikram Menon",
+    room: "AIML 301",
+  },
+  "Tuesday|09:00-10:00": {
+    subject: "Linear Algebra & Stats (MA301)",
+    teacher: "Prof. Meera Iyer",
+    room: "Room 204",
+  },
+  "Wednesday|11:15-12:15": {
+    subject: "Python for AI Lab (AI303)",
+    teacher: "Prof. Karthik Nair",
+    room: "AI Lab 1",
+  },
+  "Thursday|12:15-13:15": {
+    subject: "Database Systems (CS304)",
+    teacher: "Prof. Meera Iyer",
+    room: "AIML 301",
+  },
+  "Saturday|09:00-10:00": {
+    subject: "AIML Seminar & Mentoring",
+    teacher: "Class CR / Mentor",
+    room: "Seminar Hall",
+  },
 };
 
 const DEFAULT_TEACHER_GRID: GridMap = {
-  "Monday|09:00-10:00": { subject: "Machine Learning Foundations (AI301)", teacher: "AIML · Sem 3 (2026)", room: "AIML 301" },
-  "Tuesday|10:00-11:00": { subject: "Machine Learning Foundations (AI301)", teacher: "CSE · Sem 3 (2026)", room: "CSE 202" },
-  "Wednesday|11:15-12:15": { subject: "Deep Learning Lab (AI503)", teacher: "AIML · Sem 5 (2025)", room: "AI Lab 1" },
-  "Thursday|09:00-10:00": { subject: "Neural Networks Tutorial", teacher: "AIML · Sem 3 (2026)", room: "Room 304" },
-  "Friday|14:00-15:00": { subject: "Project Mentoring & Research", teacher: "Final Year Batch", room: "Faculty Cabin 2" },
+  "Monday|09:00-10:00": {
+    subject: "Machine Learning Foundations (AI301)",
+    teacher: "AIML · Sem 3 (2026)",
+    room: "AIML 301",
+  },
+  "Tuesday|10:00-11:00": {
+    subject: "Machine Learning Foundations (AI301)",
+    teacher: "CSE · Sem 3 (2026)",
+    room: "CSE 202",
+  },
+  "Wednesday|11:15-12:15": {
+    subject: "Deep Learning Lab (AI503)",
+    teacher: "AIML · Sem 5 (2025)",
+    room: "AI Lab 1",
+  },
+  "Thursday|09:00-10:00": {
+    subject: "Neural Networks Tutorial",
+    teacher: "AIML · Sem 3 (2026)",
+    room: "Room 304",
+  },
+  "Friday|14:00-15:00": {
+    subject: "Project Mentoring & Research",
+    teacher: "Final Year Batch",
+    room: "Faculty Cabin 2",
+  },
 };
 
 function classStorageKey(dept: string, sem: string, year: string): string {
@@ -290,7 +334,8 @@ export default function TimetablePage() {
             Timetable Not Applicable for HOD
           </h1>
           <p className="muted" style={{ margin: 0 }}>
-            HOD accounts do not use a timetable view. Class timetables are managed by each class CR for Students, and Teachers maintain their own teaching schedules.
+            HOD accounts do not use a timetable view. Class timetables are managed by each class CR
+            for Students, and Teachers maintain their own teaching schedules.
           </p>
         </section>
       </div>
@@ -306,7 +351,9 @@ export default function TimetablePage() {
     const existing = grid[key];
     setEditingKey(key);
     setEditSubject(existing?.subject ?? "");
-    setEditTeacher(existing?.teacher ?? (isTeacher ? `${dept} · ${sem} (${year})` : (user?.name ?? "")));
+    setEditTeacher(
+      existing?.teacher ?? (isTeacher ? `${dept} · ${sem} (${year})` : (user?.name ?? "")),
+    );
     setEditRoom(existing?.room ?? "");
     setNotice(null);
     setMatchError(null);
@@ -328,7 +375,9 @@ export default function TimetablePage() {
     setGrid(next);
     if (isTeacher && user) {
       saveTeacherGrid(user.id, next);
-      setNotice("Saved to your Teacher Timetable. Press Apply & Match Timetable to verify with class timetables.");
+      setNotice(
+        "Saved to your Teacher Timetable. Press Apply & Match Timetable to verify with class timetables.",
+      );
     } else {
       saveClassGrid(dept, sem, year, next);
       setNotice(`Saved class timetable for ${dept} · ${sem} · ${year}.`);
@@ -384,7 +433,9 @@ export default function TimetablePage() {
           : `Attached "${file.name}". Adjust or add your periods below and press Apply & Match Timetable.`,
       );
     } else {
-      setNotice(`Attached "${file.name}". Review your periods below and press Apply & Match Timetable.`);
+      setNotice(
+        `Attached "${file.name}". Review your periods below and press Apply & Match Timetable.`,
+      );
     }
   }
 
@@ -414,7 +465,7 @@ export default function TimetablePage() {
     const classTimetables = loadAllClassTimetablesForMatching();
     const res = await applyTeacherTimetable({ entries, classTimetables });
 
-    let matchedList: string[] = [];
+    let matchedList: string[];
     let matchedCount = 0;
 
     if (res.ok) {
@@ -463,7 +514,10 @@ export default function TimetablePage() {
     setMatchedClasses(matchedList);
     if (typeof window !== "undefined") {
       try {
-        window.localStorage.setItem(`${MATCHED_CLASSES_PREFIX}${user.id}`, JSON.stringify(matchedList));
+        window.localStorage.setItem(
+          `${MATCHED_CLASSES_PREFIX}${user.id}`,
+          JSON.stringify(matchedList),
+        );
       } catch {
         // Ignore storage errors
       }
@@ -479,11 +533,18 @@ export default function TimetablePage() {
       <section className="card stack sc-enter">
         <div
           className="row"
-          style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}
+          style={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.75rem",
+          }}
         >
           <div>
             <h1 className="card__title" style={{ margin: 0 }}>
-              {isTeacher ? "My Teaching Timetable (Monday – Saturday)" : "Class Timetable (Monday – Saturday)"}
+              {isTeacher
+                ? "My Teaching Timetable (Monday – Saturday)"
+                : "Class Timetable (Monday – Saturday)"}
             </h1>
             <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
               {user?.role === "cr"
@@ -614,9 +675,14 @@ export default function TimetablePage() {
         <section className="card stack sc-enter">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
             <strong>
-              {isTeacher ? "Edit Teaching Slot" : `Edit ${dept} (${sem})`} · {editingKey.replace("|", " · ")}
+              {isTeacher ? "Edit Teaching Slot" : `Edit ${dept} (${sem})`} ·{" "}
+              {editingKey.replace("|", " · ")}
             </strong>
-            <button type="button" className="btn btn--secondary" onClick={() => setEditingKey(null)}>
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setEditingKey(null)}
+            >
               Cancel
             </button>
           </div>
@@ -661,7 +727,10 @@ export default function TimetablePage() {
                 </>
               )}
             </div>
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+            <div
+              className="row"
+              style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
+            >
               <input
                 type="text"
                 className="input sc-input"
@@ -700,13 +769,23 @@ export default function TimetablePage() {
         >
           <thead>
             <tr>
-              <th style={{ textAlign: "left", padding: "0.65rem", borderBottom: "1px solid var(--border)" }}>
+              <th
+                style={{
+                  textAlign: "left",
+                  padding: "0.65rem",
+                  borderBottom: "1px solid var(--border)",
+                }}
+              >
                 Time
               </th>
               {DAYS.map((day) => (
                 <th
                   key={day}
-                  style={{ textAlign: "left", padding: "0.65rem", borderBottom: "1px solid var(--border)" }}
+                  style={{
+                    textAlign: "left",
+                    padding: "0.65rem",
+                    borderBottom: "1px solid var(--border)",
+                  }}
                 >
                   {day}
                 </th>

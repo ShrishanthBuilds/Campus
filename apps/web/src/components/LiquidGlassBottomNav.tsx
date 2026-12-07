@@ -167,9 +167,8 @@ export function LiquidGlassBottomNav({
   const safeItems = items.length > 0 ? items : DEFAULT_TABS;
   const activeRouteIndex = resolveTabIndex(safeItems, pathname);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const targetIndex = hoveredIndex !== null && hoveredIndex < safeItems.length
-    ? hoveredIndex
-    : activeRouteIndex;
+  const targetIndex =
+    hoveredIndex !== null && hoveredIndex < safeItems.length ? hoveredIndex : activeRouteIndex;
 
   const dropletRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLAnchorElement>(null);

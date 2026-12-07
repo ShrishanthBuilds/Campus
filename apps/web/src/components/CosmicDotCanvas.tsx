@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getPerfTier, onTierChange } from "../lib/perf-tier";
 
 interface StreamDot {
   readonly baseX: number;
@@ -14,10 +15,10 @@ interface StreamDot {
 }
 
 const DOT_PALETTE = [
-  "45, 212, 191",  // Teal
-  "56, 189, 248",  // Sky Cyan
+  "45, 212, 191", // Teal
+  "56, 189, 248", // Sky Cyan
   "129, 140, 248", // Indigo
-  "74, 222, 128",  // Emerald
+  "74, 222, 128", // Emerald
   "192, 132, 252", // Soft Violet
 ] as const;
 
@@ -34,8 +35,16 @@ export function CosmicDotCanvas({
   readonly className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {
+    const syncTier = () => setEnabled(getPerfTier() !== "low");
+    syncTier();
+    return onTierChange(syncTier);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -76,6 +85,10 @@ export function CosmicDotCanvas({
     const start = performance.now();
 
     const render = (now: number) => {
+      if (document.visibilityState !== "visible") {
+        rafId = 0;
+        return;
+      }
       const elapsedSec = (now - start) * 0.001;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -100,13 +113,28 @@ export function CosmicDotCanvas({
       rafId = window.requestAnimationFrame(render);
     };
 
-    rafId = window.requestAnimationFrame(render);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && rafId === 0) {
+        rafId = window.requestAnimationFrame(render);
+      } else if (document.visibilityState !== "visible" && rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    if (document.visibilityState === "visible") {
+      rafId = window.requestAnimationFrame(render);
+    }
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [count]);
+  }, [count, enabled]);
+
+  if (!enabled) return null;
 
   return (
     <canvas

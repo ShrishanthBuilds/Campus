@@ -358,7 +358,11 @@ export default function OnboardingPage() {
                   <div
                     key={a.id}
                     className="list-item row"
-                    style={{ justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}
+                    style={{
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.75rem",
+                    }}
                   >
                     <span>
                       {a.status === "approved"
@@ -407,7 +411,15 @@ export default function OnboardingPage() {
                 required
               >
                 <option value="">Select department…</option>
-                {(filteredBranches.length > 0 ? filteredBranches : (catalog?.branches ?? []).filter((b, idx, arr) => arr.findIndex((x) => x.name.trim().toLowerCase() === b.name.trim().toLowerCase()) === idx)).map((b) => (
+                {(filteredBranches.length > 0
+                  ? filteredBranches
+                  : (catalog?.branches ?? []).filter(
+                      (b, idx, arr) =>
+                        arr.findIndex(
+                          (x) => x.name.trim().toLowerCase() === b.name.trim().toLowerCase(),
+                        ) === idx,
+                    )
+                ).map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
                   </option>

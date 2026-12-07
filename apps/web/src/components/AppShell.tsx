@@ -311,7 +311,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <main className="app-main sc-stage" style={{ width: "100%" }}>
         <header className="sc-topbar sc-glass">
-          <div className="sc-topbar__title" style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+          <div
+            className="sc-topbar__title"
+            style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}
+          >
             <Link
               href="/"
               title="SmartCampus AI"
@@ -361,14 +364,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               )
             ) : null}
           </div>
-          <div className="sc-topbar__actions" style={{ flexDirection: "column", alignItems: "flex-end", gap: "0.35rem" }}>
+          <div
+            className="sc-topbar__actions"
+            style={{ flexDirection: "column", alignItems: "flex-end", gap: "0.35rem" }}
+          >
             {user ? (
               <>
                 <Link
                   href="/profile"
                   className="row"
                   title="Edit Profile & Photo"
-                  style={{ alignItems: "center", gap: "0.55rem", textDecoration: "none", color: "inherit" }}
+                  style={{
+                    alignItems: "center",
+                    gap: "0.55rem",
+                    textDecoration: "none",
+                    color: "inherit",
+                  }}
                 >
                   {user.photoUrl ? (
                     <img
@@ -418,7 +429,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                       onChange={(e) => setReminderHours(Number(e.target.value))}
                     />
                     <span className="muted">h</span>
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", cursor: "pointer" }}>
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                        cursor: "pointer",
+                      }}
+                    >
                       <input
                         type="checkbox"
                         checked={pushEnabled}
@@ -426,7 +444,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                       />
                       <span>Push</span>
                     </label>
-                    <button type="submit" className="btn sc-btn-primary" style={{ padding: "0.22rem 0.6rem", fontSize: "0.72rem", minHeight: "auto" }}>
+                    <button
+                      type="submit"
+                      className="btn sc-btn-primary"
+                      style={{ padding: "0.22rem 0.6rem", fontSize: "0.72rem", minHeight: "auto" }}
+                    >
                       {prefsSaved ? "Saved" : "Save"}
                     </button>
                   </form>
