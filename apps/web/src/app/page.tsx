@@ -52,17 +52,17 @@ export default function HomePage() {
               <div className="sc-auth-brand">
                 <img
                   src="/images/logo-mark.png"
-                  alt="SmartCampus AI logo"
+                  alt="Campus logo"
                   width={44}
                   height={44}
-                  style={{ objectFit: "contain", flexShrink: 0 }}
+                  style={{ objectFit: "cover", borderRadius: "10px", flexShrink: 0 }}
                 />
                 <div>
                   <h1 className="card__title" style={{ fontSize: "1.35rem", margin: 0 }}>
-                    SmartCampus AI
+                    Campus
                   </h1>
                   <div className="muted" style={{ fontSize: "0.85rem" }}>
-                    Demo Preview · Live Timetable, AI Notes &amp; Events
+                    AI-Powered Collaboration · Live Timetable, Notes &amp; Events
                   </div>
                 </div>
               </div>

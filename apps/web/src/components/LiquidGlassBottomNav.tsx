@@ -155,8 +155,8 @@ function resolveTabIndex(items: readonly LiquidNavItem[], pathname: string): num
 }
 
 /**
- * Interactive "Liquid Glass" bottom dock navigation bar displaying the active role's
- * routes with a spring-physics translucent cyan droplet indicator.
+ * Interactive "Liquid Glass" bottom dock navigation bar with 0ms input response
+ * and viscous spring-physics droplet glide with velocity-based horizontal stretch.
  */
 export function LiquidGlassBottomNav({
   items = DEFAULT_TABS,
@@ -167,63 +167,143 @@ export function LiquidGlassBottomNav({
   const safeItems = items.length > 0 ? items : DEFAULT_TABS;
   const activeRouteIndex = resolveTabIndex(safeItems, pathname);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const targetIndex = hoveredIndex !== null && hoveredIndex < safeItems.length
-    ? hoveredIndex
-    : activeRouteIndex;
+  const targetIndex =
+    hoveredIndex !== null && hoveredIndex < safeItems.length ? hoveredIndex : activeRouteIndex;
 
+  const trackRef = useRef<HTMLDivElement>(null);
   const dropletRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLAnchorElement>(null);
-  const posRef = useRef<number>(targetIndex);
-  const velRef = useRef<number>(0);
+
+  // Spring physics state (in pixels along the track)
+  const springRef = useRef({
+    pos: 0,
+    vel: 0,
+    target: 0,
+    initialized: false,
+    rafId: 0,
+    lastTime: 0,
+  });
 
   useEffect(() => {
     const el = activeItemRef.current;
     if (el && typeof el.scrollIntoView === "function") {
-      el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      el.scrollIntoView({ behavior: "auto", inline: "center", block: "nearest" });
     }
   }, [activeRouteIndex]);
 
   useEffect(() => {
-    let rafId = 0;
-    let prev = performance.now();
-    const stiffness = 320;
-    const damping = 22;
+    const track = trackRef.current;
+    const droplet = dropletRef.current;
+    if (!track || !droplet) return;
 
-    const tick = (now: number) => {
-      const dt = Math.min(0.033, (now - prev) * 0.001);
-      prev = now;
-
-      const force = (targetIndex - posRef.current) * stiffness - velRef.current * damping;
-      velRef.current += force * dt;
-      posRef.current += velRef.current * dt;
-
-      const el = dropletRef.current;
-      if (el) {
-        const stretch = Math.min(0.32, Math.abs(velRef.current) * 0.035);
-        const pct = posRef.current * 100;
-        el.style.transform = `translate3d(${pct}%, 0, 0) scaleX(${(1 + stretch).toFixed(4)}) scaleY(${(1 - stretch * 0.18).toFixed(4)})`;
-      }
-
-      if (Math.abs(targetIndex - posRef.current) > 0.0005 || Math.abs(velRef.current) > 0.001) {
-        rafId = window.requestAnimationFrame(tick);
-      } else {
-        posRef.current = targetIndex;
-        velRef.current = 0;
-        if (dropletRef.current) {
-          dropletRef.current.style.transform = `translate3d(${targetIndex * 100}%, 0, 0) scaleX(1) scaleY(1)`;
-        }
-      }
+    const getSlotWidth = () => {
+      const rect = track.getBoundingClientRect();
+      return rect.width > 0 ? rect.width / safeItems.length : 0;
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [targetIndex]);
+    const s = springRef.current;
+    const slotW = getSlotWidth();
+    const nextTarget = targetIndex * slotW;
+
+    if (!s.initialized && slotW > 0) {
+      s.pos = nextTarget;
+      s.target = nextTarget;
+      s.vel = 0;
+      s.initialized = true;
+      droplet.style.transform = `translate3d(${s.pos.toFixed(2)}px, 0, 0) scaleX(1) scaleY(1)`;
+      return;
+    }
+
+    s.target = nextTarget;
+
+    const step = (now: number) => {
+      const dt = s.lastTime ? Math.min(0.032, (now - s.lastTime) / 1000) : 0.016;
+      s.lastTime = now;
+
+      // Viscous liquid spring: moderate stiffness + smooth higher damping
+      const stiffness = 155;
+      const damping = 21;
+      const force = (s.target - s.pos) * stiffness;
+      const accel = force - s.vel * damping;
+
+      s.vel += accel * dt;
+      s.pos += s.vel * dt;
+
+      // Velocity-based horizontal stretch/morphing
+      const stretch = Math.min(0.24, Math.abs(s.vel) * 0.00018);
+      const scaleX = 1 + stretch;
+      const scaleY = 1 - stretch * 0.35;
+
+      droplet.style.transform = `translate3d(${s.pos.toFixed(2)}px, 0, 0) scaleX(${scaleX.toFixed(4)}) scaleY(${scaleY.toFixed(4)})`;
+
+      const settled =
+        Math.abs(s.target - s.pos) < 0.25 && Math.abs(s.vel) < 1.5;
+      if (settled) {
+        s.pos = s.target;
+        s.vel = 0;
+        s.rafId = 0;
+        s.lastTime = 0;
+        droplet.style.transform = `translate3d(${s.pos.toFixed(2)}px, 0, 0) scaleX(1) scaleY(1)`;
+        return;
+      }
+
+      s.rafId = window.requestAnimationFrame(step);
+    };
+
+    if (!s.rafId) {
+      s.lastTime = performance.now();
+      s.rafId = window.requestAnimationFrame(step);
+    }
+  }, [targetIndex, safeItems.length]);
+
+  useEffect(() => {
+    const s = springRef.current;
+    return () => {
+      if (s.rafId) {
+        window.cancelAnimationFrame(s.rafId);
+        s.rafId = 0;
+      }
+    };
+  }, []);
+
+  function resolvePointerSlot(clientX: number): number | null {
+    const track = trackRef.current;
+    if (!track) return null;
+    const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return null;
+    const slotW = rect.width / safeItems.length;
+    return Math.min(
+      safeItems.length - 1,
+      Math.max(0, Math.floor((clientX - rect.left) / slotW)),
+    );
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const idx = resolvePointerSlot(e.clientX);
+    if (idx !== null && idx !== hoveredIndex) {
+      setHoveredIndex(idx);
+    }
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    const idx = resolvePointerSlot(e.clientX);
+    if (idx !== null) {
+      setHoveredIndex(idx);
+    }
+  }
+
+  function handlePointerLeave() {
+    setHoveredIndex(null);
+  }
 
   return (
     <nav className="sc-liquid-nav-wrap" aria-label="Primary Navigation">
-      <div className="sc-liquid-nav" onMouseLeave={() => setHoveredIndex(null)}>
+      <div className="sc-liquid-nav" onPointerLeave={handlePointerLeave}>
         <div
+          ref={trackRef}
           className="sc-liquid-nav__track"
+          onPointerMove={handlePointerMove}
+          onPointerDown={handlePointerDown}
           style={{
             gridTemplateColumns: `repeat(${safeItems.length}, minmax(0, 1fr))`,
           }}
@@ -231,7 +311,11 @@ export function LiquidGlassBottomNav({
           <div
             ref={dropletRef}
             className="sc-liquid-nav__droplet"
-            style={{ width: `${100 / safeItems.length}%` }}
+            style={{
+              width: `${100 / safeItems.length}%`,
+              transform: `translate3d(${activeRouteIndex * 100}%, 0, 0)`,
+              transition: "none",
+            }}
             aria-hidden="true"
           />
           {safeItems.map((tab, idx) => {
@@ -242,7 +326,6 @@ export function LiquidGlassBottomNav({
                 ref={idx === activeRouteIndex ? activeItemRef : undefined}
                 href={tab.href}
                 className={`sc-liquid-nav__item ${isActive ? "is-active" : ""}`}
-                onMouseEnter={() => setHoveredIndex(idx)}
                 onClick={() => setHoveredIndex(null)}
               >
                 <span className="sc-liquid-nav__icon">

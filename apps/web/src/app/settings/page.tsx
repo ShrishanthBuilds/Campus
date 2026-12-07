@@ -12,9 +12,16 @@ export default function SettingsPage() {
   const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
     let active = true;
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("sc_theme");
+      const current = saved === "light" ? "light" : "dark";
+      setTheme(current);
+      document.documentElement.dataset.theme = current;
+    }
     const sync = () => {
       void fetchCurrentUser().then((res) => {
         if (!active) return;
@@ -79,6 +86,41 @@ export default function SettingsPage() {
         </section>
       ) : (
         <div className="grid-2">
+          <section className="card stack">
+            <h2 className="card__title" style={{ margin: 0 }}>
+              Appearance (Dark &amp; Light Mode)
+            </h2>
+            <p className="muted" style={{ margin: 0 }}>
+              Switch between Dark Mode and the iridescent Pearl-White Light Mode.
+            </p>
+            <div className="row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`btn ${theme === "dark" ? "sc-btn-primary" : "btn--secondary"}`}
+                onClick={() => {
+                  setTheme("dark");
+                  document.documentElement.dataset.theme = "dark";
+                  window.localStorage.setItem("sc_theme", "dark");
+                  window.dispatchEvent(new CustomEvent("sc-theme-changed"));
+                }}
+              >
+                Dark Mode
+              </button>
+              <button
+                type="button"
+                className={`btn ${theme === "light" ? "sc-btn-primary" : "btn--secondary"}`}
+                onClick={() => {
+                  setTheme("light");
+                  document.documentElement.dataset.theme = "light";
+                  window.localStorage.setItem("sc_theme", "light");
+                  window.dispatchEvent(new CustomEvent("sc-theme-changed"));
+                }}
+              >
+                Light Mode
+              </button>
+            </div>
+          </section>
+
           <section className="card stack" style={{ gridColumn: "1 / -1" }}>
             <div
               className="row"

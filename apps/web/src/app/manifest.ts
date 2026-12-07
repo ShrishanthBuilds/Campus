@@ -2,14 +2,14 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "SmartCampus AI",
-    short_name: "SmartCampus",
+    name: "Campus",
+    short_name: "Campus",
     description:
-      "AI-powered college notes, live timetable, campus events, and WhatsApp academic assistant.",
+      "AI-Powered Collaboration — college notes, live timetable, campus events, and WhatsApp academic assistant.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f8fafc",
-    theme_color: "#0f766e",
+    background_color: "#0b0714",
+    theme_color: "#0b0714",
     orientation: "any",
     categories: ["education", "productivity"],
     icons: [

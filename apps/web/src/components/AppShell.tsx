@@ -314,7 +314,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="sc-topbar__title" style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
             <Link
               href="/"
-              title="SmartCampus AI"
+              title="Campus — AI-Powered Collaboration"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -327,12 +327,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <img
                 src="/images/logo-mark.png"
-                alt="SmartCampus AI logo"
+                alt="Campus logo"
                 width={30}
                 height={30}
-                style={{ objectFit: "contain", flexShrink: 0 }}
+                style={{ objectFit: "cover", borderRadius: "8px", flexShrink: 0 }}
               />
-              <span>SmartCampus AI</span>
+              <span>Campus</span>
             </Link>
             {user ? (
               isTeacherDisplay ? (

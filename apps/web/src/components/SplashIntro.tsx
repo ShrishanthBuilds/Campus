@@ -1,45 +1,68 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getPerfTier } from "../lib/perf-tier";
 
+const SPLASH_KEY = "campus_intro_seen";
+
+/**
+ * 2.5-second silent Campus brand overlay on site entry / sign-in.
+ */
 export function SplashIntro() {
   const [visible, setVisible] = useState(false);
   const [fading, setFading] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!visible && sessionStorage.getItem("sc_splash_seen")) return;
-    if (getPerfTier() === "low") return;
+    try {
+      if (sessionStorage.getItem(SPLASH_KEY) === "true") return;
+    } catch {
+      // Ignore storage access errors
+    }
+
     setVisible(true);
-    const fadeTimer = window.setTimeout(() => setFading(true), 900);
+
+    const fadeTimer = window.setTimeout(() => {
+      setFading(true);
+    }, 2200);
+
     const hideTimer = window.setTimeout(() => {
-      sessionStorage.setItem("sc_splash_seen", "1");
+      try {
+        sessionStorage.setItem(SPLASH_KEY, "true");
+      } catch {
+        // Ignore storage access errors
+      }
       setVisible(false);
-    }, 1280);
+    }, 2600);
+
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
     };
-  }, [visible]);
+  }, []);
 
   if (!visible) return null;
 
   return (
     <div className={`sc-splash-overlay ${fading ? "is-fading" : ""}`} aria-hidden="true">
-      <div className="sc-splash-stage">
-        <div className="sc-splash-ring" />
-        <div className="sc-splash-logo">
-          <img
-            src="/images/logo-mark.png"
-            alt="SmartCampus AI logo"
-            width={56}
-            height={56}
-            style={{ objectFit: "contain" }}
-          />
+      <div className="sc-splash-ambient" />
+      <div className="sc-splash-lockup">
+        <div className="sc-splash-emblem">
+          <div className="sc-splash-orbit sc-splash-orbit--one" />
+          <div className="sc-splash-logo-core">
+            <img
+              src="/images/logo-mark.png"
+              alt="Campus"
+              width={96}
+              height={96}
+              style={{ objectFit: "cover", borderRadius: "24px" }}
+            />
+          </div>
+        </div>
+        <div className="sc-splash-wordmark-wrap">
+          <div className="sc-splash-wordmark">Campus</div>
+          <div className="sc-splash-subtitle">AI-POWERED COLLABORATION</div>
         </div>
       </div>
-      <div className="sc-splash-title">SmartCampus AI</div>
     </div>
   );
 }

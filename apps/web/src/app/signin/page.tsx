@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { AuthSignInPanel } from "../../components/AuthSignInPanel";
 import { CosmicDotCanvas } from "../../components/CosmicDotCanvas";
 import { LoadingScreen } from "../../components/LoadingScreen";
+import { SplashIntro } from "../../components/SplashIntro";
 import { fetchCurrentUser } from "../../lib/api";
 
 function safeNext(raw: string | null): string {
@@ -45,6 +46,7 @@ function SignInContent() {
       <div className="sc-global-cosmic-bg" aria-hidden="true">
         <CosmicDotCanvas count={260} className="sc-global-cosmic-bg__scene" />
       </div>
+      <SplashIntro />
       <div className="sc-fullpage-auth__inner" style={{ position: "relative", zIndex: 1 }}>
         <section
           className="card sc-auth-card sc-enter sc-hover-lift"
@@ -57,17 +59,17 @@ function SignInContent() {
             <div className="sc-auth-brand">
               <img
                 src="/images/logo-mark.png"
-                alt="SmartCampus AI logo"
+                alt="Campus logo"
                 width={44}
                 height={44}
-                style={{ objectFit: "contain", flexShrink: 0 }}
+                style={{ objectFit: "cover", borderRadius: "10px", flexShrink: 0 }}
               />
               <div>
                 <h1 className="card__title" style={{ margin: 0, fontSize: "1.35rem" }}>
-                  SmartCampus AI
+                  Campus
                 </h1>
-                <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
-                  Login or create your campus account
+                <p className="muted" style={{ margin: 0, fontSize: "0.82rem", letterSpacing: "0.04em" }}>
+                  AI-POWERED COLLABORATION
                 </p>
               </div>
             </div>

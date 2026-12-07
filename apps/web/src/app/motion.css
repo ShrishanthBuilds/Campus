@@ -730,13 +730,13 @@ html[data-motion="reduce"] .sc-reveal {
   -ms-overflow-style: none;
   padding: 7px;
   border-radius: 9999px;
-  background: rgba(13, 38, 40, 0.55);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(100, 220, 215, 0.18);
+  background: rgba(15, 23, 28, 0.6);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
     0 18px 40px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .sc-liquid-nav::-webkit-scrollbar {
@@ -786,7 +786,7 @@ html[data-motion="reduce"] .sc-reveal {
   color: #94b8b8;
   text-decoration: none !important;
   white-space: nowrap;
-  transition: color 180ms ease, transform 200ms ease;
+  transition: none;
 }
 
 .sc-liquid-nav__badge {
@@ -810,7 +810,7 @@ html[data-motion="reduce"] .sc-reveal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 200ms ease, filter 200ms ease;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), filter 220ms ease;
 }
 
 .sc-liquid-nav__label {

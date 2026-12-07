@@ -1,0 +1,368 @@
+/* ==========================================================================
+   Campus — Dark Mode Theme (Obsidian & Emerald Studio Desk)
+   Scoped strictly under html[data-theme="dark"]
+   ========================================================================== */
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Deep Obsidian-Black (#050505 -> #0B120E) & Charcoal Glass (#111715 @ 85%) */
+  --surface: rgba(17, 23, 21, 0.85);
+  --surface-muted: #050505;
+  --surface-elevated: rgba(20, 26, 24, 0.9);
+  --border: #26322e;
+  --border-strong: #2b3833;
+
+  /* Crisp White & Light Gray Typography */
+  --text: #f8fafc;
+  --text-muted: #9ca3af;
+  --muted: #e0e4e2;
+
+  /* Warm Cream / Sand & Emerald Accents */
+  --accent: #eae3d2;
+  --accent-hover: #f3ede0;
+  --danger: #fb7185;
+  --warn-bg: #f4b886;
+  --warn-text: #1a222d;
+  --ok-bg: #c8d8c8;
+  --ok-text: #1a222d;
+
+  /* Depth & Soft Shadows */
+  --shadow-1:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 14px 36px rgba(0, 0, 0, 0.55);
+  --shadow-2:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 48px rgba(0, 0, 0, 0.68);
+  --glow: 0 0 18px rgba(234, 227, 210, 0.35);
+}
+
+/* --------------------------------------------------------------------------
+   Obsidian Base Canvas (#050505 to #0B120E)
+   -------------------------------------------------------------------------- */
+
+html[data-theme="dark"] body {
+  background-color: #050505;
+  color: var(--text);
+}
+
+html[data-theme="dark"] .sc-global-cosmic-bg {
+  background: linear-gradient(155deg, #050505 0%, #080d0a 52%, #0b120e 100%);
+}
+
+html[data-theme="dark"] .sc-fullpage-main {
+  background: linear-gradient(155deg, #050505 0%, #0b120e 100%);
+}
+
+html[data-theme="dark"] a {
+  color: #eae3d2;
+}
+
+html[data-theme="dark"] a:hover {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] h1,
+html[data-theme="dark"] h2,
+html[data-theme="dark"] h3,
+html[data-theme="dark"] h4 {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .muted {
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Dark Charcoal Glass Cards (#111715 @ 85%, 16px radius, 1px #26322E)
+   -------------------------------------------------------------------------- */
+
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .list-item,
+html[data-theme="dark"] .sc-auth-card,
+html[data-theme="dark"] .sc-wizard-card {
+  background: rgba(17, 23, 21, 0.85);
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  border: 1px solid #26322e;
+  border-radius: 16px;
+  box-shadow: var(--shadow-1);
+}
+
+html[data-theme="dark"] .sc-topbar {
+  background: rgba(5, 5, 5, 0.36);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(38, 50, 46, 0.55);
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .sidebar {
+  background: rgba(11, 18, 14, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-right: 1px solid #26322e;
+}
+
+html[data-theme="dark"] .sidebar__link:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="dark"] .sidebar__link--active {
+  background: rgba(234, 227, 210, 0.14);
+  color: #eae3d2;
+}
+
+html[data-theme="dark"] .sc-stat-card__value {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .sc-stat-card__label {
+  color: var(--text-muted);
+}
+
+html[data-theme="dark"] .sc-bar-track {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="dark"] .sc-choice-card.is-selected {
+  background: rgba(10, 92, 43, 0.28);
+  border-color: rgba(0, 229, 61, 0.35);
+}
+
+html[data-theme="dark"] .sc-segmented {
+  background: #141a18;
+  border: 1px solid #2b3833;
+}
+
+html[data-theme="dark"] .sc-segmented__tab {
+  color: #9ca3af;
+}
+
+html[data-theme="dark"] .sc-segmented__tab.is-active {
+  background: #eae3d2;
+  color: #1a222d;
+}
+
+/* --------------------------------------------------------------------------
+   Role Hero Typography
+   -------------------------------------------------------------------------- */
+
+html[data-theme="dark"] .sc-role-hero__title {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .sc-role-hero__title span,
+html[data-theme="dark"] .sc-role-hero__title strong {
+  color: #eae3d2;
+}
+
+html[data-theme="dark"] .sc-role-hero__note-card {
+  background: rgba(17, 23, 21, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid #26322e;
+  border-radius: 16px;
+  box-shadow: var(--shadow-1);
+}
+
+html[data-theme="dark"] .sc-role-hero__line {
+  color: #e0e4e2;
+}
+
+/* --------------------------------------------------------------------------
+   Input Fields & Dropdowns (#141A18, 1px #2B3833, 8px radius, 40px height)
+   -------------------------------------------------------------------------- */
+
+html[data-theme="dark"] .input,
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background: #141a18;
+  border: 1px solid #2b3833;
+  border-radius: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  color: #e0e4e2;
+  box-shadow: none;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease;
+}
+
+html[data-theme="dark"] .input::placeholder,
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"])::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #7c8783;
+}
+
+html[data-theme="dark"] .input:focus,
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):focus,
+html[data-theme="dark"] select:focus,
+html[data-theme="dark"] textarea:focus {
+  outline: none;
+  background: #18201d;
+  border-color: rgba(234, 227, 210, 0.55);
+  box-shadow: 0 0 0 3px rgba(234, 227, 210, 0.14);
+}
+
+/* --------------------------------------------------------------------------
+   Tables & Soft Pastel Category Badges (24px tall, 12px horizontal padding)
+   -------------------------------------------------------------------------- */
+
+html[data-theme="dark"] .table th,
+html[data-theme="dark"] .table td {
+  border-bottom: 1px solid #26322e;
+}
+
+html[data-theme="dark"] .table th {
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+html[data-theme="dark"] .table td {
+  color: #e0e4e2;
+}
+
+html[data-theme="dark"] .badge,
+html[data-theme="dark"] .sc-role-chip {
+  background: #f3d2b3;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 16px;
+  min-height: 24px;
+  padding: 2px 12px;
+  color: #1a222d;
+  font-weight: 600;
+}
+
+html[data-theme="dark"] .badge--ok {
+  background: #c8d8c8;
+  border-color: rgba(200, 216, 200, 0.5);
+  color: #1a222d;
+}
+
+html[data-theme="dark"] .badge--pending {
+  background: #f4b886;
+  border-color: rgba(244, 184, 134, 0.5);
+  color: #1a222d;
+}
+
+html[data-theme="dark"] .badge--rejected {
+  background: #f3c6c6;
+  border-color: rgba(243, 198, 198, 0.5);
+  color: #7f1d1d;
+}
+
+html[data-theme="dark"] .sc-alert--success {
+  background: rgba(10, 92, 43, 0.25);
+  border: 1px solid rgba(0, 229, 61, 0.3);
+  color: #c8d8c8;
+}
+
+html[data-theme="dark"] .sc-alert--error {
+  background: rgba(225, 29, 72, 0.16);
+  border: 1px solid rgba(251, 113, 133, 0.32);
+  color: #fecdd3;
+}
+
+html[data-theme="dark"] .sc-reminder-mini {
+  background: #111715;
+  border: 1px solid #26322e;
+  color: #e0e4e2;
+}
+
+/* --------------------------------------------------------------------------
+   Warm Cream / Sand Pill Buttons (#EAE3D2 fill, #1A222D text) — Light Mode Sizing
+   -------------------------------------------------------------------------- */
+
+html[data-theme="dark"] .btn,
+html[data-theme="dark"] .btn:not(.btn--secondary):not(.btn--danger):not(.btn--ghost),
+html[data-theme="dark"] .sc-btn-primary {
+  background: #eae3d2 !important;
+  border: 1px solid rgba(255, 255, 255, 0.4) !important;
+  border-radius: 50px;
+  min-height: 40px;
+  padding: 0.45rem 1.25rem;
+  font-weight: 600;
+  color: #1a222d !important;
+  box-shadow: 0 0 18px rgba(234, 227, 210, 0.35) !important;
+}
+
+html[data-theme="dark"] .btn:not(.btn--secondary):not(.btn--danger):not(.btn--ghost):hover:not(:disabled),
+html[data-theme="dark"] .sc-btn-primary:hover:not(:disabled) {
+  background: #f4eee0 !important;
+  box-shadow: 0 0 22px rgba(234, 227, 210, 0.5) !important;
+}
+
+html[data-theme="dark"] .btn--secondary {
+  background: #eae3d2 !important;
+  border: 1px solid rgba(234, 227, 210, 0.55) !important;
+  border-radius: 6px;
+  min-height: 32px;
+  padding: 0.35rem 0.9rem;
+  font-weight: 600;
+  color: #1a222d !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
+}
+
+html[data-theme="dark"] .btn--danger {
+  background: #eae3d2 !important;
+  border: 1px solid rgba(234, 227, 210, 0.55) !important;
+  border-radius: 6px;
+  min-height: 28px;
+  padding: 0.25rem 0.75rem;
+  font-weight: 600;
+  color: #7f1d1d !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
+}
+
+html[data-theme="dark"] .btn--secondary:hover:not(:disabled),
+html[data-theme="dark"] .btn--danger:hover:not(:disabled) {
+  background: #f4eee0 !important;
+  color: #0f172a !important;
+}
+
+/* --------------------------------------------------------------------------
+   Bottom Navigation Bar (Same Floating Pill Geometry as Light Mode, #F5EFE6 Fill)
+   -------------------------------------------------------------------------- */
+
+html[data-theme="dark"] .sc-liquid-nav {
+  background: #f5efe6;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(26, 34, 45, 0.16);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+html[data-theme="dark"] .sc-liquid-nav__droplet {
+  background: rgba(26, 34, 45, 0.08);
+  border: 1.5px solid #1a222d;
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme="dark"] .sc-liquid-nav__item {
+  color: #334155;
+}
+
+html[data-theme="dark"] .sc-liquid-nav__item:hover:not(.is-active) {
+  color: #0f172a;
+}
+
+html[data-theme="dark"] .sc-liquid-nav__item.is-active {
+  color: #1a222d;
+}
+
+html[data-theme="dark"] .sc-liquid-nav__item.is-active .sc-liquid-nav__icon {
+  filter: none;
+}
+
+html[data-theme="dark"] .sc-liquid-nav__badge {
+  background: #1a222d;
+  color: #f5efe6;
+}

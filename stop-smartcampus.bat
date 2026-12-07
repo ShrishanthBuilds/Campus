@@ -2,10 +2,10 @@
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-title SmartCampus AI - Stopping All Services
+title Campus - Stopping All Services
 
 echo ==================================================
-echo   SmartCampus AI - Stopping All Services
+echo   Campus - Stopping All Services
 echo ==================================================
 echo.
 
@@ -27,6 +27,6 @@ call npm run db:dev:stop >nul 2>&1
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 51214 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 
 echo.
-echo All SmartCampus AI servers and database processes have been stopped.
+echo All Campus servers and database processes have been stopped.
 powershell -NoProfile -Command "Start-Sleep -Seconds 2" >nul 2>&1
 exit /b 0

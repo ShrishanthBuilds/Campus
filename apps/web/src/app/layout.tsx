@@ -4,10 +4,12 @@ import { AppShell } from "../components/AppShell";
 import "./globals.css";
 import "./motion.css";
 import "./depth.css";
+import "./theme-dark.css";
+import "./theme-light.css";
 
 export const metadata: Metadata = {
-  title: "SmartCampus AI",
-  description: "AI-powered college information and resource management",
+  title: "Campus — AI-Powered Collaboration",
+  description: "AI-powered college collaboration, notes, timetable, and campus resources",
 };
 
 const PREPAINT_TIER_AND_THEME_SCRIPT = `
@@ -24,7 +26,8 @@ const PREPAINT_TIER_AND_THEME_SCRIPT = `
     var saved = localStorage.getItem("sc_perf");
     d.dataset.perf = reduce ? "low" : ((saved === "low" || saved === "mid" || saved === "high") ? saved : tier);
     d.dataset.motion = reduce ? "reduce" : "full";
-    d.dataset.theme = "dark";
+    var savedTheme = localStorage.getItem("sc_theme");
+    d.dataset.theme = savedTheme === "light" ? "light" : "dark";
   } catch (e) {
     document.documentElement.dataset.perf = "low";
     document.documentElement.dataset.theme = "dark";
@@ -34,7 +37,7 @@ const PREPAINT_TIER_AND_THEME_SCRIPT = `
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_TIER_AND_THEME_SCRIPT }} />
       </head>
