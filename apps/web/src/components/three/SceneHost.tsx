@@ -70,6 +70,7 @@ export default function SceneHost({
   return (
     <canvas
       ref={canvasRef}
+      data-webgl-scene={scene}
       aria-hidden="true"
       style={{
         display: "block",

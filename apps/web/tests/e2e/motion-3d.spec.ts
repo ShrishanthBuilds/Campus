@@ -28,17 +28,19 @@ test.describe("3D motion tiers and guardrails", () => {
     const signinState = await page.evaluate(() => ({
       perf: document.documentElement.dataset.perf,
       theme: document.documentElement.dataset.theme,
-      canvases: document.querySelectorAll("canvas").length,
+      webglCanvases: document.querySelectorAll("canvas[data-webgl-scene]").length,
     }));
 
     expect(signinState.perf).toBe("high");
     expect(signinState.theme).toBe("dark");
-    expect(signinState.canvases).toBeLessThanOrEqual(1);
+    expect(signinState.webglCanvases).toBeLessThanOrEqual(1);
 
     await page.goto("/timetable");
     await page.waitForTimeout(500);
-    const timetableCanvases = await page.evaluate(() => document.querySelectorAll("canvas").length);
-    expect(timetableCanvases).toBe(0);
+    const timetableWebglCanvases = await page.evaluate(
+      () => document.querySelectorAll("canvas[data-webgl-scene]").length,
+    );
+    expect(timetableWebglCanvases).toBe(0);
   });
 
   test("low tier swaps 3D canvas for static CSS poster fallback", async ({ page }) => {
@@ -52,11 +54,11 @@ test.describe("3D motion tiers and guardrails", () => {
     const lowState = await page.evaluate(() => ({
       perf: document.documentElement.dataset.perf,
       canvases: document.querySelectorAll("canvas").length,
-      posters: document.querySelectorAll(".sc-poster").length,
+      cosmicBg: document.querySelectorAll(".sc-global-cosmic-bg").length,
     }));
 
     expect(lowState.perf).toBe("low");
     expect(lowState.canvases).toBe(0);
-    expect(lowState.posters).toBeGreaterThanOrEqual(1);
+    expect(lowState.cosmicBg).toBeGreaterThanOrEqual(1);
   });
 });

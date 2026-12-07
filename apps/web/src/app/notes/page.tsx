@@ -26,11 +26,11 @@ import { LoadingScreen } from "../../components/LoadingScreen";
 import { DEMO_NOTES } from "../../lib/demo-data";
 
 const SUBJECT_PALETTE = [
-  { hex: "#2dd4bf", bg: "rgba(20, 184, 166, 0.14)", border: "rgba(94, 234, 212, 0.35)" },  // Teal
+  { hex: "#2dd4bf", bg: "rgba(20, 184, 166, 0.14)", border: "rgba(94, 234, 212, 0.35)" }, // Teal
   { hex: "#38bdf8", bg: "rgba(56, 189, 248, 0.14)", border: "rgba(125, 211, 252, 0.35)" }, // Sky
   { hex: "#818cf8", bg: "rgba(129, 140, 248, 0.14)", border: "rgba(165, 180, 252, 0.35)" }, // Indigo
   { hex: "#c084fc", bg: "rgba(192, 132, 252, 0.14)", border: "rgba(216, 180, 254, 0.35)" }, // Violet
-  { hex: "#fbbf24", bg: "rgba(251, 191, 36, 0.13)", border: "rgba(253, 224, 71, 0.32)" },  // Amber
+  { hex: "#fbbf24", bg: "rgba(251, 191, 36, 0.13)", border: "rgba(253, 224, 71, 0.32)" }, // Amber
   { hex: "#34d399", bg: "rgba(52, 211, 153, 0.14)", border: "rgba(110, 231, 183, 0.35)" }, // Emerald
   { hex: "#fb7185", bg: "rgba(251, 113, 133, 0.13)", border: "rgba(253, 164, 175, 0.32)" }, // Rose
 ] as const;
@@ -477,8 +477,12 @@ export default function NotesLibraryPage() {
                     (n.semesterId.includes(browseSem) && n.semesterId.includes(browseYear));
                   const subjMatch =
                     !browseSubject.trim() ||
-                    (n.subjectName ?? "").toLowerCase().includes(browseSubject.trim().toLowerCase()) ||
-                    (n.generatedName ?? "").toLowerCase().includes(browseSubject.trim().toLowerCase());
+                    (n.subjectName ?? "")
+                      .toLowerCase()
+                      .includes(browseSubject.trim().toLowerCase()) ||
+                    (n.generatedName ?? "")
+                      .toLowerCase()
+                      .includes(browseSubject.trim().toLowerCase());
                   return deptMatch && semMatch && subjMatch;
                 });
                 setResources(localMatches);
@@ -499,7 +503,10 @@ export default function NotesLibraryPage() {
             <div className="grid-2">
               <label className="sc-field">
                 <span className="sc-field__label">Select File (from Desktop / Device)</span>
-                <div className="row" style={{ alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+                <div
+                  className="row"
+                  style={{ alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}
+                >
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -619,12 +626,18 @@ export default function NotesLibraryPage() {
               </div>
             </div>
             <div className="row" style={{ justifyContent: "flex-end" }}>
-              <button type="submit" className="btn sc-btn-primary" disabled={!selectedFile || uploading}>
+              <button
+                type="submit"
+                className="btn sc-btn-primary"
+                disabled={!selectedFile || uploading}
+              >
                 {uploading ? "Sending…" : "Send & Store Notes"}
               </button>
             </div>
           </form>
-          {localUploadNotice ? <div className="sc-alert sc-alert--success">{localUploadNotice}</div> : null}
+          {localUploadNotice ? (
+            <div className="sc-alert sc-alert--success">{localUploadNotice}</div>
+          ) : null}
           {uploadOutcome ? (
             <div className="muted">
               Outcome: <strong>{uploadOutcome.outcome}</strong> — {uploadOutcome.message} (
@@ -728,92 +741,100 @@ export default function NotesLibraryPage() {
             </thead>
             <tbody>
               {displayedList.map((item) => {
-                const subjColor = getSubjectColor(item.subjectName ?? item.generatedName ?? item.originalName);
+                const subjColor = getSubjectColor(
+                  item.subjectName ?? item.generatedName ?? item.originalName,
+                );
                 return (
-                <tr
-                  key={item.id}
-                  style={{
-                    backgroundColor: subjColor.bg,
-                    boxShadow: `inset 3px 0 0 ${subjColor.hex}`,
-                  }}
-                >
-                  <td>
-                    <div>
-                      <strong>{item.generatedName ?? item.originalName}</strong>{" "}
-                      <span className="badge badge--ok">v{item.version}</span>
-                    </div>
-                    <div className="muted">
-                      Original: {item.originalName} · {item.category ?? "notes"}
-                    </div>
-                  </td>
-                  <td>
-                    {item.subjectName ? (
-                      <span
-                        className="badge"
-                        style={{
-                          backgroundColor: subjColor.bg,
-                          border: `1px solid ${subjColor.border}`,
-                          color: subjColor.hex,
-                        }}
-                      >
-                        {item.subjectName}
-                      </span>
-                    ) : (
-                      "—"
-                    )}
-                    <div className="muted">{item.moduleName ?? ""}</div>
-                  </td>
-                  <td>
-                    <div>{item.uploadedByName}</div>
-                    <div className="muted">{new Date(item.createdAt).toLocaleDateString()}</div>
-                  </td>
-                  <td>
-                    <div className="row">
-                      <button type="button" className="btn" onClick={() => setViewerResource(item)}>
-                        View
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--secondary"
-                        onClick={() => handleBookmark(item)}
-                      >
+                  <tr
+                    key={item.id}
+                    style={{
+                      backgroundColor: subjColor.bg,
+                      boxShadow: `inset 3px 0 0 ${subjColor.hex}`,
+                    }}
+                  >
+                    <td>
+                      <div>
+                        <strong>{item.generatedName ?? item.originalName}</strong>{" "}
+                        <span className="badge badge--ok">v{item.version}</span>
+                      </div>
+                      <div className="muted">
+                        Original: {item.originalName} · {item.category ?? "notes"}
+                      </div>
+                    </td>
+                    <td>
+                      {item.subjectName ? (
                         <span
-                          className={`sc-bookmark-burst ${item.isBookmarked ? "is-bookmarked" : ""}`}
+                          className="badge"
+                          style={{
+                            backgroundColor: subjColor.bg,
+                            border: `1px solid ${subjColor.border}`,
+                            color: subjColor.hex,
+                          }}
                         >
-                          {item.isBookmarked ? "★ Bookmarked" : "☆ Bookmark"}
+                          {item.subjectName}
                         </span>
-                      </button>
-                      {(user.role === "teacher" ||
-                        user.role === "hod" ||
-                        user.role === "admin") && (
+                      ) : (
+                        "—"
+                      )}
+                      <div className="muted">{item.moduleName ?? ""}</div>
+                    </td>
+                    <td>
+                      <div>{item.uploadedByName}</div>
+                      <div className="muted">{new Date(item.createdAt).toLocaleDateString()}</div>
+                    </td>
+                    <td>
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => setViewerResource(item)}
+                        >
+                          View
+                        </button>
                         <button
                           type="button"
                           className="btn btn--secondary"
-                          onClick={() => {
-                            setEditing(item);
-                            setEditSubjectId(item.subjectId ?? "");
-                            setEditModule(item.moduleName ?? "");
-                            setEditCategory((item.category as DocumentCategory | null) ?? "notes");
-                          }}
+                          onClick={() => handleBookmark(item)}
                         >
-                          Edit
+                          <span
+                            className={`sc-bookmark-burst ${item.isBookmarked ? "is-bookmarked" : ""}`}
+                          >
+                            {item.isBookmarked ? "★ Bookmarked" : "☆ Bookmark"}
+                          </span>
                         </button>
-                      )}
-                      {(user.role === "cr" ||
-                        user.role === "teacher" ||
-                        user.role === "hod" ||
-                        user.role === "admin") && (
-                        <button
-                          type="button"
-                          className="btn btn--danger"
-                          onClick={() => handleRemoveNote(item.id)}
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
+                        {(user.role === "teacher" ||
+                          user.role === "hod" ||
+                          user.role === "admin") && (
+                          <button
+                            type="button"
+                            className="btn btn--secondary"
+                            onClick={() => {
+                              setEditing(item);
+                              setEditSubjectId(item.subjectId ?? "");
+                              setEditModule(item.moduleName ?? "");
+                              setEditCategory(
+                                (item.category as DocumentCategory | null) ?? "notes",
+                              );
+                            }}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {(user.role === "cr" ||
+                          user.role === "teacher" ||
+                          user.role === "hod" ||
+                          user.role === "admin") && (
+                          <button
+                            type="button"
+                            className="btn btn--danger"
+                            onClick={() => handleRemoveNote(item.id)}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
                 );
               })}
             </tbody>

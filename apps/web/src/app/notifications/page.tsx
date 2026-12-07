@@ -85,9 +85,7 @@ export default function NotificationsPage() {
     setError(null);
     if (user?.id.startsWith("preview-")) {
       const nowIso = new Date().toISOString();
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, readAt: nowIso } : n)),
-      );
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, readAt: nowIso } : n)));
       setUnreadCount((c) => Math.max(0, c - 1));
       setNotice("Notification marked as read.");
       return;
@@ -152,7 +150,15 @@ export default function NotificationsPage() {
   return (
     <div className="stack">
       <section className="card stack">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+        <div
+          className="row"
+          style={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.75rem",
+          }}
+        >
           <div>
             <h1 className="card__title" style={{ margin: 0 }}>
               Notifications ({unreadCount} unread)
