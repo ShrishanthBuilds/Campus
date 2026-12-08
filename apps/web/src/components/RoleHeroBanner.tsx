@@ -54,7 +54,7 @@ export function RoleHeroBanner({
   return (
     <section className="sc-role-hero sc-enter">
       <div className="sc-role-hero__content">
-        <h1 className="sc-role-hero__title">Welcome {cleanName || config.roleTitle}</h1>
+        <h1 className="sc-role-hero__title">Welcome back, {cleanName || config.roleTitle}</h1>
         <p className="sc-role-hero__line" style={{ marginTop: "0.5rem", opacity: 0.85 }}>
           {config.tagline}
         </p>

@@ -155,8 +155,8 @@ function resolveTabIndex(items: readonly LiquidNavItem[], pathname: string): num
 }
 
 /**
- * Interactive "Liquid Glass" bottom dock navigation bar with 0ms input response
- * and viscous spring-physics droplet glide with velocity-based horizontal stretch.
+ * Interactive "Liquid Glass" bottom dock navigation bar with 0ms instant
+ * pointer tracking and refractive liquid glass droplet.
  */
 export function LiquidGlassBottomNav({
   items = DEFAULT_TABS,
@@ -174,16 +174,6 @@ export function LiquidGlassBottomNav({
   const dropletRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLAnchorElement>(null);
 
-  // Spring physics state (in pixels along the track)
-  const springRef = useRef({
-    pos: 0,
-    vel: 0,
-    target: 0,
-    initialized: false,
-    rafId: 0,
-    lastTime: 0,
-  });
-
   useEffect(() => {
     const el = activeItemRef.current;
     if (el && typeof el.scrollIntoView === "function") {
@@ -192,108 +182,47 @@ export function LiquidGlassBottomNav({
   }, [activeRouteIndex]);
 
   useEffect(() => {
+    if (hoveredIndex === null && dropletRef.current) {
+      dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
+    }
+  }, [activeRouteIndex, hoveredIndex]);
+
+  function moveDropletToPointer(clientX: number) {
     const track = trackRef.current;
     const droplet = dropletRef.current;
     if (!track || !droplet) return;
 
-    const getSlotWidth = () => {
-      const rect = track.getBoundingClientRect();
-      return rect.width > 0 ? rect.width / safeItems.length : 0;
-    };
-
-    const s = springRef.current;
-    const slotW = getSlotWidth();
-    const nextTarget = targetIndex * slotW;
-
-    if (!s.initialized && slotW > 0) {
-      s.pos = nextTarget;
-      s.target = nextTarget;
-      s.vel = 0;
-      s.initialized = true;
-      droplet.style.transform = `translate3d(${s.pos.toFixed(2)}px, 0, 0) scaleX(1) scaleY(1)`;
-      return;
-    }
-
-    s.target = nextTarget;
-
-    const step = (now: number) => {
-      const dt = s.lastTime ? Math.min(0.032, (now - s.lastTime) / 1000) : 0.016;
-      s.lastTime = now;
-
-      // Viscous liquid spring: moderate stiffness + smooth higher damping
-      const stiffness = 155;
-      const damping = 21;
-      const force = (s.target - s.pos) * stiffness;
-      const accel = force - s.vel * damping;
-
-      s.vel += accel * dt;
-      s.pos += s.vel * dt;
-
-      // Velocity-based horizontal stretch/morphing
-      const stretch = Math.min(0.24, Math.abs(s.vel) * 0.00018);
-      const scaleX = 1 + stretch;
-      const scaleY = 1 - stretch * 0.35;
-
-      droplet.style.transform = `translate3d(${s.pos.toFixed(2)}px, 0, 0) scaleX(${scaleX.toFixed(4)}) scaleY(${scaleY.toFixed(4)})`;
-
-      const settled =
-        Math.abs(s.target - s.pos) < 0.25 && Math.abs(s.vel) < 1.5;
-      if (settled) {
-        s.pos = s.target;
-        s.vel = 0;
-        s.rafId = 0;
-        s.lastTime = 0;
-        droplet.style.transform = `translate3d(${s.pos.toFixed(2)}px, 0, 0) scaleX(1) scaleY(1)`;
-        return;
-      }
-
-      s.rafId = window.requestAnimationFrame(step);
-    };
-
-    if (!s.rafId) {
-      s.lastTime = performance.now();
-      s.rafId = window.requestAnimationFrame(step);
-    }
-  }, [targetIndex, safeItems.length]);
-
-  useEffect(() => {
-    const s = springRef.current;
-    return () => {
-      if (s.rafId) {
-        window.cancelAnimationFrame(s.rafId);
-        s.rafId = 0;
-      }
-    };
-  }, []);
-
-  function resolvePointerSlot(clientX: number): number | null {
-    const track = trackRef.current;
-    if (!track) return null;
     const rect = track.getBoundingClientRect();
-    if (rect.width <= 0) return null;
+    if (rect.width <= 0) return;
     const slotW = rect.width / safeItems.length;
-    return Math.min(
+    const rawX = clientX - rect.left - slotW * 0.5;
+    const clampedX = Math.max(0, Math.min(rect.width - slotW, rawX));
+
+    // 0ms direct liquid-glass tracking under the pointer
+    droplet.style.transform = `translate3d(${clampedX.toFixed(1)}px, 0, 0)`;
+
+    const idx = Math.min(
       safeItems.length - 1,
       Math.max(0, Math.floor((clientX - rect.left) / slotW)),
     );
+    if (idx !== hoveredIndex) {
+      setHoveredIndex(idx);
+    }
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    const idx = resolvePointerSlot(e.clientX);
-    if (idx !== null && idx !== hoveredIndex) {
-      setHoveredIndex(idx);
-    }
+    moveDropletToPointer(e.clientX);
   }
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    const idx = resolvePointerSlot(e.clientX);
-    if (idx !== null) {
-      setHoveredIndex(idx);
-    }
+    moveDropletToPointer(e.clientX);
   }
 
   function handlePointerLeave() {
     setHoveredIndex(null);
+    if (dropletRef.current) {
+      dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
+    }
   }
 
   return (
