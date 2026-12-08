@@ -183,6 +183,7 @@ export function LiquidGlassBottomNav({
 
   useEffect(() => {
     if (hoveredIndex === null && dropletRef.current) {
+      dropletRef.current.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
       dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
     }
   }, [activeRouteIndex, hoveredIndex]);
@@ -199,6 +200,7 @@ export function LiquidGlassBottomNav({
     const clampedX = Math.max(0, Math.min(rect.width - slotW, rawX));
 
     // 0ms direct liquid-glass tracking under the pointer
+    droplet.style.transition = "none";
     droplet.style.transform = `translate3d(${clampedX.toFixed(1)}px, 0, 0)`;
 
     const idx = Math.min(
@@ -221,6 +223,7 @@ export function LiquidGlassBottomNav({
   function handlePointerLeave() {
     setHoveredIndex(null);
     if (dropletRef.current) {
+      dropletRef.current.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
       dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
     }
   }
@@ -255,7 +258,7 @@ export function LiquidGlassBottomNav({
                 ref={idx === activeRouteIndex ? activeItemRef : undefined}
                 href={tab.href}
                 className={`sc-liquid-nav__item ${isActive ? "is-active" : ""}`}
-                onClick={() => setHoveredIndex(null)}
+                onClick={() => setHoveredIndex(idx)}
               >
                 <span className="sc-liquid-nav__icon">
                   <NavIcon href={tab.href} />

@@ -14,6 +14,7 @@ import {
 import { CosmicDotCanvas } from "./CosmicDotCanvas";
 import { LiquidGlassBottomNav } from "./LiquidGlassBottomNav";
 import { SplashIntro } from "./SplashIntro";
+import { ThemeWaveTransition } from "./ThemeWaveTransition";
 
 interface NavItem {
   readonly href: string;
@@ -308,6 +309,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <CosmicDotCanvas count={260} className="sc-global-cosmic-bg__scene" />
       </div>
       <SplashIntro />
+      <ThemeWaveTransition />
 
       <main className="app-main sc-stage" style={{ width: "100%" }}>
         <header className="sc-topbar sc-glass">
@@ -457,11 +459,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             ) : null}
           </div>
         </header>
-        <div className="app-main__inner" style={{ paddingBottom: "1.5rem" }}>
+        <div key={pathname} className="app-main__inner sc-page-transition" style={{ paddingBottom: "5.25rem" }}>
           {children}
         </div>
-        <LiquidGlassBottomNav items={navItems} />
       </main>
+      <LiquidGlassBottomNav items={navItems} />
     </div>
   );
 }

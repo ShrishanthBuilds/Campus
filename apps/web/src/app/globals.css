@@ -990,6 +990,36 @@ a:hover {
   background: linear-gradient(90deg, #ea4335, #c5221f);
 }
 
+/* Smooth route-to-route crossfade & stable scrollbar gutter */
+html {
+  scrollbar-gutter: stable;
+}
+
+.sc-page-transition {
+  animation: scPageFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes scPageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  z-index: 9998;
+}
+
 /* Campus 3.4s full-screen entry splash animation */
 .sc-splash-overlay {
   position: fixed;

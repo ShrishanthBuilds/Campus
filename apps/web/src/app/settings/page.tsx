@@ -7,6 +7,7 @@ import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { SignInButton } from "../../components/SignInButton";
 import { fetchCurrentUser, logoutSession, setPreviewRole, type PreviewRole } from "../../lib/api";
+import { triggerThemeWaveTransition } from "../../components/ThemeWaveTransition";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -97,11 +98,16 @@ export default function SettingsPage() {
               <button
                 type="button"
                 className={`btn ${theme === "dark" ? "sc-btn-primary" : "btn--secondary"}`}
-                onClick={() => {
-                  setTheme("dark");
-                  document.documentElement.dataset.theme = "dark";
-                  window.localStorage.setItem("sc_theme", "dark");
-                  window.dispatchEvent(new CustomEvent("sc-theme-changed"));
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const x = e.clientX || rect.left + rect.width * 0.5;
+                  const y = e.clientY || rect.top + rect.height * 0.5;
+                  triggerThemeWaveTransition("dark", x, y, () => {
+                    setTheme("dark");
+                    document.documentElement.dataset.theme = "dark";
+                    window.localStorage.setItem("sc_theme", "dark");
+                    window.dispatchEvent(new CustomEvent("sc-theme-changed"));
+                  });
                 }}
               >
                 Dark Mode
@@ -109,11 +115,16 @@ export default function SettingsPage() {
               <button
                 type="button"
                 className={`btn ${theme === "light" ? "sc-btn-primary" : "btn--secondary"}`}
-                onClick={() => {
-                  setTheme("light");
-                  document.documentElement.dataset.theme = "light";
-                  window.localStorage.setItem("sc_theme", "light");
-                  window.dispatchEvent(new CustomEvent("sc-theme-changed"));
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const x = e.clientX || rect.left + rect.width * 0.5;
+                  const y = e.clientY || rect.top + rect.height * 0.5;
+                  triggerThemeWaveTransition("light", x, y, () => {
+                    setTheme("light");
+                    document.documentElement.dataset.theme = "light";
+                    window.localStorage.setItem("sc_theme", "light");
+                    window.dispatchEvent(new CustomEvent("sc-theme-changed"));
+                  });
                 }}
               >
                 Light Mode
