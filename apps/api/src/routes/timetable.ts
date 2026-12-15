@@ -4,6 +4,7 @@ import { assertCanAccess } from "@smartcampus/auth";
 import {
   success,
   type CurrentAndNextClassPayload,
+  type MatchedClassTimetableDto,
   type TimetableCellDto,
 } from "@smartcampus/contracts";
 import { resolvePrincipal, type PrismaClient } from "@smartcampus/database";
@@ -14,17 +15,20 @@ import { validate, validated } from "../lib/validation.js";
 import {
   listVisibleTimetable,
   resolveCurrentAndNextClass,
+  TIMETABLE_SELECT,
   toTimetableCellDto,
 } from "../services/timetable.js";
 import {
   dispatchNotificationToUsers,
   NoopPushNotificationAdapter,
   resolveTargetStudentIds,
+  type PushNotificationAdapter,
 } from "../services/notifications.js";
 
 export interface TimetableRouterOptions {
   readonly prisma: PrismaClient;
   readonly webOrigin: string;
+  readonly pushAdapter?: PushNotificationAdapter;
   readonly now?: () => Date;
 }
 
@@ -134,7 +138,53 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       });
 
       const cells: TimetableCellDto[] = entries.map(toTimetableCellDto);
-      res.status(200).json(success({ entries: cells }));
+      if (principal.role !== "teacher") {
+        res.status(200).json(success({ entries: cells }));
+        return;
+      }
+
+      const matchedSectionIds = [
+        ...new Set([...entries.map((e) => e.sectionId), ...principal.sectionIds]),
+      ];
+      if (matchedSectionIds.length === 0) {
+        res.status(200).json(success({ entries: cells, matchedClasses: [] }));
+        return;
+      }
+
+      const [sections, fullSectionEntries] = await Promise.all([
+        options.prisma.section.findMany({
+          where: { id: { in: matchedSectionIds } },
+          select: { id: true, name: true, code: true },
+        }),
+        options.prisma.timetableEntry.findMany({
+          where: {
+            sectionId: { in: matchedSectionIds },
+            ...(query.dayOfWeek === undefined ? {} : { dayOfWeek: query.dayOfWeek }),
+          },
+          orderBy: [{ dayOfWeek: "asc" }, { startsAt: "asc" }],
+          select: TIMETABLE_SELECT,
+        }),
+      ]);
+
+      const sectionMap = new Map(sections.map((s) => [s.id, s]));
+      const bySection = new Map<string, TimetableCellDto[]>();
+      for (const row of fullSectionEntries) {
+        const list = bySection.get(row.sectionId) ?? [];
+        list.push(toTimetableCellDto(row));
+        bySection.set(row.sectionId, list);
+      }
+
+      const matchedClasses: MatchedClassTimetableDto[] = matchedSectionIds.map((secId) => {
+        const sec = sectionMap.get(secId);
+        return {
+          classId: secId,
+          className: sec ? (sec.code ? `${sec.name} (${sec.code})` : sec.name) : secId,
+          sectionId: secId,
+          cells: bySection.get(secId) ?? [],
+        };
+      });
+
+      res.status(200).json(success({ entries: cells, matchedClasses }));
     },
   );
 
@@ -490,15 +540,19 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           semesterId: section.semesterId,
           sectionId: section.id,
         });
-        await dispatchNotificationToUsers(options.prisma, new NoopPushNotificationAdapter(), {
-          userIds: studentIds,
-          type: "timetable_change",
-          title: `Timetable updated (v${nextVersion})`,
-          body: body.notes ?? `New timetable published for section ${section.name}.`,
-          branchId: section.branchId,
-          semesterId: section.semesterId,
-          sectionId: section.id,
-        });
+        await dispatchNotificationToUsers(
+          options.prisma,
+          options.pushAdapter ?? new NoopPushNotificationAdapter(),
+          {
+            userIds: studentIds,
+            type: "timetable_change",
+            title: `Timetable updated (v${nextVersion})`,
+            body: body.notes ?? `New timetable published for section ${section.name}.`,
+            branchId: section.branchId,
+            semesterId: section.semesterId,
+            sectionId: section.id,
+          },
+        );
       }
 
       res.status(201).json(

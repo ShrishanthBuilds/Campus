@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { fetchCurrentUser, fetchInviteDetails, joinByInviteCode } from "../../../lib/api";
 import { LoadingScreen } from "../../../components/LoadingScreen";
 import { SignInButton } from "../../../components/SignInButton";
 
-export default function JoinClassInvitePage() {
+function JoinClassInviteContent() {
   const params = useParams<{ inviteCode: string }>();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const inviteCode = params?.inviteCode ?? "";
+  const refParam = searchParams.get("ref");
 
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [details, setDetails] = useState<{
@@ -21,6 +23,8 @@ export default function JoinClassInvitePage() {
     branchName: string | null;
     semesterLabel: string | null;
     teacherName: string | null;
+    crId?: string | null;
+    invitedBy?: { id: string; name: string; role: "cr" | "teacher" | "hod" } | null;
     memberCount: number;
     inviteCode: string;
   } | null>(null);
@@ -33,7 +37,7 @@ export default function JoinClassInvitePage() {
     async function init() {
       const [meRes, invRes] = await Promise.all([
         fetchCurrentUser(),
-        fetchInviteDetails(inviteCode),
+        fetchInviteDetails(inviteCode, refParam),
       ]);
       if (meRes.ok) setUser(meRes.data.user);
       if (invRes.ok) setDetails(invRes.data);
@@ -46,14 +50,14 @@ export default function JoinClassInvitePage() {
       setError("Invalid invite code.");
       setLoading(false);
     }
-  }, [inviteCode]);
+  }, [inviteCode, refParam]);
 
   if (loading) return <LoadingScreen message="Loading class invite..." />;
 
   async function handleJoin() {
     setError(null);
     setJoining(true);
-    const res = await joinByInviteCode(inviteCode);
+    const res = await joinByInviteCode(inviteCode, refParam);
     setJoining(false);
     if (!res.ok) {
       setError(res.error.message);
@@ -61,6 +65,10 @@ export default function JoinClassInvitePage() {
     }
     setJoinedMessage(`You have joined ${details?.className ?? "this class"}!`);
   }
+
+  const nextUrl = refParam
+    ? `/join/${encodeURIComponent(inviteCode)}?ref=${encodeURIComponent(refParam)}`
+    : `/join/${encodeURIComponent(inviteCode)}`;
 
   return (
     <div className="card stack" style={{ maxWidth: "520px", margin: "24px auto" }}>
@@ -84,6 +92,13 @@ export default function JoinClassInvitePage() {
               Class Teacher: {details.teacherName ?? "Assigned Faculty"} · {details.memberCount}{" "}
               students
             </div>
+            {details.invitedBy ? (
+              <div style={{ fontSize: "13px" }}>
+                <span className="badge badge--ok">
+                  Invited via {details.invitedBy.role.toUpperCase()} {details.invitedBy.name} Link
+                </span>
+              </div>
+            ) : null}
           </div>
 
           <div className="row" style={{ gap: "10px", flexWrap: "wrap" }}>
@@ -97,10 +112,7 @@ export default function JoinClassInvitePage() {
                 {joining ? "Joining..." : joinedMessage ? "Joined" : "Join"}
               </button>
             ) : (
-              <SignInButton
-                next={`/join/${encodeURIComponent(inviteCode)}`}
-                label="Sign In to Join"
-              />
+              <SignInButton next={nextUrl} label="Sign In to Join" />
             )}
             <a className="btn" href={`smartcampus://join/${encodeURIComponent(inviteCode)}`}>
               Open in SmartCampus App
@@ -114,5 +126,13 @@ export default function JoinClassInvitePage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+export default function JoinClassInvitePage() {
+  return (
+    <Suspense fallback={<LoadingScreen message="Loading class invite..." />}>
+      <JoinClassInviteContent />
+    </Suspense>
   );
 }

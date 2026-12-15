@@ -56,14 +56,11 @@ export function triggerThemeWaveTransition(
     .then(() => {
       document.documentElement.animate(
         {
-          clipPath: [
-            `circle(0px at ${x}px ${y}px)`,
-            `circle(${maxRadius}px at ${x}px ${y}px)`,
-          ],
+          clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${maxRadius}px at ${x}px ${y}px)`],
         },
         {
-          duration: 1450,
-          easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+          duration: 420,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           pseudoElement: "::view-transition-new(root)",
         },
       );
@@ -84,10 +81,12 @@ export function ThemeWaveTransition() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    const host = hostRef.current as (HTMLDivElement & {
-      showPopover?: () => void;
-      hidePopover?: () => void;
-    }) | null;
+    const host = hostRef.current as
+      | (HTMLDivElement & {
+          showPopover?: () => void;
+          hidePopover?: () => void;
+        })
+      | null;
     const canvas = canvasRef.current;
     if (!host || !canvas) return;
     const ctx = canvas.getContext("2d");
@@ -132,7 +131,7 @@ export function ThemeWaveTransition() {
       );
       const isToLight = detail.theme === "light";
 
-      const durationMs = 1450;
+      const durationMs = 420;
       const start = performance.now();
 
       if (rafId) {
@@ -142,18 +141,16 @@ export function ThemeWaveTransition() {
       const render = (now: number) => {
         const elapsed = now - start;
         const t = Math.min(1, elapsed / durationMs);
-        // Smooth quartic ease-out matching cubic-bezier(0.25, 1, 0.5, 1)
-        const eased = 1 - Math.pow(1 - t, 4);
+        const eased = 1 - Math.pow(1 - t, 3);
         const baseR = eased * maxR;
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
 
         if (t < 1 && baseR > 1) {
-          const phase = elapsed * 0.01;
-          // Sound-wave amplitude scales smoothly with circle radius, tapering cleanly
-          const ampEnvelope = Math.sin(t * Math.PI) * Math.min(16, 4 + baseR * 0.03);
-          const segments = 360;
+          const phase = elapsed * 0.014;
+          const ampEnvelope = Math.sin(t * Math.PI) * Math.min(12, 3 + baseR * 0.02);
+          const segments = 120;
 
           ctx.save();
           ctx.lineJoin = "round";
@@ -175,23 +172,16 @@ export function ThemeWaveTransition() {
           }
           ctx.closePath();
 
-          // Soft ambient glow along the single waveform circle border
-          ctx.shadowColor = isToLight
-            ? "rgba(184, 132, 92, 0.65)"
-            : "rgba(0, 229, 61, 0.75)";
-          ctx.shadowBlur = 14;
           ctx.strokeStyle = isToLight
-            ? `rgba(255, 250, 240, ${(0.95 * (1 - t * 0.25)).toFixed(3)})`
-            : `rgba(0, 229, 61, ${(0.9 * (1 - t * 0.25)).toFixed(3)})`;
-          ctx.lineWidth = 3;
+            ? `rgba(255, 250, 240, ${(0.9 * (1 - t * 0.3)).toFixed(3)})`
+            : `rgba(0, 229, 61, ${(0.85 * (1 - t * 0.3)).toFixed(3)})`;
+          ctx.lineWidth = 2.5;
           ctx.stroke();
 
-          // Crisp inner highlight on the same single waveform border
-          ctx.shadowBlur = 0;
           ctx.strokeStyle = isToLight
-            ? `rgba(184, 132, 92, ${(0.75 * (1 - t * 0.25)).toFixed(3)})`
-            : `rgba(234, 227, 210, ${(0.8 * (1 - t * 0.25)).toFixed(3)})`;
-          ctx.lineWidth = 1.4;
+            ? `rgba(184, 132, 92, ${(0.75 * (1 - t * 0.3)).toFixed(3)})`
+            : `rgba(234, 227, 210, ${(0.75 * (1 - t * 0.3)).toFixed(3)})`;
+          ctx.lineWidth = 1.25;
           ctx.stroke();
           ctx.restore();
 

@@ -24,7 +24,7 @@ class SmartCampusApiClient {
   })  : baseUrl = baseUrl ??
             const String.fromEnvironment(
               'API_BASE_URL',
-              defaultValue: 'http://10.0.2.2:4000',
+              defaultValue: 'http://10.0.2.2:4010',
             ),
         tokenStorage = tokenStorage ?? SecureTokenStorage(),
         _http = httpClient ?? http.Client();
@@ -357,11 +357,61 @@ class SmartCampusApiClient {
     );
   }
 
-  Future<ApiResponse<bool>> joinByInviteCode(String inviteCode) {
+  Future<ApiResponse<bool>> joinByInviteCode(
+    String inviteCode, {
+    String? referrerUserId,
+  }) {
     return _request(
       'POST',
       '/associations/join/${Uri.encodeComponent(inviteCode.trim())}',
-      body: <String, dynamic>{},
+      body: <String, dynamic>{
+        if (referrerUserId != null && referrerUserId.isNotEmpty)
+          'referrerUserId': referrerUserId,
+      },
+      parse: (_) => true,
+    );
+  }
+
+  Future<ApiResponse<List<Map<String, dynamic>>>> getAssignments() {
+    return _request(
+      'GET',
+      '/assignments',
+      parse: (data) => (data['assignments'] as List<dynamic>? ?? <dynamic>[])
+          .cast<Map<String, dynamic>>(),
+    );
+  }
+
+  Future<ApiResponse<bool>> submitAssignment(
+    String assignmentId, {
+    String? content,
+    String? attachmentUrl,
+  }) {
+    return _request(
+      'POST',
+      '/assignments/${Uri.encodeComponent(assignmentId)}/submit',
+      body: <String, dynamic>{
+        if (content != null && content.isNotEmpty) 'content': content,
+        if (attachmentUrl != null && attachmentUrl.isNotEmpty)
+          'attachmentUrl': attachmentUrl,
+      },
+      parse: (_) => true,
+    );
+  }
+
+  Future<ApiResponse<List<Map<String, dynamic>>>> getClassJoinLogs(String classId) {
+    return _request(
+      'GET',
+      '/associations/classes/${Uri.encodeComponent(classId)}/join-logs',
+      parse: (data) => (data['joinLogs'] as List<dynamic>? ?? <dynamic>[])
+          .cast<Map<String, dynamic>>(),
+    );
+  }
+
+  Future<ApiResponse<bool>> registerPushToken(String fcmToken) {
+    return _request(
+      'PUT',
+      '/notifications/preferences',
+      body: <String, dynamic>{'fcmToken': fcmToken, 'pushEnabled': true},
       parse: (_) => true,
     );
   }

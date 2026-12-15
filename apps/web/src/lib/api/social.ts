@@ -106,10 +106,20 @@ export function createPersonalReminder(input: {
   });
 }
 
+export interface AssistantTokenQuota {
+  used: number;
+  limit: number;
+  remaining: number;
+  resetAt: string;
+  lastRequestTokens?: number;
+}
+
 export interface AssistantChatResponse {
   reply: string;
   role: string;
-  actionPerformed?: { kind: "event" | "reminder"; id: string; title: string; when: string };
+  modelUsed?: string;
+  tokenUsage?: AssistantTokenQuota;
+  actionPerformed?: { kind: string; id: string; title: string; when?: string };
   referencedFiles: Array<{
     id: string;
     originalFilename: string;
@@ -119,9 +129,14 @@ export interface AssistantChatResponse {
   }>;
 }
 
+export function fetchAssistantQuota(): Promise<ApiResult<{ quota: AssistantTokenQuota }>> {
+  return apiRequest<{ quota: AssistantTokenQuota }>("/assistant/quota");
+}
+
 export function sendAssistantMessage(input: {
   message: string;
   fileId?: string;
+  history?: Array<{ role: "user" | "assistant"; text: string }>;
 }): Promise<ApiResult<AssistantChatResponse>> {
   return apiRequest<AssistantChatResponse>("/assistant/chat", {
     method: "POST",

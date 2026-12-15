@@ -15,6 +15,7 @@ import {
   apiBaseUrl,
   authenticatedFileContentUrl,
   decideReviewFile,
+  deleteLibraryResource,
   fetchCurrentUser,
   fetchFileReviewQueue,
   fetchLibraryResources,
@@ -102,17 +103,29 @@ export default function NotesLibraryPage() {
     }
   }
 
-  function handleRemoveNote(id: string): void {
-    if (typeof window !== "undefined") {
-      try {
-        const existing = loadLocalNotes().filter((n) => n.id !== id);
-        window.localStorage.setItem("sc_preview_notes", JSON.stringify(existing));
-      } catch {
-        // Ignore storage errors
+  async function handleRemoveNote(id: string): Promise<void> {
+    setError(null);
+    if (id.startsWith("local-note-")) {
+      if (typeof window !== "undefined") {
+        try {
+          const existing = loadLocalNotes().filter((n) => n.id !== id);
+          window.localStorage.setItem("sc_preview_notes", JSON.stringify(existing));
+        } catch {
+          // Ignore storage errors
+        }
       }
+      setResources((prev) => prev.filter((item) => item.id !== id));
+      setLocalUploadNotice("Removed note from library.");
+      return;
+    }
+
+    const res = await deleteLibraryResource(id);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
     }
     setResources((prev) => prev.filter((item) => item.id !== id));
-    setLocalUploadNotice("Removed note from library.");
+    setLocalUploadNotice("Note permanently removed from library.");
   }
 
   async function refreshLibrary(queryText = search) {

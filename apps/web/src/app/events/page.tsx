@@ -1,211 +1,176 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import type { AuthenticatedUser } from "@smartcampus/contracts";
-import { fetchCurrentUser, fetchEvents, getProfileOverride } from "../../lib/api";
+import type { AcademicCatalogPayload, AuthenticatedUser, EventDto } from "@smartcampus/contracts";
+import {
+  createEvent,
+  deleteEvent,
+  fetchAssociations,
+  fetchCurrentUser,
+  fetchEvents,
+  fetchOnboardingCatalog,
+  type AssociationClassDto,
+} from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
-
-interface StructuredEvent {
-  readonly id: string;
-  readonly eventName: string;
-  readonly department: string;
-  readonly semester: string;
-  readonly batchYear: string;
-  readonly eventDate: string;
-  readonly eventTime: string;
-  readonly requirements: string;
-  readonly createdByRole: string;
-}
-
-const DEPT_COLORS: Record<string, { bg: string; border: string; badge: string }> = {
-  AIML: { bg: "rgba(20, 184, 166, 0.12)", border: "rgba(94, 234, 212, 0.35)", badge: "#2dd4bf" },
-  DSA: { bg: "rgba(56, 189, 248, 0.12)", border: "rgba(125, 211, 252, 0.35)", badge: "#38bdf8" },
-  CSE: { bg: "rgba(129, 140, 248, 0.12)", border: "rgba(165, 180, 252, 0.35)", badge: "#818cf8" },
-  ECE: { bg: "rgba(192, 132, 252, 0.12)", border: "rgba(216, 180, 254, 0.35)", badge: "#c084fc" },
-  "All Departments": {
-    bg: "rgba(251, 191, 36, 0.12)",
-    border: "rgba(253, 224, 71, 0.35)",
-    badge: "#fbbf24",
-  },
-};
-
-function getDeptStyle(dept: string) {
-  return (
-    DEPT_COLORS[dept] ?? {
-      bg: "rgba(52, 211, 153, 0.12)",
-      border: "rgba(110, 231, 183, 0.35)",
-      badge: "#34d399",
-    }
-  );
-}
-
-const STORAGE_KEY = "sc_preview_events_v2";
-
-const SEED_EVENTS: StructuredEvent[] = [
-  {
-    id: "ev-1",
-    eventName: "AIML Department Technical Symposium",
-    department: "AIML",
-    semester: "All Semesters / Entire Department",
-    batchYear: "2026",
-    eventDate: "2026-12-10",
-    eventTime: "09:30",
-    requirements: "College ID Card, Laptop, Notebook",
-    createdByRole: "hod",
-  },
-  {
-    id: "ev-2",
-    eventName: "Machine Learning Lab Viva",
-    department: "AIML",
-    semester: "Sem 3",
-    batchYear: "2026",
-    eventDate: "2026-12-08",
-    eventTime: "14:00",
-    requirements: "Lab Record, Laptop, Pen",
-    createdByRole: "teacher",
-  },
-  {
-    id: "ev-3",
-    eventName: "SmartCampus Winter Hackathon",
-    department: "All Departments",
-    semester: "All Semesters / Entire Department",
-    batchYear: "All Years",
-    eventDate: "2026-12-14",
-    eventTime: "10:00",
-    requirements: "Laptop, Charger, Student ID Card",
-    createdByRole: "cr",
-  },
-];
-
-function loadLocalEvents(): StructuredEvent[] {
-  if (typeof window === "undefined") return SEED_EVENTS;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as StructuredEvent[];
-      if (Array.isArray(parsed)) return parsed;
-    }
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_EVENTS));
-  } catch {
-    // Ignore storage errors
-  }
-  return SEED_EVENTS;
-}
-
-function saveLocalEvents(list: StructuredEvent[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // Ignore storage errors
-  }
-}
+import { DEMO_EVENTS } from "../../lib/demo-data";
 
 export default function EventsPage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [events, setEvents] = useState<StructuredEvent[]>(SEED_EVENTS);
+  const [events, setEvents] = useState<EventDto[]>([]);
+  const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
+  const [classes, setClasses] = useState<AssociationClassDto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [deptFilter, setDeptFilter] = useState("all");
-  const [yearFilter, setYearFilter] = useState("all");
+  const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [branchFilter, setBranchFilter] = useState("all");
+  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [eventName, setEventName] = useState("");
-  const [department, setDepartment] = useState("AIML");
-  const [semester, setSemester] = useState("All Semesters / Entire Department");
-  const [batchYear, setBatchYear] = useState("2026");
+  const [title, setTitle] = useState("");
+  const [branchId, setBranchId] = useState("");
+  const [semesterId, setSemesterId] = useState("");
+  const [classId, setClassId] = useState("");
   const [eventDate, setEventDate] = useState("");
   const [eventTime, setEventTime] = useState("09:30");
-  const [requirements, setRequirements] = useState("");
+  const [location, setLocation] = useState("");
+  const [description, setDescription] = useState("");
+
+  async function loadAll() {
+    setError(null);
+    const me = await fetchCurrentUser();
+    const u = me.ok ? me.data.user : null;
+    setUser(u);
+    if (!u || u.id.startsWith("preview-")) {
+      setLoading(false);
+      return;
+    }
+
+    const [evRes, catRes, assocRes] = await Promise.all([
+      fetchEvents({ limit: 80 }),
+      fetchOnboardingCatalog(),
+      u.role === "hod" || u.role === "teacher" || u.role === "cr" || u.role === "admin"
+        ? fetchAssociations()
+        : Promise.resolve(null),
+    ]);
+
+    if (evRes.ok) {
+      setEvents(evRes.data.events);
+    } else {
+      setError(evRes.error.message);
+    }
+    if (catRes.ok) {
+      setCatalog(catRes.data);
+      const preferredBranch = u.branchIds[0] ?? catRes.data.branches[0]?.id ?? "";
+      setBranchId((prev) => prev || preferredBranch);
+    }
+    if (assocRes && assocRes.ok) {
+      const flatClasses = assocRes.data.associations.flatMap((a) => a.classes);
+      setClasses(flatClasses);
+      if (u.role === "cr" && flatClasses[0]) {
+        setClassId(flatClasses[0].id);
+        if (flatClasses[0].branchId) setBranchId(flatClasses[0].branchId);
+      }
+    }
+    setLoading(false);
+  }
 
   useEffect(() => {
-    let active = true;
-    async function init() {
-      const me = await fetchCurrentUser();
-      if (!active) return;
-      const u = me.ok ? me.data.user : null;
-      setUser(u);
-      if (u) {
-        const ov = getProfileOverride(u.id);
-        if (ov?.department) setDepartment(ov.department);
-        if (ov?.batchYear) setBatchYear(ov.batchYear);
-      }
-
-      const local = loadLocalEvents();
-      const apiRes = await fetchEvents({ limit: 50 });
-      if (!active) return;
-      if (apiRes.ok && apiRes.data.events.length > 0) {
-        const mapped: StructuredEvent[] = apiRes.data.events.map((ev) => {
-          const dt = new Date(ev.startsAt);
-          return {
-            id: ev.id,
-            eventName: ev.title,
-            department: ev.branchId || "All Departments",
-            semester: ev.semesterId ?? "All Semesters / Entire Department",
-            batchYear: "2026",
-            eventDate: dt.toISOString().slice(0, 10),
-            eventTime: dt.toISOString().slice(11, 16),
-            requirements: ev.description ?? ev.location ?? "College ID Card",
-            createdByRole: "hod",
-          };
-        });
-        setEvents([...mapped, ...local]);
-      } else {
-        setEvents(local);
-      }
-      setLoading(false);
-    }
-    void init();
-    return () => {
-      active = false;
-    };
+    void loadAll();
   }, []);
 
   if (loading) {
     return <LoadingScreen message="Loading campus events..." />;
   }
 
-  const canManage = user?.role === "hod" || user?.role === "teacher" || user?.role === "cr";
+  const branchNameMap = new Map((catalog?.branches ?? []).map((b) => [b.id, b.name]));
+  const canManage =
+    user !== null &&
+    (user.role === "hod" || user.role === "teacher" || user.role === "cr" || user.role === "admin");
 
-  function handleCreate(e: FormEvent) {
+  async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    if (!canManage || !eventName.trim() || !eventDate) return;
-    const created: StructuredEvent = {
-      id: `ev-${Date.now()}`,
-      eventName: eventName.trim(),
-      department: department.trim() || "All Departments",
-      semester: semester.trim() || "All Semesters / Entire Department",
-      batchYear: batchYear || "2026",
-      eventDate,
-      eventTime: eventTime || "09:00",
-      requirements: requirements.trim() || "College ID Card",
-      createdByRole: user?.role ?? "hod",
-    };
-    const next = [created, ...events];
-    setEvents(next);
-    saveLocalEvents(next);
-    setEventName("");
-    setRequirements("");
-    setNotice(
-      `Event "${created.eventName}" added for ${created.department} (${created.batchYear} · ${created.semester}).`,
+    if (!canManage || !title.trim() || !eventDate || !branchId) {
+      setError("Please select a branch/department, event title, and date.");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setSubmitting(true);
+    const startsIso = new Date(`${eventDate}T${eventTime || "09:00"}:00`).toISOString();
+    const res = await createEvent({
+      title: title.trim(),
+      description: description.trim() || undefined,
+      location: location.trim() || undefined,
+      type: "academic",
+      branchId,
+      semesterId: semesterId || undefined,
+      ...(classId ? { classId } : {}),
+      startsAt: startsIso,
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setTitle("");
+    setDescription("");
+    setLocation("");
+    setNotice(`Published event "${res.data.event.title}".`);
+    await loadAll();
+  }
+
+  async function handleDelete(id: string) {
+    if (!canManage) return;
+    setError(null);
+    setNotice(null);
+    setDeletingId(id);
+    const res = await deleteEvent(id);
+    setDeletingId(null);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setEvents((prev) => prev.filter((ev) => ev.id !== id));
+    setNotice("Event deleted from campus schedule.");
+  }
+
+  if (!user || user.id.startsWith("preview-")) {
+    return (
+      <div className="stack">
+        <section className="card stack sc-enter">
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <div>
+              <h1 className="card__title" style={{ margin: 0 }}>
+                Campus Events
+              </h1>
+              <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
+                Demo preview — sign in to view your class-scoped events and post new announcements.
+              </p>
+            </div>
+            <span className="badge badge--pending">Demo Preview</span>
+          </div>
+        </section>
+        {DEMO_EVENTS.map((ev) => (
+          <div key={ev.id} className="card stack sc-hover-lift">
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <strong>{ev.title}</strong>
+              <span className="badge badge--ok">{ev.type.toUpperCase()}</span>
+            </div>
+            <div className="muted" style={{ fontSize: "0.86rem" }}>
+              {new Date(ev.startsAt).toLocaleString()} · {ev.location}
+            </div>
+          </div>
+        ))}
+      </div>
     );
   }
 
-  function handleDelete(id: string) {
-    if (!canManage) return;
-    const next = events.filter((ev) => ev.id !== id);
-    setEvents(next);
-    saveLocalEvents(next);
-    setNotice("Event deleted.");
-  }
-
-  const departments = Array.from(new Set(events.map((e) => e.department)));
-  const visibleEvents = events.filter((ev) => {
-    if (deptFilter !== "all" && ev.department !== deptFilter) return false;
-    if (yearFilter !== "all" && ev.batchYear !== "All Years" && ev.batchYear !== yearFilter) {
-      return false;
-    }
-    return true;
-  });
+  const visibleEvents = events.filter(
+    (ev) => branchFilter === "all" || ev.branchId === branchFilter,
+  );
+  const availableSemesters = (catalog?.semesters ?? []).filter(
+    (s) => !branchId || s.branchId === branchId,
+  );
 
   return (
     <div className="stack">
@@ -220,115 +185,96 @@ export default function EventsPage() {
             </h1>
             <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
               {canManage
-                ? "Post colorful department-wide or batch/semester-specific events with required items."
-                : "View upcoming events for your department and batch year. (Only HOD, Teacher, and CR can add or delete events.)"}
+                ? "Create and publish verified department or class-scoped events directly to students."
+                : "Upcoming verified campus events for your assigned classes and branch."}
             </p>
           </div>
-          <div className="row" style={{ gap: "0.5rem" }}>
-            <select
-              className="input sc-input"
-              aria-label="Filter by department"
-              value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
-            >
-              <option value="all">All Departments</option>
-              {departments.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input sc-input"
-              aria-label="Filter by batch year"
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-            >
-              <option value="all">All Years</option>
-              {["2024", "2025", "2026", "2027", "2028"].map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            className="input sc-input"
+            aria-label="Filter by department"
+            value={branchFilter}
+            onChange={(e) => setBranchFilter(e.target.value)}
+          >
+            <option value="all">All Departments</option>
+            {(catalog?.branches ?? []).map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
         </div>
-        {notice && <div className="sc-alert sc-alert--success">{notice}</div>}
+        {error ? <div className="alert alert--error">{error}</div> : null}
+        {notice ? <div className="alert alert--ok">{notice}</div> : null}
       </section>
 
       {canManage && (
         <section className="card stack sc-enter">
           <h2 className="card__title" style={{ margin: 0 }}>
-            Add Event ({user?.role.toUpperCase()})
+            Add Event ({user.role.toUpperCase()})
           </h2>
-          <form className="stack" onSubmit={handleCreate}>
+          <form className="stack" onSubmit={(e) => void handleCreate(e)}>
             <div className="grid-2">
               <label className="sc-field">
-                <span className="sc-field__label">Event Name</span>
+                <span className="sc-field__label">Event Title</span>
                 <input
                   type="text"
                   className="input sc-input"
                   placeholder="e.g. AIML Technical Symposium"
-                  value={eventName}
-                  onChange={(e) => setEventName(e.target.value)}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
                   required
                 />
               </label>
               <label className="sc-field">
-                <span className="sc-field__label">Department</span>
+                <span className="sc-field__label">Department / Branch</span>
                 <select
                   className="input sc-input"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  value={branchId}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    setSemesterId("");
+                  }}
+                  required
                 >
-                  <option value="AIML">AIML</option>
-                  <option value="DSA">DSA</option>
-                  <option value="CSE">CSE</option>
-                  <option value="ECE">ECE</option>
-                  <option value="EEE">EEE</option>
-                  <option value="MECH">MECH</option>
-                  <option value="CIVIL">CIVIL</option>
-                  <option value="All Departments">All Departments</option>
-                </select>
-              </label>
-              <label className="sc-field">
-                <span className="sc-field__label">Target Year / Semester</span>
-                <select
-                  className="input sc-input"
-                  value={semester}
-                  onChange={(e) => setSemester(e.target.value)}
-                >
-                  {[
-                    "All Semesters / Entire Department",
-                    "1st Year",
-                    "2nd Year",
-                    "3rd Year",
-                    "4th Year",
-                    "Sem 1",
-                    "Sem 2",
-                    "Sem 3",
-                    "Sem 4",
-                    "Sem 5",
-                    "Sem 6",
-                    "Sem 7",
-                    "Sem 8",
-                  ].map((s) => (
-                    <option key={s} value={s}>
-                      {s}
+                  <option value="">Select branch…</option>
+                  {(catalog?.branches ?? []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code})
                     </option>
                   ))}
                 </select>
               </label>
+              {classes.length > 0 && (
+                <label className="sc-field">
+                  <span className="sc-field__label">
+                    Target Class {user.role === "cr" ? "(Required for CR)" : "(Optional)"}
+                  </span>
+                  <select
+                    className="input sc-input"
+                    value={classId}
+                    onChange={(e) => setClassId(e.target.value)}
+                    required={user.role === "cr"}
+                  >
+                    {user.role !== "cr" ? <option value="">Entire branch</option> : null}
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="sc-field">
-                <span className="sc-field__label">Academic Batch Year</span>
+                <span className="sc-field__label">Semester (Optional)</span>
                 <select
                   className="input sc-input"
-                  value={batchYear}
-                  onChange={(e) => setBatchYear(e.target.value)}
+                  value={semesterId}
+                  onChange={(e) => setSemesterId(e.target.value)}
                 >
-                  {["2026", "2025", "2024", "2027", "2028", "All Years"].map((y) => (
-                    <option key={y} value={y}>
-                      {y}
+                  <option value="">All semesters</option>
+                  {availableSemesters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
                     </option>
                   ))}
                 </select>
@@ -353,20 +299,30 @@ export default function EventsPage() {
                   required
                 />
               </label>
+              <label className="sc-field">
+                <span className="sc-field__label">Venue / Location</span>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="e.g. Auditorium / Room 302"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+              </label>
+              <label className="sc-field">
+                <span className="sc-field__label">Requirements / Notes</span>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="e.g. ID Card, Laptop, Lab Record"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </label>
             </div>
-            <label className="sc-field">
-              <span className="sc-field__label">What Students Must Bring / Requirements</span>
-              <input
-                type="text"
-                className="input sc-input"
-                placeholder="e.g. College ID Card, Laptop, Lab Record, Scientific Calculator"
-                value={requirements}
-                onChange={(e) => setRequirements(e.target.value)}
-              />
-            </label>
             <div className="row" style={{ justifyContent: "flex-end" }}>
-              <button type="submit" className="btn sc-btn-primary">
-                + Add Event
+              <button type="submit" className="btn sc-btn-primary" disabled={submitting}>
+                {submitting ? "Publishing…" : "+ Publish Event"}
               </button>
             </div>
           </form>
@@ -377,78 +333,53 @@ export default function EventsPage() {
         {visibleEvents.length === 0 ? (
           <div className="card">
             <p className="muted" style={{ margin: 0, textAlign: "center" }}>
-              No events match this department/year filter.
+              No upcoming events found for your filter.
             </p>
           </div>
         ) : (
-          visibleEvents.map((ev) => {
-            const st = getDeptStyle(ev.department);
-            return (
+          visibleEvents.map((ev) => (
+            <div key={ev.id} className="card stack sc-hover-lift">
               <div
-                key={ev.id}
-                className="card stack sc-hover-lift"
+                className="row"
                 style={{
-                  background: st.bg,
-                  borderColor: st.border,
-                  borderLeft: `4px solid ${st.badge}`,
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "0.5rem",
                 }}
               >
                 <div
                   className="row"
-                  style={{
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: "0.5rem",
-                  }}
+                  style={{ alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}
                 >
-                  <div
-                    className="row"
-                    style={{ alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}
+                  <strong style={{ fontSize: "1.05rem" }}>{ev.title}</strong>
+                  <span className="badge badge--ok">
+                    {branchNameMap.get(ev.branchId) ?? ev.type.toUpperCase()}
+                  </span>
+                  <span className="badge badge--pending">{ev.status}</span>
+                </div>
+                {canManage && (
+                  <button
+                    type="button"
+                    className="btn btn--danger"
+                    disabled={deletingId === ev.id}
+                    onClick={() => void handleDelete(ev.id)}
                   >
-                    <strong style={{ fontSize: "1.05rem" }}>{ev.eventName}</strong>
-                    <span
-                      className="badge"
-                      style={{
-                        background: st.bg,
-                        border: `1px solid ${st.border}`,
-                        color: st.badge,
-                      }}
-                    >
-                      {ev.department}
-                    </span>
-                    <span className="badge badge--ok">{ev.batchYear}</span>
-                    <span className="badge badge--pending">{ev.semester}</span>
-                  </div>
-                  {canManage && (
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      style={{ padding: "0.3rem 0.65rem", fontSize: "0.78rem" }}
-                      onClick={() => handleDelete(ev.id)}
-                    >
-                      Delete
-                    </button>
-                  )}
-                </div>
-                <div
-                  className="row"
-                  style={{ gap: "1.5rem", flexWrap: "wrap", fontSize: "0.88rem" }}
-                >
-                  <span>
-                    <strong>Date:</strong> {ev.eventDate}
-                  </span>
-                  <span>
-                    <strong>Time:</strong> {ev.eventTime}
-                  </span>
-                  <span>
-                    <strong>What Students Must Bring:</strong>{" "}
-                    <span className="muted">{ev.requirements}</span>
-                  </span>
-                </div>
+                    {deletingId === ev.id ? "Deleting…" : "Delete"}
+                  </button>
+                )}
               </div>
-            );
-          })
+              <div className="muted" style={{ fontSize: "0.88rem" }}>
+                <strong>When:</strong> {new Date(ev.startsAt).toLocaleString()}
+                {ev.location ? ` · Location: ${ev.location}` : ""}
+              </div>
+              {ev.description ? (
+                <div className="muted" style={{ fontSize: "0.88rem" }}>
+                  <strong>Details:</strong> {ev.description}
+                </div>
+              ) : null}
+            </div>
+          ))
         )}
       </section>
     </div>

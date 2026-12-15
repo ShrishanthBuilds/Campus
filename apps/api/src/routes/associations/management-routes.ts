@@ -577,12 +577,9 @@ export function registerManagementRoutes(router: Router, ctx: AssociationsRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const allowed =
-        principal.role === "admin" ||
-        (principal.role === "hod" && cls.association.hodId === principal.userId) ||
-        (principal.role === "teacher" && cls.teacherId === principal.userId);
+      const allowed = principal.role === "teacher" && cls.teacherId === principal.userId;
       if (!allowed) {
-        throw new ForbiddenError("Only the managing teacher, HOD, or admin can assign a CR.");
+        throw new ForbiddenError("Only the assigned class teacher can assign or remove a CR.");
       }
 
       const [crRole, studentRole] = await Promise.all([
@@ -637,6 +634,18 @@ export function registerManagementRoutes(router: Router, ctx: AssociationsRouteC
       });
 
       res.status(200).json(success({ classId: cls.id, crId: body.crId }));
+    },
+  );
+
+  router.post(
+    "/associations/classes/:classId/request-cr",
+    requireAuth(),
+    attachPrincipal,
+    csrf,
+    async (_req, _res) => {
+      throw new ForbiddenError(
+        "Students cannot request the CR role. Only the class teacher can assign a CR.",
+      );
     },
   );
 

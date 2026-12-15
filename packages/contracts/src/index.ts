@@ -1,5 +1,6 @@
 export * from "./academic.js";
 export * from "./ai-providers.js";
+export * from "./associations.js";
 export * from "./auth.js";
 export * from "./events.js";
 export * from "./files.js";

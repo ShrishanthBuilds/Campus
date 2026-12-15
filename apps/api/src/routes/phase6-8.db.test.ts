@@ -54,7 +54,10 @@ describeWithDatabase(
         logLevel: "error",
         requestIdHeader: "x-request-id",
         bodyLimitBytes: 1024 * 1024,
-        sessionMiddleware: createSessionMiddleware({ prisma }),
+        sessionMiddleware: createSessionMiddleware({
+          prisma,
+          sessionCookieName: "smartcampus_session",
+        }),
         routers: [
           createEventsRouter({ prisma, webOrigin: "http://localhost:3000", now: () => fixedNow }),
           createNotificationsRouter({
@@ -95,7 +98,34 @@ describeWithDatabase(
       const hodToken = await bearerFor(fixture.hodId);
       const studentToken = await bearerFor(fixture.studentId);
 
-      // Teacher creates a section-scoped hackathon in pending_approval
+      const assoc = await prisma.association.create({
+        data: {
+          name: "Phase 6-8 Association",
+          collegeId: fixture.collegeId,
+          hodId: fixture.hodId,
+        },
+      });
+      const assocClass = await prisma.associationClass.create({
+        data: {
+          associationId: assoc.id,
+          name: "CSE-A",
+          collegeId: fixture.collegeId,
+          branchId: fixture.branchAlphaId,
+          semesterId: fixture.semesterAlphaId,
+          teacherId: fixture.teacherId,
+          inviteCode: `P68${Date.now().toString().slice(-5)}`,
+        },
+      });
+      await prisma.classMembership.create({
+        data: {
+          classId: assocClass.id,
+          studentId: fixture.studentId,
+          status: "active",
+          joinedVia: "invite_link",
+        },
+      });
+
+      // Teacher creates a class-scoped hackathon in pending_approval
       const createRes = await fetch(`${baseUrl}/events`, {
         method: "POST",
         headers: {
@@ -110,6 +140,7 @@ describeWithDatabase(
           semesterId: fixture.semesterAlphaId,
           subjectId: fixture.subjectAssignedId,
           sectionId: fixture.sectionAlphaId,
+          classId: assocClass.id,
           location: "Main Auditorium",
           organizer: "CSE Club",
           startsAt: "2026-12-11T04:00:00.000Z",

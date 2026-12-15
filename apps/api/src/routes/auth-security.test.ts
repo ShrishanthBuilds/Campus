@@ -38,6 +38,7 @@ describe("Phase 1 API security hardening", () => {
   it("sets JSON API security headers on responses", async () => {
     const app = createApp({
       serviceName: "api-test",
+      version: "0.1.0",
       webOrigin: "http://localhost:3000",
     });
 
@@ -60,6 +61,7 @@ describe("Phase 1 API security hardening", () => {
   it("returns 429 RATE_LIMITED envelope when auth rate limit is exceeded", async () => {
     const app = createApp({
       serviceName: "api-test",
+      version: "0.1.0",
       webOrigin: "http://localhost:3000",
       routers: [
         createAuthRouter({
@@ -104,6 +106,7 @@ describe("Phase 1 API security hardening", () => {
   it("verifies WhatsApp webhook token in constant time and fails closed without appSecret", async () => {
     const app = createApp({
       serviceName: "api-test",
+      version: "0.1.0",
       webOrigin: "http://localhost:3000",
       routers: [
         createWhatsAppWebhookRouter({

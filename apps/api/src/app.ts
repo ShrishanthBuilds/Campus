@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import cors from "cors";
 import express, {
   type Express,
@@ -89,6 +90,31 @@ export function createApp(options: AppOptions): Express {
 
   app.use(requestIdMiddleware({ header: requestIdHeader }));
   app.use(requestLogger({ logger }));
+
+  // Lightweight gzip compression for JSON API responses >= 1KB
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const acceptEncoding = req.headers["accept-encoding"] ?? "";
+    if (!acceptEncoding.includes("gzip")) {
+      next();
+      return;
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      if (res.headersSent) return origJson(body);
+      const serialized = JSON.stringify(body);
+      if (serialized.length < 1024) {
+        return origJson(body);
+      }
+      const compressed = gzipSync(serialized);
+      res.setHeader("Content-Encoding", "gzip");
+      res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Length", String(compressed.byteLength));
+      res.send(compressed);
+      return res;
+    }) as typeof res.json;
+    next();
+  });
 
   app.use(
     cors({

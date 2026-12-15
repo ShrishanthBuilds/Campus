@@ -13,15 +13,18 @@ import {
   type Prisma,
   type PrismaClient,
 } from "@smartcampus/database";
+import type { FileStorageService } from "@smartcampus/storage";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireCapability, type AuthenticatedRequest } from "../authz/authorize.js";
-import { BadRequestError, NotFoundError } from "../lib/errors.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../lib/errors.js";
+import { getCrClassIds, getStudentClassIds } from "../lib/class-scope.js";
 import { validate, validated } from "../lib/validation.js";
 import { toFileRecordDto } from "../services/ingestion.js";
 
 export interface LibraryRouterOptions {
   readonly prisma: PrismaClient;
   readonly webOrigin: string;
+  readonly storage?: FileStorageService;
 }
 
 const idParamSchema = z.object({ id: z.string().uuid() });
@@ -89,9 +92,20 @@ async function hydrateResources(
 
   return files.map((f) => {
     const sub = f.subjectId !== null ? subjectMap.get(f.subjectId) : undefined;
+    const canSeeUploaderIdentity =
+      principal.role === "admin" ||
+      principal.role === "hod" ||
+      principal.userId === f.uploadedById ||
+      (principal.role === "teacher" &&
+        f.branchId !== null &&
+        principal.branchIds.includes(f.branchId));
+
     return {
       ...toFileRecordDto(f),
-      uploadedByName: uploaderMap.get(f.uploadedById) ?? "Unknown",
+      classId: f.classId,
+      uploadedByName: canSeeUploaderIdentity
+        ? (uploaderMap.get(f.uploadedById) ?? "Unknown")
+        : null,
       summary: summaryMap.get(f.id) ?? null,
       isBookmarked: bookmarkedSet.has(f.id),
       subjectName: sub?.name ?? null,
@@ -190,6 +204,23 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
       } else {
         if (query.branchId !== undefined) clauses.push({ branchId: query.branchId });
         if (query.semesterId !== undefined) clauses.push({ semesterId: query.semesterId });
+      }
+      if (query.category === "assignment") {
+        if (principal.role === "student") {
+          const studentClassIds = await getStudentClassIds(options.prisma, principal.userId);
+          if (studentClassIds.length === 0) {
+            res.status(200).json(success({ resources: [] }));
+            return;
+          }
+          clauses.push({ classId: { in: studentClassIds } });
+        } else if (principal.role === "cr") {
+          const crClassIds = await getCrClassIds(options.prisma, principal.userId);
+          if (crClassIds.length === 0) {
+            res.status(200).json(success({ resources: [] }));
+            return;
+          }
+          clauses.push({ classId: { in: crClassIds } });
+        }
       }
       if (query.subjectId !== undefined) clauses.push({ subjectId: query.subjectId });
       if (query.category !== undefined) clauses.push({ category: query.category });
@@ -355,6 +386,22 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         ownerId: file.uploadedById,
       });
 
+      if (
+        principal.role !== "teacher" &&
+        principal.role !== "cr" &&
+        principal.role !== "hod" &&
+        principal.role !== "admin"
+      ) {
+        throw new ForbiddenError("Only teachers or CRs can modify notes.");
+      }
+
+      if (principal.role === "cr") {
+        const crClassIds = await getCrClassIds(options.prisma, principal.userId);
+        if (!file.classId || !crClassIds.includes(file.classId)) {
+          throw new ForbiddenError("CR can only modify notes belonging to their own class.");
+        }
+      }
+
       if (body.subjectId !== undefined) {
         const subject = await options.prisma.subject.findUnique({ where: { id: body.subjectId } });
         if (subject === null || (file.branchId !== null && subject.branchId !== file.branchId)) {
@@ -441,6 +488,75 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
       });
 
       res.status(200).json(success({ bookmarked: false, fileId: params.id }));
+    },
+  );
+
+  router.delete(
+    "/library/resources/:id",
+    requireCapability({ capability: "notes.write", resolvePrincipal: resolve }),
+    csrf,
+    validate({ params: idParamSchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      const { params } = validated<{ params: z.infer<typeof idParamSchema> }>(req);
+
+      const file = await options.prisma.file.findUnique({ where: { id: params.id } });
+      if (file === null) {
+        throw new NotFoundError("Resource not found");
+      }
+
+      if (principal.role === "cr") {
+        const crClassIds = await getCrClassIds(options.prisma, principal.userId);
+        if (!file.classId || !crClassIds.includes(file.classId)) {
+          throw new ForbiddenError("CR can only delete notes belonging to their own class.");
+        }
+      } else if (principal.role === "teacher") {
+        const canDelete =
+          file.uploadedById === principal.userId ||
+          (file.branchId !== null && principal.branchIds.includes(file.branchId));
+        if (!canDelete) {
+          throw new ForbiddenError("Not authorized to delete this resource.");
+        }
+      } else if (principal.role === "hod") {
+        if (file.branchId === null || !principal.branchIds.includes(file.branchId)) {
+          throw new ForbiddenError("HOD can only delete resources within authorized branches.");
+        }
+      } else if (principal.role !== "admin") {
+        throw new ForbiddenError("Only teachers, CRs, HODs, or admins can delete resources.");
+      }
+
+      if (options.storage) {
+        if (file.permanentKey) {
+          try {
+            await options.storage.adapter.delete("permanent", file.permanentKey);
+          } catch {
+            // Storage cleanup is best-effort once DB row is removed
+          }
+        }
+        if (file.quarantineKey) {
+          try {
+            await options.storage.adapter.delete("quarantine", file.quarantineKey);
+          } catch {
+            // Storage cleanup is best-effort once DB row is removed
+          }
+        }
+      }
+
+      await options.prisma.$transaction(async (tx) => {
+        await tx.file.delete({ where: { id: file.id } });
+        await tx.auditLog.create({
+          data: {
+            actorId: principal.userId,
+            action: "delete",
+            entityType: "library_resource",
+            entityId: file.id,
+            ipAddress: req.ip ?? null,
+            metadata: { originalName: file.originalName },
+          },
+        });
+      });
+
+      res.status(200).json(success({ deleted: true, id: file.id }));
     },
   );
 

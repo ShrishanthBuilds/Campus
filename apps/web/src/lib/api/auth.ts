@@ -146,6 +146,7 @@ export function getPreviewRole(): PreviewRole | null {
 
 export function setPreviewRole(role: PreviewRole | null): void {
   if (typeof window === "undefined") return;
+  invalidateCurrentUserCache();
   if (role === null) {
     sessionStorage.removeItem(PREVIEW_ROLE_KEY);
   } else {
@@ -248,12 +249,28 @@ export function resetPasswordApi(
   return sameOriginAuthPost<ResetPasswordPayload>("reset-password", body);
 }
 
+let currentUserInFlight: Promise<ApiResult<AuthMePayload>> | null = null;
+
+export function invalidateCurrentUserCache(): void {
+  currentUserInFlight = null;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("sc-auth-changed", invalidateCurrentUserCache);
+  window.addEventListener("sc-role-synced", invalidateCurrentUserCache);
+}
+
 export async function fetchCurrentUser(): Promise<ApiResult<AuthMePayload>> {
   const previewRole = getPreviewRole();
   if (previewRole) {
     return { ok: true, data: { user: applyProfileOverride(PREVIEW_USERS[previewRole]) } };
   }
-  const res = await apiRequest<AuthMePayload>("/auth/me");
+  if (!currentUserInFlight) {
+    currentUserInFlight = apiRequest<AuthMePayload>("/auth/me").finally(() => {
+      currentUserInFlight = null;
+    });
+  }
+  const res = await currentUserInFlight;
   if (res.ok) {
     return { ok: true, data: { user: applyProfileOverride(res.data.user) } };
   }
@@ -261,6 +278,7 @@ export async function fetchCurrentUser(): Promise<ApiResult<AuthMePayload>> {
 }
 
 export async function logoutSession(): Promise<ApiResult<{ revokedCount: number }>> {
+  invalidateCurrentUserCache();
   if (getPreviewRole()) {
     setPreviewRole(null);
     return { ok: true, data: { revokedCount: 0 } };

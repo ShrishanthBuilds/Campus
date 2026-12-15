@@ -176,6 +176,7 @@ export async function dispatchNotificationToUsers(
     readonly branchId?: string | null;
     readonly semesterId?: string | null;
     readonly sectionId?: string | null;
+    readonly classId?: string | null;
     readonly eventId?: string | null;
     readonly metadata?: Record<string, unknown>;
   },
@@ -235,6 +236,7 @@ export async function dispatchNotificationToUsers(
         branchId: input.branchId ?? null,
         semesterId: input.semesterId ?? null,
         sectionId: input.sectionId ?? null,
+        classId: input.classId ?? null,
         eventId: input.eventId ?? null,
         metadata: (input.metadata ?? null) as Prisma.InputJsonValue,
         sentPushAt,

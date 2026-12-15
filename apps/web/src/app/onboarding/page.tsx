@@ -85,11 +85,17 @@ export default function OnboardingPage() {
       if (firstCollege) {
         setCollegeId((prev) => prev || firstCollege.id);
         setUniversityId((prev) => prev || firstCollege.universityId);
-      }
-      const firstBranch = catRes.data.branches[0];
-      if (firstBranch) {
-        setBranchId((prev) => prev || firstBranch.id);
-        setHodBranchId((prev) => prev || firstBranch.id);
+        const matchingBranch = catRes.data.branches.find((b) => b.collegeId === firstCollege.id);
+        if (matchingBranch) {
+          setBranchId((prev) => prev || matchingBranch.id);
+          setHodBranchId((prev) => prev || matchingBranch.id);
+        }
+      } else {
+        const firstBranch = catRes.data.branches[0];
+        if (firstBranch) {
+          setBranchId((prev) => prev || firstBranch.id);
+          setHodBranchId((prev) => prev || firstBranch.id);
+        }
       }
     }
     if (stuRes.ok) setStudentReg(stuRes.data);
@@ -157,13 +163,52 @@ export default function OnboardingPage() {
   function handleCollegeChange(nextCollegeId: string) {
     setCollegeId(nextCollegeId);
     const college = catalog?.colleges.find((c) => c.id === nextCollegeId);
-    if (college) {
-      setUniversityId(college.universityId);
-    }
+    setUniversityId(college ? college.universityId : "");
     setBranchId("");
     setSemesterId("");
     setSectionId("");
   }
+
+  useEffect(() => {
+    if (!catalog || customMode) return;
+    if (collegeId && !filteredColleges.some((c) => c.id === collegeId)) {
+      if (filteredColleges.length === 1) {
+        const only = filteredColleges[0]!;
+        setCollegeId(only.id);
+        setUniversityId(only.universityId);
+      } else {
+        setCollegeId("");
+        setUniversityId("");
+      }
+      setBranchId("");
+      setSemesterId("");
+      setSectionId("");
+    } else if (!collegeId && collegeSearch.trim() && filteredColleges.length === 1) {
+      const only = filteredColleges[0]!;
+      setCollegeId(only.id);
+      setUniversityId(only.universityId);
+      setBranchId("");
+      setSemesterId("");
+      setSectionId("");
+    }
+  }, [catalog, customMode, collegeId, collegeSearch, filteredColleges]);
+
+  useEffect(() => {
+    if (!catalog || customMode) return;
+    if (branchId && !filteredBranches.some((b) => b.id === branchId)) {
+      if (filteredBranches.length === 1) {
+        setBranchId(filteredBranches[0]!.id);
+      } else {
+        setBranchId("");
+      }
+      setSemesterId("");
+      setSectionId("");
+    } else if (!branchId && branchSearch.trim() && filteredBranches.length === 1) {
+      setBranchId(filteredBranches[0]!.id);
+      setSemesterId("");
+      setSectionId("");
+    }
+  }, [catalog, customMode, branchId, branchSearch, filteredBranches]);
 
   function handleSetupLater() {
     if (typeof window !== "undefined") {
@@ -659,6 +704,8 @@ export default function OnboardingPage() {
                             return;
                           }
                           await loadAll();
+                          setCollegeSearch("");
+                          setBranchSearch("");
                           setUniversityId(res.data.university.id);
                           setCollegeId(res.data.college.id);
                           setBranchId(res.data.branch.id);

@@ -1,12 +1,18 @@
 import {
   loadAuthSecrets,
   loadConfig,
+  loadS3Credentials,
   loadSmtpConfig,
   loadWhatsAppSessionMasterKey,
 } from "@smartcampus/config";
 import { createDatabaseClientFromEnv, loadDatabaseEnv } from "@smartcampus/database";
 import { HttpAiServiceAdapter, MagicByteValidationAdapter } from "@smartcampus/ingest";
-import { FileStorageService, LocalFileSystemStorage } from "@smartcampus/storage";
+import {
+  createFetchS3ClientPort,
+  FileStorageService,
+  LocalFileSystemStorage,
+  S3CompatibleStorage,
+} from "@smartcampus/storage";
 import { createApp } from "./app.js";
 import {
   ConsoleFallbackEmailDeliveryAdapter,
@@ -28,6 +34,7 @@ import { createAdminAiRouter } from "./routes/admin-ai.js";
 import { createAdminWhatsAppRouter } from "./routes/admin-whatsapp.js";
 import { createAdminRouter } from "./routes/admin.js";
 import { createApprovalsRouter } from "./routes/approvals.js";
+import { createAssignmentsRouter } from "./routes/assignments.js";
 import { createAssistantRouter } from "./routes/assistant.js";
 import { createAssociationsRouter } from "./routes/associations.js";
 import { createAuthRouter } from "./routes/auth.js";
@@ -117,13 +124,38 @@ function main(): void {
     webOrigin: config.api.webOrigin,
     aiServiceUrl: config.ai.baseUrl,
   });
+  const pushAdapter = FcmPushNotificationAdapter.fromEnv() ?? new NoopPushNotificationAdapter();
   const academicRouter = createAcademicRouter({ prisma, webOrigin: config.api.webOrigin });
-  const timetableRouter = createTimetableRouter({ prisma, webOrigin: config.api.webOrigin });
-
-  const storageAdapter = new LocalFileSystemStorage({
-    quarantineRoot: config.storage.local.quarantineRoot,
-    permanentRoot: config.storage.local.permanentRoot,
+  const timetableRouter = createTimetableRouter({
+    prisma,
+    webOrigin: config.api.webOrigin,
+    pushAdapter,
   });
+
+  const s3Creds = loadS3Credentials();
+  const storageAdapter =
+    config.storage.driver === "s3" && s3Creds
+      ? new S3CompatibleStorage({
+          client: createFetchS3ClientPort({
+            bucket: config.storage.s3.bucket,
+            region: config.storage.s3.region,
+            accessKeyId: s3Creds.accessKeyId,
+            secretAccessKey: s3Creds.secretAccessKey,
+            ...(config.storage.s3.endpoint === undefined
+              ? {}
+              : { endpoint: config.storage.s3.endpoint }),
+            forcePathStyle: config.storage.s3.forcePathStyle,
+          }),
+        })
+      : new LocalFileSystemStorage({
+          quarantineRoot: config.storage.local.quarantineRoot,
+          permanentRoot: config.storage.local.permanentRoot,
+        });
+  if (config.storage.driver === "s3" && !s3Creds) {
+    logger.warn(
+      "STORAGE_DRIVER=s3 configured without S3 credentials; falling back to local storage",
+    );
+  }
   const storageService = new FileStorageService({
     adapter: storageAdapter,
     temporaryTtlHours: config.storage.temporaryTtlHours,
@@ -152,7 +184,6 @@ function main(): void {
     maxUploadBytes: config.storage.maxUploadBytes,
     webOrigin: config.api.webOrigin,
   });
-  const pushAdapter = FcmPushNotificationAdapter.fromEnv() ?? new NoopPushNotificationAdapter();
   const baileysManager = new BaileysWhatsAppManager({
     prisma,
     masterKey: loadWhatsAppSessionMasterKey(),
@@ -182,7 +213,16 @@ function main(): void {
         })
       : baileysManager;
 
-  const libraryRouter = createLibraryRouter({ prisma, webOrigin: config.api.webOrigin });
+  const libraryRouter = createLibraryRouter({
+    prisma,
+    webOrigin: config.api.webOrigin,
+    storage: storageService,
+  });
+  const assignmentsRouter = createAssignmentsRouter({
+    prisma,
+    webOrigin: config.api.webOrigin,
+    pushAdapter,
+  });
   const eventsRouter = createEventsRouter({
     prisma,
     webOrigin: config.api.webOrigin,
@@ -205,6 +245,7 @@ function main(): void {
   const assistantRouter = createAssistantRouter({
     prisma,
     webOrigin: config.api.webOrigin,
+    aiRouter,
   });
   const whatsappWebhookRouter = createWhatsAppWebhookRouter({
     prisma,
@@ -231,6 +272,13 @@ function main(): void {
   const app = createApp({
     serviceName: SERVICE_NAME,
     version: VERSION,
+    capabilities: {
+      storageDriver: config.storage.driver === "s3" && s3Creds ? "s3" : "local",
+      pushFcm: pushAdapter instanceof FcmPushNotificationAdapter,
+      smtpEmail: Boolean(smtpConfig),
+      whatsappCloud: Boolean(metaOtpFallback),
+      ocrEngine: process.env["OCR_ENGINE"]?.trim() || "vision-llm",
+    },
     webOrigin: config.api.webOrigin,
     logLevel: config.logLevel,
     requestIdHeader: config.api.requestIdHeader,
@@ -244,6 +292,7 @@ function main(): void {
       adminAiRouter,
       adminWhatsAppRouter,
       academicRouter,
+      assignmentsRouter,
       timetableRouter,
       filesRouter,
       libraryRouter,

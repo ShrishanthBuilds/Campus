@@ -88,6 +88,7 @@ describe("Notes upload and class-scoped search restrictions", () => {
     for (const role of ["student", "hod"] as const) {
       const app = createApp({
         serviceName: "notes-test",
+        version: "0.1.0",
         webOrigin: "http://localhost:3000",
         sessionMiddleware: fakeSessionMiddleware(role) as never,
         routers: [
@@ -127,6 +128,7 @@ describe("Notes upload and class-scoped search restrictions", () => {
     let capturedWhere: unknown = null;
     const app = createApp({
       serviceName: "notes-scope-test",
+      version: "0.1.0",
       webOrigin: "http://localhost:3000",
       sessionMiddleware: fakeSessionMiddleware("student") as never,
       routers: [

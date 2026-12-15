@@ -177,6 +177,7 @@ describeWithDatabase("Phase 4 file intelligence pipeline (database)", () => {
   });
 
   it("renames, promotes, detects exact duplicates, tracks versions, and streams authenticated content", async () => {
+    const teacherToken = await bearerFor(fixture.teacherId);
     const studentToken = await bearerFor(fixture.studentId);
     const otherStudentToken = await bearerFor(fixture.otherStudentId);
 
@@ -198,7 +199,15 @@ describeWithDatabase("Phase 4 file intelligence pipeline (database)", () => {
     };
 
     const v1Bytes = Buffer.from("%PDF-1.7\nModule 1 content v1", "ascii");
-    const v1Res = await uploadFile(studentToken, "IMG_001.pdf", v1Bytes, "application/pdf");
+    const studentBlocked = await uploadFile(
+      studentToken,
+      "IMG_001.pdf",
+      v1Bytes,
+      "application/pdf",
+    );
+    assert.equal(studentBlocked.status, 403);
+
+    const v1Res = await uploadFile(teacherToken, "IMG_001.pdf", v1Bytes, "application/pdf");
     assert.equal(v1Res.status, 201);
     const v1Body = (await v1Res.json()) as {
       data: {
@@ -212,7 +221,7 @@ describeWithDatabase("Phase 4 file intelligence pipeline (database)", () => {
     assert.equal(v1Body.data.file.version, 1);
 
     // Exact duplicate is rejected
-    const dupRes = await uploadFile(studentToken, "copy.pdf", v1Bytes, "application/pdf");
+    const dupRes = await uploadFile(teacherToken, "copy.pdf", v1Bytes, "application/pdf");
     assert.equal(dupRes.status, 422);
     const dupBody = (await dupRes.json()) as {
       data: { duplicateOfFileId?: string; file: { rejectionReason: string } };
@@ -222,7 +231,7 @@ describeWithDatabase("Phase 4 file intelligence pipeline (database)", () => {
 
     // Updated content for same subject + module + category increments version
     const v2Bytes = Buffer.from("%PDF-1.7\nModule 1 content v2 updated", "ascii");
-    const v2Res = await uploadFile(studentToken, "IMG_002.pdf", v2Bytes, "application/pdf");
+    const v2Res = await uploadFile(teacherToken, "IMG_002.pdf", v2Bytes, "application/pdf");
     assert.equal(v2Res.status, 201);
     const v2Body = (await v2Res.json()) as {
       data: { file: { version: number; parentFileId: string } };
@@ -336,7 +345,7 @@ describeWithDatabase("Phase 4 file intelligence pipeline (database)", () => {
 
     const remainingQuarantine = await storageAdapter.listQuarantine(new Date(Date.now() + 60_000));
     assert.equal(
-      remainingQuarantine.some((k) => k.includes("outage")),
+      remainingQuarantine.some((obj) => obj.key.includes("outage")),
       false,
     );
   });

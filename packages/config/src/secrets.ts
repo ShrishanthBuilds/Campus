@@ -79,3 +79,15 @@ export function loadSmtpConfig(source: NodeJS.ProcessEnv = process.env): SmtpCon
     from,
   };
 }
+
+export interface S3Credentials {
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+}
+
+export function loadS3Credentials(source: NodeJS.ProcessEnv = process.env): S3Credentials | null {
+  const accessKeyId = readNonEmpty(source, "STORAGE_S3_ACCESS_KEY_ID");
+  const secretAccessKey = readNonEmpty(source, "STORAGE_S3_SECRET_ACCESS_KEY");
+  if (!accessKeyId || !secretAccessKey) return null;
+  return { accessKeyId, secretAccessKey };
+}

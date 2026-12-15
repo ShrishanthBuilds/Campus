@@ -20,7 +20,7 @@ export interface ListVisibleTimetableOptions {
 
 const DEFAULT_LIMIT = 200;
 
-const TIMETABLE_SELECT = {
+export const TIMETABLE_SELECT = {
   id: true,
   sectionId: true,
   subjectId: true,

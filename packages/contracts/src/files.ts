@@ -36,6 +36,7 @@ export interface FileRecordDto {
   readonly branchId: string | null;
   readonly semesterId: string | null;
   readonly subjectId: string | null;
+  readonly classId?: string | null;
   readonly moduleName: string | null;
   readonly category: string | null;
   readonly version: number;
@@ -61,7 +62,7 @@ export interface FileReviewDecisionRequest {
 }
 
 export interface LibraryResourceDto extends FileRecordDto {
-  readonly uploadedByName: string;
+  readonly uploadedByName: string | null;
   readonly summary: string | null;
   readonly isBookmarked: boolean;
   readonly subjectName: string | null;

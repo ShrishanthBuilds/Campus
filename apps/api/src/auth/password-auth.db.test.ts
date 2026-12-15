@@ -44,7 +44,6 @@ describeWithDatabase("password auth & reset flow (database)", () => {
     const app = createApp({
       serviceName: "api-password-auth-test",
       version: "0.1.0",
-      nodeEnv: "test",
       logLevel: "error",
       webOrigin: "http://localhost:3000",
       requestIdHeader: "x-request-id",
@@ -119,6 +118,23 @@ describeWithDatabase("password auth & reset flow (database)", () => {
       body: JSON.stringify({ email, password: "StrongPassword123!" }),
     });
     assert.equal(goodLogin.status, 200);
+
+    const dupReg = await fetch(`${baseUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Duplicate Tester",
+        email,
+        password: "StrongPassword123!",
+      }),
+    });
+    assert.equal(dupReg.status, 409);
+    const dupBody = (await dupReg.json()) as {
+      ok: false;
+      error: { code: string; message: string };
+    };
+    assert.equal(dupBody.ok, false);
+    assert.equal(dupBody.error.code, "CONFLICT");
   });
 
   it("prompts Google-only users to sign in with Google or reset password, and supports email reset", async () => {

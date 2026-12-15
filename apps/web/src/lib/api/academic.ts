@@ -1,11 +1,15 @@
 import type {
   ApiResult,
+  AssignmentDto,
+  AssignmentSubmissionDto,
+  CreateAssignmentRequest,
   CurrentAndNextClassPayload,
   EventDto,
   EventTypeDto,
   FileIngestionOutcomePayload,
   FileRecordDto,
   FileReviewDecisionRequest,
+  GradeSubmissionRequest,
   LibraryResourceDto,
   NotificationDto,
   NotificationPreferenceDto,
@@ -13,6 +17,7 @@ import type {
   PendingStudentVerificationItem,
   PendingTeacherApprovalItem,
   RelevantResourcesPayload,
+  SubmitAssignmentRequest,
   TimetableCellDto,
   TimetableVersionDto,
   UpdateResourceMetadataRequest,
@@ -283,6 +288,75 @@ export function approveEvent(id: string): Promise<ApiResult<{ event: EventDto }>
     method: "POST",
     body: JSON.stringify({}),
   });
+}
+
+export function deleteEvent(id: string): Promise<ApiResult<{ deleted: boolean; id: string }>> {
+  return apiRequest<{ deleted: boolean; id: string }>(`/events/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function deleteLibraryResource(
+  id: string,
+): Promise<ApiResult<{ deleted: boolean; id: string }>> {
+  return apiRequest<{ deleted: boolean; id: string }>(
+    `/library/resources/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function fetchAssignments(): Promise<ApiResult<{ assignments: AssignmentDto[] }>> {
+  return apiRequest<{ assignments: AssignmentDto[] }>("/assignments");
+}
+
+export function createAssignment(
+  body: CreateAssignmentRequest,
+): Promise<ApiResult<{ assignment: AssignmentDto }>> {
+  return apiRequest<{ assignment: AssignmentDto }>("/assignments", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteAssignment(id: string): Promise<ApiResult<{ deleted: boolean; id: string }>> {
+  return apiRequest<{ deleted: boolean; id: string }>(`/assignments/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function submitAssignment(
+  id: string,
+  body: SubmitAssignmentRequest,
+): Promise<ApiResult<{ submission: AssignmentSubmissionDto }>> {
+  return apiRequest<{ submission: AssignmentSubmissionDto }>(
+    `/assignments/${encodeURIComponent(id)}/submit`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export function fetchAssignmentSubmissions(
+  id: string,
+): Promise<ApiResult<{ submissions: AssignmentSubmissionDto[] }>> {
+  return apiRequest<{ submissions: AssignmentSubmissionDto[] }>(
+    `/assignments/${encodeURIComponent(id)}/submissions`,
+  );
+}
+
+export function gradeAssignmentSubmission(
+  assignmentId: string,
+  submissionId: string,
+  body: GradeSubmissionRequest,
+): Promise<ApiResult<{ submission: AssignmentSubmissionDto }>> {
+  return apiRequest<{ submission: AssignmentSubmissionDto }>(
+    `/assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(submissionId)}/grade`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 export function fetchNotifications(

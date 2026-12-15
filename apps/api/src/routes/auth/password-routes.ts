@@ -71,26 +71,6 @@ export function registerPasswordRoutes(router: Router, ctx: AuthRouteContext): v
           now,
         });
       } catch (err) {
-        if (
-          err instanceof PasswordAuthError &&
-          (err.reason === "email_exists" || err.reason === "google_account_exists")
-        ) {
-          const signInUrl = `${options.webOrigin.replace(/\/$/, "")}/signin`;
-          await emailDelivery.sendPasswordResetEmail({
-            to: body.email.trim().toLowerCase(),
-            name: body.name.trim(),
-            resetUrl: signInUrl,
-            expiresInMinutes: 15,
-          });
-          res.status(202).json(
-            success({
-              registered: false,
-              message:
-                "If this email is eligible, registration instructions have been sent. Please check your inbox.",
-            }),
-          );
-          return;
-        }
         mapPasswordAuthError(err);
       }
 

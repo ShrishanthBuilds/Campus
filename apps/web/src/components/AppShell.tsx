@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import {
   fetchCurrentUser,
   fetchNotificationPreferences,
   fetchNotifications,
+  logoutSession,
   recordGuestVisit,
   updateNotificationPreferences,
 } from "../lib/api";
@@ -31,9 +32,33 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [reminderHours, setReminderHours] = useState(24);
   const [pushEnabled, setPushEnabled] = useState(true);
   const [prefsSaved, setPrefsSaved] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   const isFullPageAuth = pathname === "/signin" || pathname === "/reset-password";
   const isNotificationsTab = pathname.startsWith("/notifications");
+
+  useEffect(() => {
+    setProfileMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProfileMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profileMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -127,38 +152,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [pathname, isFullPageAuth]);
 
-  useEffect(() => {
-    function handleButtonWave(e: PointerEvent) {
-      const target = e.target as HTMLElement | null;
-      const btn = target?.closest?.(
-        ".btn, .sc-choice-card, .sc-segmented__tab",
-      ) as HTMLElement | null;
-      if (!btn || (btn as HTMLButtonElement).disabled) return;
-
-      const rect = btn.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      const maxX = Math.max(x, rect.width - x);
-      const maxY = Math.max(y, rect.height - y);
-      const diameter = Math.hypot(maxX, maxY) * 2.1;
-
-      const wave = document.createElement("span");
-      wave.className = "sc-btn-wave";
-      wave.style.width = `${diameter}px`;
-      wave.style.height = `${diameter}px`;
-      wave.style.left = `${x}px`;
-      wave.style.top = `${y}px`;
-      btn.appendChild(wave);
-
-      const cleanup = () => wave.remove();
-      wave.addEventListener("animationend", cleanup, { once: true });
-      window.setTimeout(cleanup, 650);
-    }
-
-    document.addEventListener("pointerdown", handleButtonWave);
-    return () => document.removeEventListener("pointerdown", handleButtonWave);
-  }, []);
-
   async function handleSaveTopbarPrefs(e: FormEvent) {
     e.preventDefault();
     setPrefsSaved(false);
@@ -172,6 +165,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }
 
+  async function handleSignOut() {
+    setProfileMenuOpen(false);
+    await logoutSession();
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("sc_pending_teacher_choice");
+      sessionStorage.removeItem("sc_onboarding_deferred");
+      sessionStorage.removeItem("sc_guest_demo");
+      window.dispatchEvent(new CustomEvent("sc-auth-changed"));
+    }
+    router.replace("/signin");
+  }
+
   if (isFullPageAuth) {
     return <main className="sc-fullpage-main">{children}</main>;
   }
@@ -183,37 +188,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         { href: "/events", label: "Events" },
         { href: "/timetable", label: "Timetable" },
         { href: "/assignments", label: "Assignments" },
-        { href: "/signin", label: "Login" },
       ]
     : user.role === "admin"
       ? [
           { href: "/", label: "Admin Home" },
           { href: "/admin/users", label: "Users" },
           { href: "/admin/whatsapp", label: "WhatsApp" },
-          { href: "/approvals", label: "Approvals" },
+          { href: "/events", label: "Events" },
           { href: "/assistant", label: "AI Bot" },
-          {
-            href: "/notifications",
-            label: "Notifications",
-            badge: unreadCount > 0 ? unreadCount : undefined,
-          },
-          { href: "/profile", label: "Profile" },
-          { href: "/settings", label: "Settings" },
         ]
       : user.role === "hod"
         ? [
             { href: "/", label: "Home" },
+            { href: "/notes", label: "Notes" },
             { href: "/events", label: "Events" },
-            { href: "/associations", label: "Associations" },
-            { href: "/approvals", label: "Approvals" },
+            { href: "/timetable", label: "Timetable" },
             { href: "/assistant", label: "AI Bot" },
-            {
-              href: "/notifications",
-              label: "Notifications",
-              badge: unreadCount > 0 ? unreadCount : undefined,
-            },
-            { href: "/profile", label: "Profile" },
-            { href: "/settings", label: "Settings" },
           ]
         : user.role === "teacher"
           ? [
@@ -221,48 +211,17 @@ export function AppShell({ children }: { children: ReactNode }) {
               { href: "/notes", label: "Notes" },
               { href: "/events", label: "Events" },
               { href: "/timetable", label: "Timetable" },
-              { href: "/associations", label: "Associations" },
-              { href: "/approvals", label: "Approvals" },
+              { href: "/assignments", label: "Assignments" },
               { href: "/assistant", label: "AI Bot" },
-              {
-                href: "/notifications",
-                label: "Notifications",
-                badge: unreadCount > 0 ? unreadCount : undefined,
-              },
-              { href: "/profile", label: "Profile" },
-              { href: "/settings", label: "Settings" },
             ]
-          : user.role === "cr"
-            ? [
-                { href: "/", label: "Home" },
-                { href: "/notes", label: "Notes" },
-                { href: "/events", label: "Events" },
-                { href: "/timetable", label: "Timetable" },
-                { href: "/assignments", label: "Assignments" },
-                { href: "/assistant", label: "AI Bot" },
-                {
-                  href: "/notifications",
-                  label: "Notifications",
-                  badge: unreadCount > 0 ? unreadCount : undefined,
-                },
-                { href: "/profile", label: "Profile" },
-                { href: "/settings", label: "Settings" },
-              ]
-            : [
-                { href: "/", label: "Home" },
-                { href: "/notes", label: "Notes" },
-                { href: "/events", label: "Events" },
-                { href: "/timetable", label: "Timetable" },
-                { href: "/assignments", label: "Assignments" },
-                { href: "/assistant", label: "AI Bot" },
-                {
-                  href: "/notifications",
-                  label: "Notifications",
-                  badge: unreadCount > 0 ? unreadCount : undefined,
-                },
-                { href: "/profile", label: "Profile" },
-                { href: "/settings", label: "Settings" },
-              ];
+          : [
+              { href: "/", label: "Home" },
+              { href: "/notes", label: "Notes" },
+              { href: "/events", label: "Events" },
+              { href: "/timetable", label: "Timetable" },
+              { href: "/assignments", label: "Assignments" },
+              { href: "/assistant", label: "AI Bot" },
+            ];
 
   const isVerifiedTeacher =
     user !== null &&
@@ -372,53 +331,189 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             {user ? (
               <>
-                <Link
-                  href="/profile"
+                <div
                   className="row"
-                  title="Edit Profile & Photo"
-                  style={{
-                    alignItems: "center",
-                    gap: "0.55rem",
-                    textDecoration: "none",
-                    color: "inherit",
-                  }}
+                  style={{ alignItems: "center", gap: "0.5rem", position: "relative" }}
                 >
-                  {user.photoUrl ? (
-                    <img
-                      src={user.photoUrl}
-                      alt={user.name}
-                      width={30}
-                      height={30}
-                      referrerPolicy="no-referrer"
+                  {(user.role === "hod" || user.role === "teacher" || user.role === "admin") && (
+                    <Link
+                      href="/approvals"
+                      className="btn btn--secondary"
                       style={{
-                        borderRadius: "999px",
-                        objectFit: "cover",
-                        border: "1px solid var(--border)",
-                      }}
-                    />
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      style={{
-                        width: "30px",
-                        height: "30px",
-                        borderRadius: "999px",
-                        background: "linear-gradient(135deg, #4f46e5, #0ea5e9)",
-                        color: "#fff",
-                        fontSize: "0.8rem",
-                        fontWeight: 700,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
+                        minHeight: "34px",
+                        padding: "0.3rem 0.75rem",
+                        fontSize: "0.82rem",
                       }}
                     >
-                      {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
-                    </span>
+                      Approvals
+                    </Link>
                   )}
-                  <span style={{ fontSize: "0.86rem", fontWeight: 600 }}>
-                    {user.name || user.email}
-                  </span>
-                </Link>
+
+                  <Link
+                    href="/notifications"
+                    aria-label="Notifications"
+                    className="btn btn--secondary"
+                    style={{
+                      minHeight: "34px",
+                      padding: "0.3rem 0.65rem",
+                      fontSize: "0.82rem",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                    }}
+                  >
+                    <svg
+                      width={16}
+                      height={16}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.8}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                    </svg>
+                    {unreadCount > 0 ? (
+                      <span
+                        className="badge badge--ok"
+                        style={{
+                          minHeight: "18px",
+                          padding: "0 6px",
+                          fontSize: "0.7rem",
+                          borderRadius: "999px",
+                        }}
+                      >
+                        {unreadCount}
+                      </span>
+                    ) : null}
+                  </Link>
+
+                  <div ref={profileMenuRef} style={{ position: "relative" }}>
+                    <button
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded={profileMenuOpen}
+                      onClick={() => setProfileMenuOpen((v) => !v)}
+                      className="btn btn--secondary"
+                      style={{
+                        minHeight: "34px",
+                        padding: "0.25rem 0.6rem 0.25rem 0.35rem",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.45rem",
+                        borderRadius: "999px",
+                      }}
+                    >
+                      {user.photoUrl ? (
+                        <img
+                          src={user.photoUrl}
+                          alt={user.name}
+                          width={26}
+                          height={26}
+                          referrerPolicy="no-referrer"
+                          style={{
+                            borderRadius: "999px",
+                            objectFit: "cover",
+                            border: "1px solid var(--border)",
+                          }}
+                        />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: "26px",
+                            height: "26px",
+                            borderRadius: "999px",
+                            background: "linear-gradient(135deg, #4f46e5, #0ea5e9)",
+                            color: "#fff",
+                            fontSize: "0.76rem",
+                            fontWeight: 700,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span style={{ fontSize: "0.84rem", fontWeight: 600 }}>
+                        {user.name || user.email}
+                      </span>
+                      <span aria-hidden="true" style={{ fontSize: "0.75rem", opacity: 0.85 }}>
+                        ▾
+                      </span>
+                    </button>
+
+                    {profileMenuOpen && (
+                      <div
+                        role="menu"
+                        className="card stack"
+                        style={{
+                          position: "absolute",
+                          right: 0,
+                          top: "calc(100% + 8px)",
+                          minWidth: "190px",
+                          padding: "0.45rem",
+                          gap: "0.25rem",
+                          zIndex: 80,
+                          backdropFilter: "blur(16px)",
+                        }}
+                      >
+                        <Link
+                          role="menuitem"
+                          href="/profile"
+                          className="btn btn--ghost"
+                          style={{ justifyContent: "flex-start", width: "100%" }}
+                          onClick={() => setProfileMenuOpen(false)}
+                        >
+                          Profile
+                        </Link>
+                        {(user.role === "hod" ||
+                          user.role === "teacher" ||
+                          user.role === "cr" ||
+                          user.role === "admin") && (
+                          <Link
+                            role="menuitem"
+                            href="/associations"
+                            className="btn btn--ghost"
+                            style={{ justifyContent: "flex-start", width: "100%" }}
+                            onClick={() => setProfileMenuOpen(false)}
+                          >
+                            Associations
+                          </Link>
+                        )}
+                        <Link
+                          role="menuitem"
+                          href="/settings"
+                          className="btn btn--ghost"
+                          style={{ justifyContent: "flex-start", width: "100%" }}
+                          onClick={() => setProfileMenuOpen(false)}
+                        >
+                          Settings
+                        </Link>
+                        <hr
+                          style={{
+                            border: "none",
+                            borderTop: "1px solid var(--border)",
+                            margin: "0.2rem 0",
+                          }}
+                        />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="btn btn--danger"
+                          style={{ justifyContent: "flex-start", width: "100%" }}
+                          onClick={handleSignOut}
+                        >
+                          Sign Out
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
                 {isNotificationsTab ? (
                   <form className="sc-reminder-mini" onSubmit={handleSaveTopbarPrefs}>
                     <span className="muted">Remind</span>
@@ -456,10 +551,18 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </form>
                 ) : null}
               </>
-            ) : null}
+            ) : (
+              <Link
+                href="/signin"
+                className="btn sc-btn-primary"
+                style={{ minHeight: "36px", padding: "0.35rem 1rem", fontSize: "0.86rem" }}
+              >
+                Sign In
+              </Link>
+            )}
           </div>
         </header>
-        <div key={pathname} className="app-main__inner sc-page-transition" style={{ paddingBottom: "5.25rem" }}>
+        <div className="app-main__inner sc-page-transition" style={{ paddingBottom: "5.25rem" }}>
           {children}
         </div>
       </main>

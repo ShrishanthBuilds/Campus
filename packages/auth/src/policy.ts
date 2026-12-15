@@ -176,6 +176,7 @@ export const ROLE_POLICIES: Readonly<Record<Role, readonly PolicyRule[]>> = {
     { capability: "notes.write", scope: "enrolled" },
     { capability: "files.write", scope: "enrolled" },
     { capability: "events.read", scope: "enrolled" },
+    { capability: "events.write", scope: "enrolled" },
   ],
   student: [
     { capability: "branches.read", scope: "branch" },

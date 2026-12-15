@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AppShell } from "./AppShell";
 
@@ -34,7 +34,7 @@ vi.mock("../lib/api", () => ({
 }));
 
 describe("AppShell", () => {
-  it("renders Profile and Settings in navigation and omits Registration from main menu", async () => {
+  it("renders top-right Approvals, Notifications, and Profile dropdown while keeping bottom dock clean", async () => {
     render(
       <AppShell>
         <div>Dashboard Child</div>
@@ -42,10 +42,15 @@ describe("AppShell", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText("Profile").length).toBeGreaterThan(0);
+      expect(screen.getByText("Approvals")).toBeInTheDocument();
     });
-    expect(screen.getAllByText("Settings").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Associations").length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("Notifications")).toBeInTheDocument();
+    const profileBtn = screen.getByRole("button", { name: /CSE HOD/i });
+    fireEvent.click(profileBtn);
+    expect(screen.getByRole("menuitem", { name: "Profile" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Associations" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Sign Out" })).toBeInTheDocument();
     expect(screen.queryByText("Registration")).not.toBeInTheDocument();
     expect(screen.getByText("Dashboard Child")).toBeInTheDocument();
   });

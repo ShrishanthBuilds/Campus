@@ -2,12 +2,19 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
+function resolveServerApiBase(): string {
+  const raw =
+    process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:4010";
+  return raw.replace("://localhost:", "://127.0.0.1:").replace(/\/+$/, "");
+}
+
 export async function GET() {
-  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
+  const apiBase = resolveServerApiBase();
   try {
     const upstream = await fetch(`${apiBase}/auth/google/start?surface=web&format=json`, {
       method: "GET",
       cache: "no-store",
+      signal: AbortSignal.timeout(8000),
     });
 
     const payload = await upstream.json();

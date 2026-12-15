@@ -5,9 +5,9 @@ export function apiBaseUrl(): string {
     return process.env.NEXT_PUBLIC_API_BASE_URL;
   }
   if (typeof window !== "undefined" && window.location.hostname === "127.0.0.1") {
-    return "http://127.0.0.1:4000";
+    return "http://127.0.0.1:4010";
   }
-  return "http://localhost:4000";
+  return "http://localhost:4010";
 }
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {

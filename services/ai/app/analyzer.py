@@ -10,7 +10,7 @@ from typing import Any, Protocol
 import httpx
 from starlette.concurrency import run_in_threadpool
 
-from app.extractors import extract_document
+from app.extractors import extract_document, extract_pdf_first_image_b64
 from app.schemas import (
     AcademicContext,
     AnalyzeDocumentRequest,
@@ -426,10 +426,19 @@ async def analyze_document_with_adapter(
     )
 
     image_b64 = request.content_base64 if request.kind == "image" else None
+    effective_mime = request.mime_type
+    if image_b64 is None and request.kind == "pdf" and not extraction.text.strip():
+        scanned = await run_in_threadpool(
+            extract_pdf_first_image_b64,
+            raw_bytes,
+            request.initial_pdf_pages,
+        )
+        if scanned is not None:
+            image_b64, effective_mime = scanned
     result = await adapter.analyze(
         ProviderAnalysisInput(
             filename=request.filename,
-            mime_type=request.mime_type,
+            mime_type=effective_mime,
             extracted_text=extraction.text,
             context=request.context,
             image_base64=image_b64,

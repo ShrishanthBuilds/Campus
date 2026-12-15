@@ -68,7 +68,10 @@ function SignInContent() {
                 <h1 className="card__title" style={{ margin: 0, fontSize: "1.35rem" }}>
                   Campus
                 </h1>
-                <p className="muted" style={{ margin: 0, fontSize: "0.82rem", letterSpacing: "0.04em" }}>
+                <p
+                  className="muted"
+                  style={{ margin: 0, fontSize: "0.82rem", letterSpacing: "0.04em" }}
+                >
                   AI-POWERED COLLABORATION
                 </p>
               </div>

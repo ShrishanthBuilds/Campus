@@ -12,6 +12,7 @@ import {
 import type { FileStorageService } from "@smartcampus/storage";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireCapability, type AuthenticatedRequest } from "../authz/authorize.js";
+import { getCrClassIds, getTeacherClassIds } from "../lib/class-scope.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../lib/errors.js";
 import { validate, validated } from "../lib/validation.js";
 import { toFileRecordDto, type IngestionPipelineService } from "../services/ingestion.js";
@@ -73,6 +74,32 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
         typeof (req.body as { branchId?: unknown })?.branchId === "string"
           ? (req.body as { branchId: string }).branchId
           : undefined;
+      const rawClassId =
+        typeof (req.body as { classId?: unknown })?.classId === "string"
+          ? (req.body as { classId: string }).classId
+          : undefined;
+
+      let resolvedClassId = rawClassId;
+      if (principal.role === "cr") {
+        const crClassIds = await getCrClassIds(options.prisma, principal.userId);
+        if (crClassIds.length === 0) {
+          throw new ForbiddenError("CR is not assigned to any class.");
+        }
+        if (resolvedClassId === undefined) {
+          if (crClassIds.length === 1) {
+            resolvedClassId = crClassIds[0]!;
+          } else {
+            throw new ForbiddenError("CR must specify their assigned classId.");
+          }
+        } else if (!crClassIds.includes(resolvedClassId)) {
+          throw new ForbiddenError("CR can only upload notes for their own assigned class.");
+        }
+      } else if (principal.role === "teacher" && resolvedClassId !== undefined) {
+        const teacherClassIds = await getTeacherClassIds(options.prisma, principal.userId);
+        if (!teacherClassIds.includes(resolvedClassId)) {
+          throw new ForbiddenError("Teachers can only upload notes for classes they manage.");
+        }
+      }
 
       const outcome = await options.ingestion.ingest(
         principal,
@@ -86,6 +113,14 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
           ...(req.ip === undefined ? {} : { ipAddress: req.ip }),
         },
       );
+
+      if (resolvedClassId && outcome.file?.id) {
+        await options.prisma.file.update({
+          where: { id: outcome.file.id },
+          data: { classId: resolvedClassId },
+        });
+        (outcome.file as { classId?: string | null }).classId = resolvedClassId;
+      }
 
       if (outcome.outcome === "rejected") {
         res.status(422).json(success(outcome));

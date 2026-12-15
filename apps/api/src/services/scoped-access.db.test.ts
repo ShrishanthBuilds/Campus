@@ -28,6 +28,36 @@ describeWithDatabase("scoped access", () => {
   before(async () => {
     prisma = createDatabaseClient({ connectionString: testDatabaseUrl as string });
     fixture = await createTestFixture(prisma);
+    const assoc = await prisma.association.create({
+      data: {
+        name: "Scoped Access Assoc",
+        collegeId: fixture.collegeId,
+        hodId: fixture.hodId,
+      },
+    });
+    const assocClass = await prisma.associationClass.create({
+      data: {
+        associationId: assoc.id,
+        name: "CSE-A",
+        collegeId: fixture.collegeId,
+        branchId: fixture.branchAlphaId,
+        semesterId: fixture.semesterAlphaId,
+        teacherId: fixture.teacherId,
+        inviteCode: `SA${Date.now().toString().slice(-6)}`,
+      },
+    });
+    await prisma.classMembership.create({
+      data: {
+        classId: assocClass.id,
+        studentId: fixture.studentId,
+        status: "active",
+        joinedVia: "invite_link",
+      },
+    });
+    await prisma.event.updateMany({
+      where: { id: { in: [fixture.eventUpcomingId, fixture.eventBranchWideId] } },
+      data: { classId: assocClass.id },
+    });
     admin = await resolvePrincipal(prisma, fixture.adminId);
     hod = await resolvePrincipal(prisma, fixture.hodId);
     teacher = await resolvePrincipal(prisma, fixture.teacherId);

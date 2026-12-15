@@ -4,6 +4,12 @@ export const dynamic = "force-dynamic";
 
 const ALLOWED_ACTIONS = new Set(["login", "register", "forgot-password", "reset-password"]);
 
+function resolveServerApiBase(): string {
+  const raw =
+    process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:4010";
+  return raw.replace("://localhost:", "://127.0.0.1:").replace(/\/+$/, "");
+}
+
 export async function POST(request: Request, context: { params: Promise<{ action: string }> }) {
   const { action } = await context.params;
   if (!ALLOWED_ACTIONS.has(action)) {
@@ -13,7 +19,7 @@ export async function POST(request: Request, context: { params: Promise<{ action
     );
   }
 
-  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
+  const apiBase = resolveServerApiBase();
   const body = await request.text();
 
   try {
@@ -24,6 +30,7 @@ export async function POST(request: Request, context: { params: Promise<{ action
       },
       body,
       cache: "no-store",
+      signal: AbortSignal.timeout(8000),
     });
 
     const payload = await upstream.json();

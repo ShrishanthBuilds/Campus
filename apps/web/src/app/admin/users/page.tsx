@@ -158,9 +158,13 @@ export default function AdminUsersPage() {
         setDeptUser((prev) =>
           prev ? (usersRes.data.users.find((u) => u.id === prev.id) ?? null) : null,
         );
-      } else {
+      } else if (current.data.user.id.startsWith("preview-")) {
         setUsingLocalList(true);
         setUsers(loadPreviewAdminUsers());
+      } else {
+        setUsingLocalList(false);
+        setUsers([]);
+        setError(usersRes.error.message);
       }
       if (catRes.ok) setCatalog(catRes.data);
       if (telRes.ok) setTelemetry(telRes.data);

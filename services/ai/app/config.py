@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     ai_provider: str | None = Field(default=None)
     ai_model: str | None = Field(default=None)
     ai_api_key: str | None = Field(default=None)
+    ocr_engine: str | None = Field(default=None)
     default_gemini_model: str = Field(default="gemini-2.5-flash")
     default_anthropic_model: str = Field(default="claude-3-5-sonnet-latest")
     default_openai_compat_model: str = Field(default="llama-3.3-70b-versatile")

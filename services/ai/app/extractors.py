@@ -7,15 +7,24 @@ Corrupted or encrypted files raise ``ExtractionError`` with a clear reason.
 
 from __future__ import annotations
 
+import base64
+import contextlib
 import io
+import os
+import re
+import shutil
+import subprocess
+import tempfile
 import zipfile
 from dataclasses import dataclass
 
 from docx import Document as DocxDocument
 from openpyxl import load_workbook
+from PIL import Image
 from pptx import Presentation
 from pypdf import PdfReader
 
+from app.config import get_settings
 from app.schemas import UploadKind
 
 
@@ -193,6 +202,104 @@ def extract_text(data: bytes) -> ExtractionResult:
     )
 
 
+def _run_ocr_on_image_bytes(image_bytes: bytes) -> str:
+    """Run local Tesseract OCR on image bytes when OCR_ENGINE is enabled and available."""
+    settings = get_settings()
+    engine = (settings.ocr_engine or "").strip().lower()
+    if engine in {"none", "off", "disabled"}:
+        return ""
+    tesseract_bin = shutil.which("tesseract")
+    if not tesseract_bin:
+        return ""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            rgb = img.convert("RGB")
+            buf = io.BytesIO()
+            rgb.save(buf, format="PNG")
+            png_bytes = buf.getvalue()
+    except Exception:
+        return ""
+
+    tmp_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            tmp.write(png_bytes)
+            tmp_path = tmp.name
+        proc = subprocess.run(
+            [tesseract_bin, tmp_path, "stdout", "--psm", "6"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else ""
+    except Exception:
+        return ""
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+
+
+def extract_pdf_first_image_b64(data: bytes, max_pages: int = 3) -> tuple[str, str] | None:
+    """Return base64 PNG/JPEG data and mime type of the first embedded PDF image, if any."""
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        for page in reader.pages[:max_pages]:
+            images = getattr(page, "images", None) or []
+            for img_file in images:
+                raw = getattr(img_file, "data", b"")
+                if not raw:
+                    continue
+                name = str(getattr(img_file, "name", "")).lower()
+                mime = "image/png" if name.endswith(".png") else "image/jpeg"
+                return base64.b64encode(raw).decode("ascii"), mime
+    except Exception:
+        return None
+    return None
+
+
+def _extract_legacy_ole2_text(data: bytes) -> ExtractionResult:
+    """Extract readable ASCII and UTF-16LE text runs from legacy .doc/.xls/.ppt OLE2 binaries."""
+    if not data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return ExtractionResult(text="", pages_extracted=0, total_pages=None, has_more_pages=False)
+
+    segments: list[str] = []
+    # UTF-16LE strings commonly used in Word/PowerPoint/Excel binary streams
+    try:
+        utf16_raw = data.decode("utf-16-le", errors="ignore")
+        for match in re.finditer(r"[A-Za-z0-9][A-Za-z0-9 ,.;:!?()/_\-\n]{5,}", utf16_raw):
+            cleaned = " ".join(match.group(0).split())
+            if len(cleaned) >= 6:
+                segments.append(cleaned)
+    except Exception:
+        pass
+
+    # Fallback ASCII printable sequences
+    ascii_raw = data.decode("latin-1", errors="ignore")
+    for match in re.finditer(r"[A-Za-z0-9][A-Za-z0-9 ,.;:!?()/_\-]{7,}", ascii_raw):
+        cleaned = " ".join(match.group(0).split())
+        if len(cleaned) >= 8 and not cleaned.startswith(
+            ("Root Entry", "WordDocument", "SummaryInfo")
+        ):
+            segments.append(cleaned)
+
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for seg in segments:
+        key = seg.lower()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(seg)
+    combined = "\n".join(deduped[:150]).strip()
+    return ExtractionResult(
+        text=combined,
+        pages_extracted=1 if combined else 0,
+        total_pages=1 if combined else None,
+        has_more_pages=False,
+    )
+
+
 def extract_document(
     data: bytes,
     kind: UploadKind,
@@ -204,7 +311,28 @@ def extract_document(
 
     lower_name = filename.lower()
     if kind == "pdf":
-        return extract_pdf_pages(data, start_page=start_page, max_pages=max_pages)
+        result = extract_pdf_pages(data, start_page=start_page, max_pages=max_pages)
+        if not result.text.strip():
+            # Attempt local OCR on embedded page images for scanned PDFs when available
+            try:
+                reader = PdfReader(io.BytesIO(data))
+                ocr_chunks: list[str] = []
+                end_page = min(len(reader.pages), start_page + max_pages)
+                for idx in range(start_page, end_page):
+                    for img_file in getattr(reader.pages[idx], "images", None) or []:
+                        ocr_text = _run_ocr_on_image_bytes(getattr(img_file, "data", b""))
+                        if ocr_text:
+                            ocr_chunks.append(f"--- Page {idx + 1} (OCR) ---\n{ocr_text}")
+                if ocr_chunks:
+                    return ExtractionResult(
+                        text="\n\n".join(ocr_chunks),
+                        pages_extracted=result.pages_extracted,
+                        total_pages=result.total_pages,
+                        has_more_pages=result.has_more_pages,
+                    )
+            except Exception:
+                pass
+        return result
     if kind == "word_document" and lower_name.endswith(".docx"):
         return extract_docx(data)
     if kind == "spreadsheet" and lower_name.endswith(".xlsx"):
@@ -214,8 +342,13 @@ def extract_document(
     if kind == "text":
         return extract_text(data)
     if kind == "image":
-        # Images require OCR/multimodal vision; return empty text so the AI/OCR adapter handles it.
-        return ExtractionResult(text="", pages_extracted=1, total_pages=1, has_more_pages=False)
+        ocr_text = _run_ocr_on_image_bytes(data)
+        return ExtractionResult(
+            text=ocr_text,
+            pages_extracted=1,
+            total_pages=1,
+            has_more_pages=False,
+        )
 
-    # Legacy OLE2 (.doc/.xls/.ppt) or other formats without native Python XML parser.
-    return ExtractionResult(text="", pages_extracted=0, total_pages=None, has_more_pages=False)
+    # Legacy OLE2 (.doc/.xls/.ppt) fallback extractor
+    return _extract_legacy_ole2_text(data)

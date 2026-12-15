@@ -117,7 +117,10 @@ describeWithDatabase("Multi-Provider AI Engine & Admin AI Configuration (databas
       logLevel: "error",
       requestIdHeader: "x-request-id",
       bodyLimitBytes: 1024 * 1024,
-      sessionMiddleware: createSessionMiddleware({ prisma }),
+      sessionMiddleware: createSessionMiddleware({
+        prisma,
+        sessionCookieName: "smartcampus_session",
+      }),
       routers: [
         createAdminAiRouter({
           prisma,

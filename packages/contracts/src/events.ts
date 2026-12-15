@@ -36,6 +36,7 @@ export interface EventDto {
   readonly semesterId: string | null;
   readonly subjectId: string | null;
   readonly sectionId: string | null;
+  readonly classId?: string | null;
   readonly location: string | null;
   readonly organizer: string | null;
   readonly isPostponed: boolean;
@@ -76,6 +77,7 @@ export interface NotificationDto {
   readonly branchId: string | null;
   readonly semesterId: string | null;
   readonly sectionId: string | null;
+  readonly classId?: string | null;
   readonly eventId: string | null;
   readonly readAt: string | null;
   readonly createdAt: string;

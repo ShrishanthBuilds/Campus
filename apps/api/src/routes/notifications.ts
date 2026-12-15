@@ -1,9 +1,10 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { failure, success } from "@smartcampus/contracts";
-import { resolvePrincipal, type PrismaClient } from "@smartcampus/database";
+import { resolvePrincipal, type Prisma, type PrismaClient } from "@smartcampus/database";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import type { AuthenticatedRequest } from "../authz/authorize.js";
+import { getStudentClassIds } from "../lib/class-scope.js";
 import { ApiError, NotFoundError } from "../lib/errors.js";
 import { validate, validated } from "../lib/validation.js";
 import {
@@ -72,17 +73,32 @@ export function createNotificationsRouter(options: NotificationsRouterOptions): 
       try {
         const principal = (req as AuthenticatedRequest).principal!;
         const { query: q } = validated<{ query: z.infer<typeof listQuerySchema> }>(req);
+
+        const where: Prisma.NotificationWhereInput = {
+          userId: principal.userId,
+          ...(q.unreadOnly ? { readAt: null } : {}),
+        };
+
+        if (principal.role === "student") {
+          const studentClassIds = await getStudentClassIds(options.prisma, principal.userId);
+          where.OR = [
+            { classId: null },
+            ...(studentClassIds.length > 0 ? [{ classId: { in: studentClassIds } }] : []),
+          ];
+        }
+
         const [rows, unreadCount] = await Promise.all([
           options.prisma.notification.findMany({
-            where: {
-              userId: principal.userId,
-              ...(q.unreadOnly ? { readAt: null } : {}),
-            },
+            where,
             orderBy: { createdAt: "desc" },
             take: q.limit ?? 50,
           }),
           options.prisma.notification.count({
-            where: { userId: principal.userId, readAt: null },
+            where: {
+              userId: principal.userId,
+              readAt: null,
+              ...(where.OR ? { OR: where.OR } : {}),
+            },
           }),
         ]);
 

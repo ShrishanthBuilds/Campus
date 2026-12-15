@@ -9,24 +9,25 @@ echo   Campus - Stopping All Services
 echo ==================================================
 echo.
 
-:: 1. Stop Next.js Web App (port 3000)
-echo [1/4] Stopping Web Server (port 3000)...
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+:: Helper: terminate process tree owning a listening TCP port
+:: 1. Stop Next.js Web App (port 3010)
+echo [1/4] Stopping Web Server (port 3010)...
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 3010 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null }"
 
-:: 2. Stop Node/Express API Server (port 4000)
-echo [2/4] Stopping API Server (port 4000)...
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 4000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+:: 2. Stop Node/Express API Server (port 4010)
+echo [2/4] Stopping API Server (port 4010)...
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 4010 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null }"
 
-:: 3. Stop Python FastAPI AI Service (port 8000)
-echo [3/4] Stopping AI Service (port 8000)...
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+:: 3. Stop Python FastAPI AI Service (port 8010)
+echo [3/4] Stopping AI Service (port 8010)...
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8010 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null }"
 
-:: 4. Stop PostgreSQL Database (Prisma Dev / port 51214)
-echo [4/4] Stopping PostgreSQL Database (port 51214)...
+:: 4. Stop PostgreSQL Database (Prisma Dev / ports 51214 & 51215)
+echo [4/4] Stopping PostgreSQL Database (ports 51214, 51215)...
 call npm run db:dev:stop >nul 2>&1
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 51214 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 51214,51215 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null }"
 
 echo.
-echo All Campus servers and database processes have been stopped.
-powershell -NoProfile -Command "Start-Sleep -Seconds 2" >nul 2>&1
+powershell -NoProfile -Command "$active = Get-NetTCPConnection -LocalPort 3010,4010,8010,51214,51215 -State Listen -ErrorAction SilentlyContinue; if ($active) { Write-Host 'Warning: Some ports are still listening:' ($active.LocalPort -join ', ') } else { Write-Host 'All Campus servers and database processes have been stopped cleanly (3010, 4010, 8010, 51214).' }"
+powershell -NoProfile -Command "Start-Sleep -Seconds 1" >nul 2>&1
 exit /b 0

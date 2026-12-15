@@ -94,7 +94,6 @@ describeWithDatabase("Baileys PostgreSQL encrypted auth state & admin routes (da
     const app = createApp({
       serviceName: "api-baileys-test",
       version: "0.1.0",
-      nodeEnv: "test",
       logLevel: "error",
       webOrigin: "http://localhost:3000",
       requestIdHeader: "x-request-id",

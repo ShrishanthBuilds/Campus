@@ -46,6 +46,7 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
   const csrf = requireCsrfForCookieAuth(options.webOrigin);
 
   router.get("/onboarding/catalog", requireAuth(), async (_req, res) => {
+    res.setHeader("Cache-Control", "private, max-age=30, stale-while-revalidate=120");
     const [universities, colleges, branches, semesters, sections] = await Promise.all([
       options.prisma.university.findMany({
         orderBy: { name: "asc" },

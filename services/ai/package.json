@@ -4,9 +4,9 @@
   "private": true,
   "description": "Command bridge for the SmartCampus AI Python service. Not an npm workspace — dependencies are managed by pip/uv.",
   "scripts": {
-    "dev": "python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000",
-    "lint": "ruff check . && ruff format --check .",
-    "test": "pytest -q",
-    "typecheck": "mypy app"
+    "dev": "node -e \"const fs=require('fs'),{spawnSync}=require('child_process'),p=process.platform==='win32'?'.venv/Scripts/python.exe':'.venv/bin/python';process.exit(spawnSync(fs.existsSync(p)?p:'python',['-m','uvicorn','app.main:app','--reload','--host','127.0.0.1','--port','8010'],{stdio:'inherit'}).status??1)\"",
+    "lint": "node -e \"const fs=require('fs'),{spawnSync}=require('child_process'),p=process.platform==='win32'?'.venv/Scripts/python.exe':'.venv/bin/python',py=fs.existsSync(p)?p:'python';for(const a of [['-m','ruff','check','.'],['-m','ruff','format','--check','.']]){const x=spawnSync(py,a,{stdio:'inherit'});if((x.status??1)!==0)process.exit(x.status??1)}\"",
+    "test": "node -e \"const fs=require('fs'),{spawnSync}=require('child_process'),p=process.platform==='win32'?'.venv/Scripts/python.exe':'.venv/bin/python';process.exit(spawnSync(fs.existsSync(p)?p:'python',['-m','pytest','-q'],{stdio:'inherit'}).status??1)\"",
+    "typecheck": "node -e \"const fs=require('fs'),{spawnSync}=require('child_process'),p=process.platform==='win32'?'.venv/Scripts/python.exe':'.venv/bin/python';process.exit(spawnSync(fs.existsSync(p)?p:'python',['-m','mypy','app'],{stdio:'inherit'}).status??1)\""
   }
 }

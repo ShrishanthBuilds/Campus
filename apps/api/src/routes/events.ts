@@ -5,7 +5,8 @@ import { EVENT_STATUSES, EVENT_TYPES, success, type EventDto } from "@smartcampu
 import { resolvePrincipal, type PrismaClient } from "@smartcampus/database";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireCapability, type AuthenticatedRequest } from "../authz/authorize.js";
-import { ApiError, BadRequestError, NotFoundError } from "../lib/errors.js";
+import { ApiError, BadRequestError, ForbiddenError, NotFoundError } from "../lib/errors.js";
+import { getCrClassIds, getTeacherClassIds } from "../lib/class-scope.js";
 import { validate, validated } from "../lib/validation.js";
 import { listVisibleEvents, toEventDto } from "../services/events.js";
 import {
@@ -31,6 +32,7 @@ const listEventsQuerySchema = z.object({
   semesterId: z.string().uuid().optional(),
   subjectId: z.string().uuid().optional(),
   sectionId: z.string().uuid().optional(),
+  classId: z.string().uuid().optional(),
   from: z.iso.datetime().optional(),
   to: z.iso.datetime().optional(),
   includeExpired: z
@@ -53,6 +55,7 @@ const createEventSchema = z.object({
   semesterId: z.string().uuid().optional(),
   subjectId: z.string().uuid().optional(),
   sectionId: z.string().uuid().optional(),
+  classId: z.string().uuid().optional(),
   location: z.string().trim().max(160).optional(),
   organizer: z.string().trim().max(120).optional(),
   startsAt: z.iso.datetime(),
@@ -68,6 +71,7 @@ const updateEventSchema = z.object({
   semesterId: z.string().uuid().nullable().optional(),
   subjectId: z.string().uuid().nullable().optional(),
   sectionId: z.string().uuid().nullable().optional(),
+  classId: z.string().uuid().nullable().optional(),
   location: z.string().trim().max(160).nullable().optional(),
   organizer: z.string().trim().max(120).nullable().optional(),
   isPostponed: z.boolean().optional(),
@@ -86,6 +90,7 @@ const EVENT_FULL_SELECT = {
   semesterId: true,
   subjectId: true,
   sectionId: true,
+  classId: true,
   location: true,
   organizer: true,
   isPostponed: true,
@@ -296,9 +301,35 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           );
         }
 
+        let resolvedClassId = body.classId ?? null;
+        if (principal.role === "cr") {
+          const crClassIds = await getCrClassIds(options.prisma, principal.userId);
+          if (crClassIds.length === 0) {
+            throw new ForbiddenError("You are not assigned as CR of any class.");
+          }
+          if (resolvedClassId === null) {
+            if (crClassIds.length === 1) {
+              resolvedClassId = crClassIds[0]!;
+            } else {
+              throw new ForbiddenError("CR must specify their assigned classId.");
+            }
+          } else if (!crClassIds.includes(resolvedClassId)) {
+            throw new ForbiddenError(
+              "CR can only create events or assignments for their own class.",
+            );
+          }
+        } else if (principal.role === "teacher" && resolvedClassId !== null) {
+          const teacherClassIds = await getTeacherClassIds(options.prisma, principal.userId);
+          if (!teacherClassIds.includes(resolvedClassId)) {
+            throw new ForbiddenError("Teachers can only target classes they manage or teach.");
+          }
+        }
+
         const requestedStatus =
           body.status ??
-          (principal.role === "teacher" && !body.sectionId ? "pending_approval" : "published");
+          (principal.role === "teacher" && !body.sectionId && !resolvedClassId
+            ? "pending_approval"
+            : "published");
 
         const created = await options.prisma.event.create({
           data: {
@@ -310,6 +341,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             semesterId: body.semesterId ?? null,
             subjectId: body.subjectId ?? null,
             sectionId: body.sectionId ?? null,
+            classId: resolvedClassId,
             location: body.location ?? null,
             organizer: body.organizer ?? null,
             startsAt,
@@ -389,6 +421,14 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           sectionId: existing.sectionId ?? undefined,
           ownerId: existing.createdById,
         });
+
+        if (principal.role === "cr") {
+          const crClassIds = await getCrClassIds(options.prisma, principal.userId);
+          const targetClassId = body.classId === undefined ? existing.classId : body.classId;
+          if (!targetClassId || !crClassIds.includes(targetClassId)) {
+            throw new ForbiddenError("CR can only edit events or assignments for their own class.");
+          }
+        }
 
         const nextSectionId = body.sectionId === undefined ? existing.sectionId : body.sectionId;
         if (

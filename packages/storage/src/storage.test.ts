@@ -12,7 +12,12 @@ import type {
 } from "./adapter.js";
 import { IntegrityCheckFailedError, PromotionRejectedError } from "./errors.js";
 import { LocalFileSystemStorage } from "./local.js";
-import { CHECKSUM_METADATA_KEY, S3CompatibleStorage, type S3ClientPort } from "./s3.js";
+import {
+  CHECKSUM_METADATA_KEY,
+  createFetchS3ClientPort,
+  S3CompatibleStorage,
+  type S3ClientPort,
+} from "./s3.js";
 import { FileStorageService } from "./service.js";
 
 /**
@@ -447,5 +452,59 @@ describe("FileStorageService", () => {
       () => new FileStorageService({ adapter: {} as StorageAdapter, temporaryTtlHours: 0 }),
       RangeError,
     );
+  });
+
+  it("signs S3 SigV4 requests via createFetchS3ClientPort for put, head, copy, list, and delete", async () => {
+    const calls: Array<{ url: string; method: string; auth: string | null }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url: String(input),
+        method: init?.method ?? "GET",
+        auth: headers.get("authorization"),
+      });
+      if (String(input).includes("list-type=2")) {
+        return new Response(
+          "<ListBucketResult><Contents><Key>quarantine/a.pdf</Key><Size>12</Size><LastModified>2026-12-15T10:00:00.000Z</LastModified></Contents></ListBucketResult>",
+          { status: 200 },
+        );
+      }
+      if (init?.method === "HEAD") {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            "content-length": "12",
+            [`x-amz-meta-${CHECKSUM_METADATA_KEY}`]: CHECKSUM,
+          },
+        });
+      }
+      return new Response(null, { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const port = createFetchS3ClientPort({
+        bucket: "smartcampus",
+        region: "us-east-1",
+        endpoint: "http://127.0.0.1:9000",
+        accessKeyId: "minioadmin",
+        secretAccessKey: "miniosecret",
+      });
+      await port.putObject({
+        key: "quarantine/a.pdf",
+        body: new TextEncoder().encode("hello"),
+        contentType: "application/pdf",
+        metadata: { [CHECKSUM_METADATA_KEY]: CHECKSUM },
+      });
+      const head = await port.headObject({ key: "quarantine/a.pdf" });
+      assert.equal(head?.sizeBytes, 12);
+      const listed = await port.listObjects({ prefix: "quarantine/" });
+      assert.equal(listed[0]?.key, "quarantine/a.pdf");
+      await port.copyObject({ sourceKey: "quarantine/a.pdf", destinationKey: "permanent/a.pdf" });
+      await port.deleteObject({ key: "quarantine/a.pdf" });
+      assert.ok(calls.every((c) => c.auth?.startsWith("AWS4-HMAC-SHA256 ") === true));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

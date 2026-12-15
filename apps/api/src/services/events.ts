@@ -1,6 +1,7 @@
 import { scopeFilterFor, type AuthPrincipal } from "@smartcampus/auth";
 import type { EventDto, EventStatusDto, EventTypeDto } from "@smartcampus/contracts";
 import { scopeWhere, type Prisma, type PrismaClient } from "@smartcampus/database";
+import { getCrClassIds, getStudentClassIds } from "../lib/class-scope.js";
 
 export interface ListVisibleEventsOptions {
   readonly includeExpired?: boolean;
@@ -11,6 +12,7 @@ export interface ListVisibleEventsOptions {
   readonly semesterId?: string;
   readonly subjectId?: string;
   readonly sectionId?: string;
+  readonly classId?: string;
   readonly from?: Date;
   readonly to?: Date;
   readonly limit?: number;
@@ -27,6 +29,7 @@ const EVENT_SELECT = {
   semesterId: true,
   subjectId: true,
   sectionId: true,
+  classId: true,
   location: true,
   organizer: true,
   isPostponed: true,
@@ -60,6 +63,7 @@ export function toEventDto(row: RawVisibleEvent, now = new Date()): EventDto {
     semesterId: row.semesterId,
     subjectId: row.subjectId,
     sectionId: row.sectionId,
+    classId: row.classId,
     location: row.location,
     organizer: row.organizer,
     isPostponed: row.isPostponed,
@@ -91,6 +95,16 @@ export async function listVisibleEvents(
   });
 
   const andClauses: Prisma.EventWhereInput[] = [scope];
+
+  if (principal.role === "student") {
+    const classIds = await getStudentClassIds(prisma, principal.userId);
+    if (classIds.length === 0) return [];
+    andClauses.push({ classId: { in: classIds } });
+  } else if (principal.role === "cr") {
+    const classIds = await getCrClassIds(prisma, principal.userId);
+    if (classIds.length === 0) return [];
+    andClauses.push({ classId: { in: classIds } });
+  }
 
   if (options.includeExpired !== true) {
     andClauses.push({

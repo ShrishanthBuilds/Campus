@@ -46,8 +46,9 @@ export function GoogleSignInButton({
       setGoogleUrl(result.url);
       redirectTimerRef.current = window.setTimeout(() => {
         redirectTimerRef.current = null;
+        setPending(false);
         window.location.assign(result.url);
-      }, 1600);
+      }, 450);
     } catch {
       setErrorMsg("Unable to start Google Sign-In. Use Email/Password or Frontend Preview below.");
       setPending(false);
@@ -60,6 +61,7 @@ export function GoogleSignInButton({
       window.clearTimeout(redirectTimerRef.current);
       redirectTimerRef.current = null;
     }
+    setPending(false);
     try {
       await navigator.clipboard.writeText(googleUrl);
       setCopied(true);

@@ -6,6 +6,7 @@ import type {
   AcademicCatalogPayload,
   AdminUserSummary,
   AuthenticatedUser,
+  ClassJoinLogDto,
 } from "@smartcampus/contracts";
 import {
   assignClassCr,
@@ -13,8 +14,10 @@ import {
   decideClassMember,
   decideClassTeacherRequest,
   fetchAssociations,
+  fetchClassJoinLogs,
   fetchCurrentUser,
   fetchOnboardingCatalog,
+  removeClassMember,
   renameAssociation,
   requestClassTeacher,
   sendClassReminder,
@@ -79,6 +82,20 @@ export default function AssociationsPage() {
   const [remMessage, setRemMessage] = useState("");
   const [remMode, setRemMode] = useState<"now" | "custom">("now");
   const [remDateTime, setRemDateTime] = useState("");
+
+  // Member removal confirmation modal (keeps account active)
+  const [removingMember, setRemovingMember] = useState<{
+    classId: string;
+    className: string;
+    userId: string;
+    name: string;
+    email: string;
+  } | null>(null);
+  const [removingBusy, setRemovingBusy] = useState(false);
+
+  // Per-class join logs state
+  const [joinLogsByClass, setJoinLogsByClass] = useState<Record<string, ClassJoinLogDto[]>>({});
+  const [loadingLogsClassId, setLoadingLogsClassId] = useState<string | null>(null);
 
   async function loadAll() {
     setError(null);
@@ -257,20 +274,25 @@ export default function AssociationsPage() {
     );
   }
 
-  if (user.role !== "hod" && user.role !== "teacher") {
+  if (
+    user.role !== "hod" &&
+    user.role !== "teacher" &&
+    user.role !== "cr" &&
+    user.role !== "admin"
+  ) {
     return (
       <div className="card stack">
         <h1 className="page-title">Associations &amp; Classes</h1>
         <p className="muted">
-          Associations are available for Head of Department (HOD) and Teacher accounts only.
+          Associations are available for HOD, Teacher, CR, and Admin accounts.
         </p>
       </div>
     );
   }
 
-  const isHodOrAdmin = user.role === "hod";
+  const isHodOrAdmin = user.role === "hod" || user.role === "admin";
   const isTeacher = user.role === "teacher";
-  const isCr = false;
+  const isCr = user.role === "cr";
 
   async function handleCreateAssociation(e: FormEvent) {
     e.preventDefault();
@@ -340,10 +362,49 @@ export default function AssociationsPage() {
     setNotice(`Reminder sent/scheduled for ${reminderClass.name}.`);
   }
 
-  function copyInviteLink(inviteCode: string) {
-    const url = `${window.location.origin}/join/${inviteCode}`;
+  function copyInviteLink(inviteCode: string, refUserId?: string | null) {
+    const refQuery = refUserId ? `?ref=${encodeURIComponent(refUserId)}` : "";
+    const url = `${window.location.origin}/join/${inviteCode}${refQuery}`;
     void navigator.clipboard?.writeText(url);
     setNotice(`Copied invite link: ${url}`);
+  }
+
+  async function handleConfirmRemoveMember() {
+    if (!removingMember) return;
+    setError(null);
+    setNotice(null);
+    setRemovingBusy(true);
+    const res = await removeClassMember(removingMember.classId, removingMember.userId);
+    setRemovingBusy(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      setRemovingMember(null);
+      return;
+    }
+    setNotice(
+      `Removed ${removingMember.name} from ${removingMember.className}. Their SmartCampus account remains active.`,
+    );
+    setRemovingMember(null);
+    await loadAll();
+  }
+
+  async function handleToggleJoinLogs(classId: string) {
+    if (joinLogsByClass[classId]) {
+      setJoinLogsByClass((prev) => {
+        const copy = { ...prev };
+        delete copy[classId];
+        return copy;
+      });
+      return;
+    }
+    setLoadingLogsClassId(classId);
+    const res = await fetchClassJoinLogs(classId);
+    setLoadingLogsClassId(null);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setJoinLogsByClass((prev) => ({ ...prev, [classId]: res.data.joinLogs }));
   }
 
   async function handleTimetableUpload(classId: string, file: File | null) {
@@ -816,7 +877,7 @@ export default function AssociationsPage() {
                     ? ` · Created ${new Date(cls.createdAt).toLocaleDateString()}`
                     : ""}
                 </div>
-                {isHodOrAdmin || cls.classTeacher?.id === user.id ? (
+                {isHodOrAdmin || cls.classTeacher?.id === user.id || isCr ? (
                   <div className="muted" style={{ fontSize: "12.5px" }}>
                     Invite Code: <code>{cls.inviteCode}</code>
                   </div>
@@ -830,6 +891,32 @@ export default function AssociationsPage() {
                       onClick={() => copyInviteLink(cls.inviteCode)}
                     >
                       Copy Invite Link
+                    </button>
+                  ) : null}
+
+                  {(isCr || (cls.cr && (isHodOrAdmin || cls.classTeacher?.id === user.id))) && (
+                    <button
+                      type="button"
+                      className="btn btn--secondary"
+                      onClick={() =>
+                        copyInviteLink(cls.inviteCode, isCr ? user.id : (cls.cr?.id ?? null))
+                      }
+                    >
+                      Copy CR Referral Link
+                    </button>
+                  )}
+
+                  {isHodOrAdmin || cls.classTeacher?.id === user.id ? (
+                    <button
+                      type="button"
+                      className="btn btn--secondary"
+                      onClick={() => void handleToggleJoinLogs(cls.id)}
+                    >
+                      {loadingLogsClassId === cls.id
+                        ? "Loading Logs…"
+                        : joinLogsByClass[cls.id]
+                          ? "Hide Join Logs"
+                          : "View Join Logs"}
                     </button>
                   ) : null}
 
@@ -959,7 +1046,8 @@ export default function AssociationsPage() {
                   </div>
                 ) : null}
 
-                {(isHodOrAdmin || cls.classTeacher?.id === user.id) &&
+                {isTeacher &&
+                cls.classTeacher?.id === user.id &&
                 (cls.classMembers?.length ?? 0) > 0 ? (
                   <div className="row" style={{ gap: "8px", alignItems: "center" }}>
                     <label className="muted" style={{ fontSize: "12.5px" }}>
@@ -991,6 +1079,82 @@ export default function AssociationsPage() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                ) : null}
+
+                {(isHodOrAdmin || (isTeacher && cls.classTeacher?.id === user.id)) &&
+                (cls.classMembers?.length ?? 0) > 0 ? (
+                  <div
+                    className="stack"
+                    style={{
+                      gap: "6px",
+                      marginTop: "6px",
+                      paddingTop: "8px",
+                      borderTop: "1px solid var(--border)",
+                    }}
+                  >
+                    <strong style={{ fontSize: "12.5px" }}>
+                      Class Members ({cls.classMembers!.length})
+                    </strong>
+                    {cls.classMembers!.map((m) => (
+                      <div
+                        key={m.id}
+                        className="row"
+                        style={{
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "8px",
+                        }}
+                      >
+                        <span style={{ fontSize: "12.5px" }}>
+                          {m.name}{" "}
+                          {cls.cr?.id === m.id ? <span className="badge badge--ok">CR</span> : null}{" "}
+                          <span className="muted">({m.email})</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn--danger"
+                          onClick={() =>
+                            setRemovingMember({
+                              classId: cls.id,
+                              className: cls.name,
+                              userId: m.id,
+                              name: m.name,
+                              email: m.email,
+                            })
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {joinLogsByClass[cls.id] ? (
+                  <div
+                    className="stack"
+                    style={{
+                      gap: "4px",
+                      marginTop: "6px",
+                      paddingTop: "8px",
+                      borderTop: "1px solid var(--border)",
+                    }}
+                  >
+                    <strong style={{ fontSize: "12.5px" }}>
+                      Class Join Logs ({joinLogsByClass[cls.id]!.length})
+                    </strong>
+                    {joinLogsByClass[cls.id]!.length === 0 ? (
+                      <div className="muted" style={{ fontSize: "12px" }}>
+                        No invite link joins recorded yet.
+                      </div>
+                    ) : (
+                      joinLogsByClass[cls.id]!.map((log) => (
+                        <div key={log.id} className="muted" style={{ fontSize: "12.5px" }}>
+                          {log.summary} · <span>{new Date(log.joinedAt).toLocaleString()}</span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 ) : null}
 
@@ -1207,6 +1371,53 @@ export default function AssociationsPage() {
               </button>
             </div>
           </form>
+        </div>
+      ) : null}
+
+      {removingMember ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="remove-member-title"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15,23,42,0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: "16px",
+          }}
+        >
+          <div className="card stack" style={{ width: "100%", maxWidth: "420px" }}>
+            <h3 id="remove-member-title" className="card__title">
+              Remove Member From {removingMember.className}?
+            </h3>
+            <p className="muted" style={{ margin: 0 }}>
+              This will remove <strong>{removingMember.name}</strong> ({removingMember.email}) from{" "}
+              <strong>{removingMember.className}</strong> only. Their SmartCampus user account will
+              remain active.
+            </p>
+            <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                disabled={removingBusy}
+                onClick={() => setRemovingMember(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                disabled={removingBusy}
+                onClick={() => void handleConfirmRemoveMember()}
+              >
+                {removingBusy ? "Removing…" : "Confirm Remove"}
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

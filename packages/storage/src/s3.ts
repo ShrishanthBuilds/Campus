@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { Readable } from "node:stream";
 import type {
   CleanupResult,
@@ -459,4 +459,263 @@ function toReadable(body: unknown): Readable {
     return body;
   }
   return Readable.from([]);
+}
+
+export interface FetchS3ClientOptions {
+  readonly bucket: string;
+  readonly region: string;
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+  readonly endpoint?: string;
+  readonly forcePathStyle?: boolean;
+}
+
+async function readStreamOrBytes(body: Uint8Array | Readable): Promise<Uint8Array> {
+  if (body instanceof Uint8Array) return body;
+  const chunks: Buffer[] = [];
+  for await (const chunk of body) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+  }
+  return Buffer.concat(chunks);
+}
+
+function hmacSha256(key: Uint8Array | string, msg: string): Buffer {
+  return createHmac("sha256", key).update(msg, "utf8").digest();
+}
+
+function sha256Hex(data: Uint8Array | string): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function encodeS3Path(key: string): string {
+  return key
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+}
+
+/**
+ * Lightweight AWS SigV4 fetch-based S3ClientPort supporting S3, MinIO, R2, and B2
+ * without heavy SDK runtime overhead.
+ */
+export function createFetchS3ClientPort(options: FetchS3ClientOptions): S3ClientPort {
+  const bucket = options.bucket.trim();
+  const region = options.region.trim() || "us-east-1";
+  const forcePathStyle = options.forcePathStyle ?? true;
+  const baseEndpoint = (options.endpoint ?? `https://s3.${region}.amazonaws.com`).replace(
+    /\/+$/,
+    "",
+  );
+  if (!bucket) {
+    throw new StorageConfigurationError("S3 bucket name is required");
+  }
+
+  function buildUrl(key: string, query?: Record<string, string>): URL {
+    const parsedBase = new URL(baseEndpoint);
+    const encodedKey = key ? `/${encodeS3Path(key)}` : "";
+    let url: URL;
+    if (forcePathStyle) {
+      const basePath = parsedBase.pathname.replace(/\/+$/, "");
+      url = new URL(`${parsedBase.origin}${basePath}/${encodeURIComponent(bucket)}${encodedKey}`);
+    } else {
+      url = new URL(
+        `${parsedBase.protocol}//${encodeURIComponent(bucket)}.${parsedBase.host}${encodedKey}`,
+      );
+    }
+    if (query) {
+      for (const [k, v] of Object.entries(query).sort(([a], [b]) => a.localeCompare(b))) {
+        url.searchParams.set(k, v);
+      }
+    }
+    return url;
+  }
+
+  async function signedRequest(params: {
+    method: string;
+    key: string;
+    query?: Record<string, string>;
+    headers?: Record<string, string>;
+    body?: Uint8Array;
+  }): Promise<Response> {
+    const url = buildUrl(params.key, params.query);
+    const bodyBytes = params.body ?? new Uint8Array(0);
+    const payloadHash = sha256Hex(bodyBytes);
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const dateStamp = amzDate.slice(0, 8);
+
+    const headerMap: Record<string, string> = {
+      host: url.host,
+      "x-amz-content-sha256": payloadHash,
+      "x-amz-date": amzDate,
+    };
+    for (const [k, v] of Object.entries(params.headers ?? {})) {
+      if (v !== undefined) {
+        headerMap[k.toLowerCase()] = v.trim();
+      }
+    }
+
+    const sortedHeaderKeys = Object.keys(headerMap).sort();
+    const canonicalHeaders = sortedHeaderKeys.map((k) => `${k}:${headerMap[k]}\n`).join("");
+    const signedHeaders = sortedHeaderKeys.join(";");
+    const canonicalQuery = [...url.searchParams.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+      .join("&");
+
+    const canonicalRequest = [
+      params.method,
+      url.pathname,
+      canonicalQuery,
+      canonicalHeaders,
+      signedHeaders,
+      payloadHash,
+    ].join("\n");
+
+    const scope = `${dateStamp}/${region}/s3/aws4_request`;
+    const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join(
+      "\n",
+    );
+
+    const kDate = hmacSha256(`AWS4${options.secretAccessKey}`, dateStamp);
+    const kRegion = hmacSha256(kDate, region);
+    const kService = hmacSha256(kRegion, "s3");
+    const kSigning = hmacSha256(kService, "aws4_request");
+    const signature = createHmac("sha256", kSigning).update(stringToSign, "utf8").digest("hex");
+
+    const reqHeaders = new Headers();
+    for (const [k, v] of Object.entries(headerMap)) {
+      if (k !== "host") {
+        reqHeaders.set(k, v);
+      }
+    }
+    reqHeaders.set(
+      "authorization",
+      `AWS4-HMAC-SHA256 Credential=${options.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    );
+
+    return fetch(url.toString(), {
+      method: params.method,
+      headers: reqHeaders,
+      ...(params.body !== undefined ? { body: Buffer.from(bodyBytes) } : {}),
+    });
+  }
+
+  return {
+    async putObject(input): Promise<void> {
+      const bodyBytes = await readStreamOrBytes(input.body);
+      const headers: Record<string, string> = {};
+      if (input.contentType) headers["content-type"] = input.contentType;
+      for (const [k, v] of Object.entries(input.metadata ?? {})) {
+        if (v !== undefined) headers[`x-amz-meta-${k.toLowerCase()}`] = v;
+      }
+      const res = await signedRequest({
+        method: "PUT",
+        key: input.key,
+        headers,
+        body: bodyBytes,
+      });
+      if (!res.ok) {
+        throw new Error(`S3 putObject failed (${res.status})`);
+      }
+    },
+
+    async getObject(input): Promise<S3GetObjectOutput> {
+      const res = await signedRequest({ method: "GET", key: input.key });
+      if (res.status === 404) {
+        const zone = input.key.startsWith("permanent/") ? "permanent" : "quarantine";
+        throw new StorageObjectNotFoundError(zone, input.key);
+      }
+      if (!res.ok) {
+        throw new Error(`S3 getObject failed (${res.status})`);
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      const contentType = res.headers.get("content-type") ?? undefined;
+      const checksumSha256 = res.headers.get(`x-amz-meta-${CHECKSUM_METADATA_KEY}`) ?? undefined;
+      return {
+        body: Readable.from([buf]),
+        sizeBytes: buf.byteLength,
+        ...(contentType === undefined ? {} : { contentType }),
+        ...(checksumSha256 === undefined ? {} : { checksumSha256 }),
+      };
+    },
+
+    async headObject(input): Promise<S3StoredObject | null> {
+      const res = await signedRequest({ method: "HEAD", key: input.key });
+      if (res.status === 404) return null;
+      if (!res.ok) {
+        throw new Error(`S3 headObject failed (${res.status})`);
+      }
+      const lenRaw = res.headers.get("content-length");
+      const sizeBytes = lenRaw ? Number.parseInt(lenRaw, 10) || 0 : 0;
+      const contentType = res.headers.get("content-type") ?? undefined;
+      const checksumSha256 = res.headers.get(`x-amz-meta-${CHECKSUM_METADATA_KEY}`) ?? undefined;
+      const lastModRaw = res.headers.get("last-modified");
+      const lastModified = lastModRaw ? new Date(lastModRaw) : undefined;
+      return {
+        key: input.key,
+        sizeBytes,
+        ...(contentType === undefined ? {} : { contentType }),
+        ...(checksumSha256 === undefined ? {} : { checksumSha256 }),
+        ...(lastModified === undefined || Number.isNaN(lastModified.getTime())
+          ? {}
+          : { lastModified }),
+      };
+    },
+
+    async deleteObject(input): Promise<void> {
+      const res = await signedRequest({ method: "DELETE", key: input.key });
+      if (!res.ok && res.status !== 404) {
+        throw new Error(`S3 deleteObject failed (${res.status})`);
+      }
+    },
+
+    async copyObject(input): Promise<void> {
+      const headers: Record<string, string> = {
+        "x-amz-copy-source": `/${encodeURIComponent(bucket)}/${encodeS3Path(input.sourceKey)}`,
+      };
+      if (input.contentType) headers["content-type"] = input.contentType;
+      if (input.metadata) {
+        headers["x-amz-metadata-directive"] = "REPLACE";
+        for (const [k, v] of Object.entries(input.metadata)) {
+          if (v !== undefined) headers[`x-amz-meta-${k.toLowerCase()}`] = v;
+        }
+      }
+      const res = await signedRequest({ method: "PUT", key: input.destinationKey, headers });
+      if (!res.ok) {
+        throw new Error(`S3 copyObject failed (${res.status})`);
+      }
+    },
+
+    async listObjects(input): Promise<S3StoredObject[]> {
+      const res = await signedRequest({
+        method: "GET",
+        key: "",
+        query: { "list-type": "2", prefix: input.prefix },
+      });
+      if (!res.ok) {
+        throw new Error(`S3 listObjects failed (${res.status})`);
+      }
+      const xml = await res.text();
+      const results: S3StoredObject[] = [];
+      const contentBlocks = xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g);
+      for (const match of contentBlocks) {
+        const block = match[1] ?? "";
+        const keyMatch = /<Key>([\s\S]*?)<\/Key>/.exec(block);
+        const sizeMatch = /<Size>(\d+)<\/Size>/.exec(block);
+        const modMatch = /<LastModified>([\s\S]*?)<\/LastModified>/.exec(block);
+        if (!keyMatch?.[1]) continue;
+        const sizeBytes = sizeMatch?.[1] ? Number.parseInt(sizeMatch[1], 10) || 0 : 0;
+        const lastModified = modMatch?.[1] ? new Date(modMatch[1].trim()) : undefined;
+        results.push({
+          key: keyMatch[1].trim(),
+          sizeBytes,
+          ...(lastModified === undefined || Number.isNaN(lastModified.getTime())
+            ? {}
+            : { lastModified }),
+        });
+      }
+      return results;
+    },
+  };
 }

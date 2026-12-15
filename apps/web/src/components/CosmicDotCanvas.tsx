@@ -216,11 +216,49 @@ export function CosmicDotCanvas({
         ctx.stroke();
         ctx.restore();
 
-        drawStudioBook(ctx, width * 0.055, height * 0.21, 150 * s, 200 * s, -0.38, "#9C734B", "#7B5735");
+        drawStudioBook(
+          ctx,
+          width * 0.055,
+          height * 0.21,
+          150 * s,
+          200 * s,
+          -0.38,
+          "#9C734B",
+          "#7B5735",
+        );
         drawStudioPen(ctx, width * 0.1, height * 0.38, 105 * s, -0.68, "#2C221E", "#C69C6D");
-        drawStudioLaptop(ctx, width * 0.05, height * 0.83, 220 * s, 165 * s, 0.56, false, "#B8845C", "#9A6945");
-        drawStudioLaptop(ctx, width * 0.94, height * 0.22, 220 * s, 170 * s, 0.54, true, "#B8845C", "#9A6945");
-        drawStudioBook(ctx, width * 0.95, height * 0.84, 155 * s, 210 * s, -0.52, "#38322E", "#241F1C");
+        drawStudioLaptop(
+          ctx,
+          width * 0.05,
+          height * 0.83,
+          220 * s,
+          165 * s,
+          0.56,
+          false,
+          "#B8845C",
+          "#9A6945",
+        );
+        drawStudioLaptop(
+          ctx,
+          width * 0.94,
+          height * 0.22,
+          220 * s,
+          170 * s,
+          0.54,
+          true,
+          "#B8845C",
+          "#9A6945",
+        );
+        drawStudioBook(
+          ctx,
+          width * 0.95,
+          height * 0.84,
+          155 * s,
+          210 * s,
+          -0.52,
+          "#38322E",
+          "#241F1C",
+        );
         drawStudioPen(ctx, width * 0.86, height * 0.87, 108 * s, -2.18, "#2C221E", "#C69C6D");
       } else {
         // Dark Mode (Obsidian & Emerald Studio Desk)
@@ -322,19 +360,59 @@ export function CosmicDotCanvas({
 
         // 3. Corner Objects in Matte Gray (#6E7275) & Metallic Silver (#8A8E91)
         // Top-Left: 1 closed matte-gray hardcover notebook + 1 metallic gray pen beneath
-        drawStudioBook(ctx, width * 0.065, height * 0.22, 130 * s, 178 * s, -0.34, "#6E7275", "#565A5D", true);
+        drawStudioBook(
+          ctx,
+          width * 0.065,
+          height * 0.22,
+          130 * s,
+          178 * s,
+          -0.34,
+          "#6E7275",
+          "#565A5D",
+          true,
+        );
         drawStudioPen(ctx, width * 0.085, height * 0.39, 98 * s, -0.45, "#8A8E91", "#C4C8CA");
 
         // Bottom-Left: 1 closed matte-gray hardcover notebook + 1 metallic gray pen along right edge
-        drawStudioBook(ctx, width * 0.068, height * 0.78, 132 * s, 180 * s, -0.44, "#6E7275", "#565A5D", true);
+        drawStudioBook(
+          ctx,
+          width * 0.068,
+          height * 0.78,
+          132 * s,
+          180 * s,
+          -0.44,
+          "#6E7275",
+          "#565A5D",
+          true,
+        );
         drawStudioPen(ctx, width * 0.145, height * 0.73, 96 * s, -1.9, "#8A8E91", "#C4C8CA");
 
         // Top-Right: 1 closed silver-gray laptop + 1 metallic gray pen below it
-        drawStudioLaptop(ctx, width * 0.945, height * 0.25, 200 * s, 148 * s, 0.62, false, "#9FA3A6", "#8A8E91");
+        drawStudioLaptop(
+          ctx,
+          width * 0.945,
+          height * 0.25,
+          200 * s,
+          148 * s,
+          0.62,
+          false,
+          "#9FA3A6",
+          "#8A8E91",
+        );
         drawStudioPen(ctx, width * 0.915, height * 0.4, 98 * s, 0.58, "#8A8E91", "#C4C8CA");
 
         // Bottom-Right: 1 open silver-gray laptop + 1 metallic gray pen on lower-left side
-        drawStudioLaptop(ctx, width * 0.935, height * 0.73, 210 * s, 160 * s, 0.62, true, "#9FA3A6", "#8A8E91");
+        drawStudioLaptop(
+          ctx,
+          width * 0.935,
+          height * 0.73,
+          210 * s,
+          160 * s,
+          0.62,
+          true,
+          "#9FA3A6",
+          "#8A8E91",
+        );
         drawStudioPen(ctx, width * 0.86, height * 0.84, 96 * s, 0.62, "#8A8E91", "#C4C8CA");
       }
     };

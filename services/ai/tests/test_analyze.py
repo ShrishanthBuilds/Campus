@@ -377,3 +377,13 @@ def test_zip_bomb_office_document_is_rejected(client: TestClient) -> None:
     )
     assert resp.status_code == 422
     assert resp.json()["detail"]["reason"] == "unsafe_file"
+
+
+def test_legacy_ole2_document_text_extraction() -> None:
+    from app.extractors import extract_document
+
+    ole_header = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+    body_utf16 = "Operating Systems Module 3 Deadlocks".encode("utf-16-le")
+    res = extract_document(ole_header + b"\x00" * 16 + body_utf16, "word_document", "notes.doc")
+    assert "Deadlocks" in res.text
+    assert res.pages_extracted == 1

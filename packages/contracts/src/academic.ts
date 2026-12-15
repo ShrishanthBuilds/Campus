@@ -74,6 +74,13 @@ export interface CurrentAndNextClassPayload {
   readonly nextClass: TimetableCellDto | null;
 }
 
+export interface MatchedClassTimetableDto {
+  readonly classId: string;
+  readonly className: string;
+  readonly sectionId: string;
+  readonly cells: readonly TimetableCellDto[];
+}
+
 export interface CreateBranchRequest {
   readonly collegeId: string;
   readonly name: string;
@@ -115,4 +122,72 @@ export interface CreateTimetableEntryRequest {
   readonly endsAt: string;
   /** Stored administratively; never returned in timetable cells. */
   readonly room?: string;
+}
+
+export type AssignmentStatus = "active" | "closed";
+export type SubmissionStatus = "submitted" | "graded" | "late";
+
+export interface AssignmentSubmissionDto {
+  readonly id: string;
+  readonly assignmentId: string;
+  readonly studentId: string;
+  readonly studentName?: string;
+  readonly studentEmail?: string;
+  readonly content: string | null;
+  readonly attachmentUrl: string | null;
+  readonly fileId: string | null;
+  readonly status: SubmissionStatus;
+  readonly marks: number | null;
+  readonly feedback: string | null;
+  readonly gradedById: string | null;
+  readonly gradedAt: string | null;
+  readonly submittedAt: string;
+  readonly updatedAt: string;
+}
+
+export interface AssignmentDto {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly classId: string | null;
+  readonly className: string | null;
+  readonly branchId: string;
+  readonly semesterId: string | null;
+  readonly sectionId: string | null;
+  readonly subjectId: string | null;
+  readonly subjectName: string | null;
+  readonly subjectCode: string | null;
+  readonly dueAt: string;
+  readonly maxMarks: number;
+  readonly status: AssignmentStatus;
+  readonly createdById: string;
+  readonly createdByName: string | null;
+  readonly createdByRole: string | null;
+  readonly submissionCount: number;
+  readonly mySubmission: AssignmentSubmissionDto | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface CreateAssignmentRequest {
+  readonly title: string;
+  readonly description?: string;
+  readonly classId?: string;
+  readonly branchId: string;
+  readonly semesterId?: string;
+  readonly sectionId?: string;
+  readonly subjectId?: string;
+  readonly dueAt: string;
+  readonly maxMarks?: number;
+}
+
+export interface SubmitAssignmentRequest {
+  readonly content?: string;
+  readonly attachmentUrl?: string;
+  readonly fileId?: string;
+}
+
+export interface GradeSubmissionRequest {
+  readonly marks: number;
+  readonly feedback?: string;
 }

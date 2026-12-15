@@ -77,10 +77,6 @@ export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: strin
         setError(res.error.message);
         return;
       }
-      if ("message" in res.data && typeof res.data.message === "string") {
-        setNotice(res.data.message);
-        return;
-      }
       sessionStorage.removeItem("sc_guest_demo");
       sessionStorage.removeItem("sc_onboarding_deferred");
       const safeNext = getSafeNextPath(nextPath);

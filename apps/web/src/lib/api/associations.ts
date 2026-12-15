@@ -1,4 +1,4 @@
-import type { ApiResult } from "@smartcampus/contracts";
+import type { ApiResult, ClassJoinLogDto } from "@smartcampus/contracts";
 import { apiBaseUrl, apiRequest } from "./client";
 
 export interface CustomInstitutionPayload {
@@ -255,7 +255,10 @@ export async function uploadClassTimetable(
   >;
 }
 
-export function fetchInviteDetails(inviteCode: string): Promise<
+export function fetchInviteDetails(
+  inviteCode: string,
+  ref?: string | null,
+): Promise<
   ApiResult<{
     classId: string;
     className: string;
@@ -264,20 +267,42 @@ export function fetchInviteDetails(inviteCode: string): Promise<
     branchName: string | null;
     semesterLabel: string | null;
     teacherName: string | null;
+    crId?: string | null;
+    invitedBy?: { id: string; name: string; role: "cr" | "teacher" | "hod" } | null;
     memberCount: number;
     inviteCode: string;
   }>
 > {
-  return apiRequest(`/associations/join/${encodeURIComponent(inviteCode)}`);
+  const qs = ref ? `?ref=${encodeURIComponent(ref)}` : "";
+  return apiRequest(`/associations/join/${encodeURIComponent(inviteCode)}${qs}`);
 }
 
 export function joinByInviteCode(
   inviteCode: string,
+  referrerUserId?: string | null,
 ): Promise<ApiResult<{ id: string; status: string }>> {
   return apiRequest(`/associations/join/${encodeURIComponent(inviteCode)}`, {
     method: "POST",
-    body: JSON.stringify({}),
+    body: JSON.stringify(referrerUserId ? { referrerUserId } : {}),
   });
+}
+
+export function removeClassMember(
+  classId: string,
+  userId: string,
+): Promise<ApiResult<{ classId: string; removedUserId: string; accountActive: boolean }>> {
+  return apiRequest(
+    `/associations/classes/${encodeURIComponent(classId)}/members/${encodeURIComponent(userId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+export function fetchClassJoinLogs(
+  classId: string,
+): Promise<ApiResult<{ joinLogs: ClassJoinLogDto[] }>> {
+  return apiRequest(`/associations/classes/${encodeURIComponent(classId)}/join-logs`);
 }
 
 export function requestJoinClass(

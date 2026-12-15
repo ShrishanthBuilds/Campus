@@ -173,6 +173,8 @@ export function LiquidGlassBottomNav({
   const trackRef = useRef<HTMLDivElement>(null);
   const dropletRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLAnchorElement>(null);
+  const pendingPointerX = useRef<number | null>(null);
+  const rafMoveId = useRef<number>(0);
 
   useEffect(() => {
     const el = activeItemRef.current;
@@ -182,16 +184,24 @@ export function LiquidGlassBottomNav({
   }, [activeRouteIndex]);
 
   useEffect(() => {
+    return () => {
+      if (rafMoveId.current) window.cancelAnimationFrame(rafMoveId.current);
+    };
+  }, []);
+
+  useEffect(() => {
     if (hoveredIndex === null && dropletRef.current) {
-      dropletRef.current.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+      dropletRef.current.style.transition = "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)";
       dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
     }
   }, [activeRouteIndex, hoveredIndex]);
 
-  function moveDropletToPointer(clientX: number) {
+  function flushPointerMove() {
+    rafMoveId.current = 0;
+    const clientX = pendingPointerX.current;
     const track = trackRef.current;
     const droplet = dropletRef.current;
-    if (!track || !droplet) return;
+    if (clientX === null || !track || !droplet) return;
 
     const rect = track.getBoundingClientRect();
     if (rect.width <= 0) return;
@@ -199,7 +209,6 @@ export function LiquidGlassBottomNav({
     const rawX = clientX - rect.left - slotW * 0.5;
     const clampedX = Math.max(0, Math.min(rect.width - slotW, rawX));
 
-    // 0ms direct liquid-glass tracking under the pointer
     droplet.style.transition = "none";
     droplet.style.transform = `translate3d(${clampedX.toFixed(1)}px, 0, 0)`;
 
@@ -207,8 +216,13 @@ export function LiquidGlassBottomNav({
       safeItems.length - 1,
       Math.max(0, Math.floor((clientX - rect.left) / slotW)),
     );
-    if (idx !== hoveredIndex) {
-      setHoveredIndex(idx);
+    setHoveredIndex((prev) => (prev === idx ? prev : idx));
+  }
+
+  function moveDropletToPointer(clientX: number) {
+    pendingPointerX.current = clientX;
+    if (!rafMoveId.current) {
+      rafMoveId.current = window.requestAnimationFrame(flushPointerMove);
     }
   }
 

@@ -23,7 +23,7 @@ describe("AiDriverRegistry (all 10 providers)", () => {
     const registry = new AiDriverRegistry();
     const seenUrls: string[] = [];
 
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input);
       seenUrls.push(url);
       if (url.endsWith("/models")) {
@@ -65,7 +65,7 @@ describe("AiDriverRegistry (all 10 providers)", () => {
   it("supports Gemini and Anthropic Claude API formats and classifies 429 rate limits", async () => {
     const registry = new AiDriverRegistry();
 
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input);
       if (url.includes("generativelanguage.googleapis.com")) {
         return new Response(

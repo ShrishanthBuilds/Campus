@@ -1038,7 +1038,9 @@ html {
   background: radial-gradient(circle at center, #fdfcf9 0%, #f4f1ea 100%);
   overflow: hidden;
   opacity: 1;
-  transition: opacity 400ms ease, visibility 400ms ease;
+  transition:
+    opacity 400ms ease,
+    visibility 400ms ease;
 }
 
 .sc-splash-overlay.is-fading {
@@ -1091,11 +1093,21 @@ html {
   animation: scSplashLetterPop 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.sc-splash-letter--a { animation-delay: 0.55s; }
-.sc-splash-letter--m { animation-delay: 0.72s; }
-.sc-splash-letter--p { animation-delay: 0.88s; }
-.sc-splash-letter--u { animation-delay: 1.04s; }
-.sc-splash-letter--s { animation-delay: 1.20s; }
+.sc-splash-letter--a {
+  animation-delay: 0.55s;
+}
+.sc-splash-letter--m {
+  animation-delay: 0.72s;
+}
+.sc-splash-letter--p {
+  animation-delay: 0.88s;
+}
+.sc-splash-letter--u {
+  animation-delay: 1.04s;
+}
+.sc-splash-letter--s {
+  animation-delay: 1.2s;
+}
 
 .sc-splash-sparkle {
   position: absolute;

@@ -111,6 +111,15 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
     } else {
       const hit = cache.get(extracted.token);
       if (hit !== undefined && hit.cacheUntil > Date.now()) {
+        const status = await options.prisma.user.findUnique({
+          where: { id: hit.userId },
+          select: { isActive: true, accountStatus: true },
+        });
+        if (!status || !status.isActive || status.accountStatus !== "active") {
+          cache.delete(extracted.token);
+          next();
+          return;
+        }
         const authReq = req as AuthenticatedRequest;
         authReq.auth = {
           userId: hit.userId,
