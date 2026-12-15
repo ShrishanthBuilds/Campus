@@ -148,6 +148,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           semesterId: q.semesterId,
           subjectId: q.subjectId,
           sectionId: q.sectionId,
+          classId: q.classId,
           from: q.from ? new Date(q.from) : undefined,
           to: q.to ? new Date(q.to) : undefined,
           includeExpired: isStudent ? false : q.includeExpired,
@@ -176,6 +177,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           semesterId: q.semesterId,
           subjectId: q.subjectId,
           sectionId: q.sectionId,
+          classId: q.classId,
           from: q.from ? new Date(q.from) : undefined,
           to: q.to ? new Date(q.to) : undefined,
           includeExpired: false,
@@ -291,9 +293,19 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           collegeId: branch.collegeId,
           subjectId: body.subjectId,
           sectionId: body.sectionId,
+          ownerId: principal.userId,
         });
 
-        if (principal.role === "teacher" && !body.sectionId && body.status === "published") {
+        if (principal.role === "teacher" && !principal.branchIds.includes(body.branchId)) {
+          throw new ForbiddenError("Teachers can only create events in their approved branch.");
+        }
+
+        if (
+          principal.role === "teacher" &&
+          !body.sectionId &&
+          !body.classId &&
+          body.status === "published"
+        ) {
           throw new ApiError(
             403,
             "FORBIDDEN",

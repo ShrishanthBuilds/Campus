@@ -200,7 +200,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       : user.role === "hod"
         ? [
             { href: "/", label: "Home" },
-            { href: "/notes", label: "Notes" },
             { href: "/events", label: "Events" },
             { href: "/timetable", label: "Timetable" },
             { href: "/assistant", label: "AI Bot" },

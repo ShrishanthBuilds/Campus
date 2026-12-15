@@ -14,16 +14,22 @@ import {
   fetchPendingHodRequests,
   fetchPendingStudentVerifications,
   fetchPendingTeacherApprovals,
+  fetchStudentVerificationDirectory,
   rejectHodRequest,
   rejectStudentEnrollment,
   rejectTeacherRequest,
+  verifyStudentAccount,
   verifyStudentEnrollment,
+  type StudentVerificationDirectoryItem,
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
 
 export default function ApprovalsPage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [students, setStudents] = useState<PendingStudentVerificationItem[]>([]);
+  const [directoryStudents, setDirectoryStudents] = useState<StudentVerificationDirectoryItem[]>(
+    [],
+  );
   const [teachers, setTeachers] = useState<PendingTeacherApprovalItem[]>([]);
   const [hodRequests, setHodRequests] = useState<PendingHodRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,8 +52,12 @@ export default function ApprovalsPage() {
       if (stuRes.ok) setStudents(stuRes.data.items);
     }
     if (role === "hod" || role === "admin") {
-      const teaRes = await fetchPendingTeacherApprovals();
+      const [teaRes, dirRes] = await Promise.all([
+        fetchPendingTeacherApprovals(),
+        fetchStudentVerificationDirectory(),
+      ]);
       if (teaRes.ok) setTeachers(teaRes.data.items);
+      if (dirRes.ok) setDirectoryStudents(dirRes.data.items);
     }
     if (role === "admin") {
       const hodRes = await fetchPendingHodRequests();
@@ -66,6 +76,16 @@ export default function ApprovalsPage() {
   async function handleVerifyStudent(enrollmentId: string) {
     setError(null);
     const res = await verifyStudentEnrollment(enrollmentId);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    await loadQueues();
+  }
+
+  async function handleVerifyStudentAccount(studentId: string) {
+    setError(null);
+    const res = await verifyStudentAccount(studentId);
     if (!res.ok) {
       setError(res.error.message);
       return;
@@ -198,6 +218,77 @@ export default function ApprovalsPage() {
           </table>
         )}
       </section>
+
+      {(user.role === "hod" || user.role === "admin") && (
+        <section className="card stack">
+          <h2 className="card__title">
+            Student Verification Directory ({user.role.toUpperCase()})
+          </h2>
+          <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
+            Verify or re-approve student accounts and rejected enrollments directly.
+          </p>
+          {directoryStudents.length === 0 ? (
+            <p className="muted">All active students in your scope are verified.</p>
+          ) : (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Roll Number</th>
+                  <th>Branch / Class</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {directoryStudents.map((s) => (
+                  <tr key={s.studentId}>
+                    <td>
+                      <div>{s.studentName}</div>
+                      <div className="muted">{s.studentEmail}</div>
+                    </td>
+                    <td>{s.rollNumber ?? "—"}</td>
+                    <td>
+                      {s.branchName ?? "Unassigned"}
+                      {s.semesterName ? ` · ${s.semesterName}` : ""}
+                      {s.sectionName ? ` · ${s.sectionName}` : ""}
+                    </td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          s.verificationStatus === "rejected" ? "badge--rejected" : "badge--pending"
+                        }`}
+                      >
+                        {s.verificationStatus}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn sc-btn-primary"
+                          onClick={() => handleVerifyStudentAccount(s.studentId)}
+                        >
+                          Verify Student
+                        </button>
+                        {s.enrollmentId && s.verificationStatus !== "rejected" ? (
+                          <button
+                            type="button"
+                            className="btn btn--danger"
+                            onClick={() => handleRejectStudent(s.enrollmentId!)}
+                          >
+                            Reject
+                          </button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
 
       {(user.role === "hod" || user.role === "admin") && (
         <section className="card stack">

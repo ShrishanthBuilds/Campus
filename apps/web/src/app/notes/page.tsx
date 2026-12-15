@@ -399,6 +399,23 @@ export default function NotesLibraryPage() {
     );
   }
 
+  if (user.role === "hod") {
+    return (
+      <section className="card stack">
+        <h1 className="card__title">Notes Section Unavailable</h1>
+        <p className="muted" style={{ margin: 0 }}>
+          The Notes library section has been removed for HOD accounts. Use Events, Approvals, or
+          Timetable instead.
+        </p>
+        <div>
+          <button type="button" className="btn sc-btn-primary" onClick={() => router.push("/")}>
+            Back to Home
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   const hasQuery = search.trim().length > 0 || browseTriggered;
   const displayedList = hasQuery ? resources : [];
 
@@ -855,7 +872,7 @@ export default function NotesLibraryPage() {
         )}
       </section>
 
-      {(user.role === "hod" || user.role === "admin") && reviewQueue.length > 0 ? (
+      {user.role === "admin" && reviewQueue.length > 0 ? (
         <section className="card stack">
           <h2 className="card__title">Uncertain Uploads (Review Queue)</h2>
           <table className="table">

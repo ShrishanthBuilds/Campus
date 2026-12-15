@@ -30,6 +30,35 @@ export function fetchPendingStudentVerifications(): Promise<
   return apiRequest<{ items: PendingStudentVerificationItem[] }>("/approvals/students");
 }
 
+export interface StudentVerificationDirectoryItem {
+  readonly enrollmentId: string | null;
+  readonly studentId: string;
+  readonly studentName: string;
+  readonly studentEmail: string;
+  readonly studentPhotoUrl: string | null;
+  readonly rollNumber: string | null;
+  readonly branchId: string | null;
+  readonly branchName: string | null;
+  readonly semesterName: string | null;
+  readonly sectionName: string | null;
+  readonly verificationStatus: "pending" | "rejected" | "verified" | "unverified";
+  readonly emailVerified: boolean;
+  readonly enrolledAt: string;
+}
+
+export function fetchStudentVerificationDirectory(): Promise<
+  ApiResult<{ items: StudentVerificationDirectoryItem[] }>
+> {
+  return apiRequest<{ items: StudentVerificationDirectoryItem[] }>("/approvals/students/directory");
+}
+
+export function verifyStudentAccount(studentId: string): Promise<ApiResult<unknown>> {
+  return apiRequest<unknown>(`/approvals/students/users/${studentId}/verify`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
 export function verifyStudentEnrollment(enrollmentId: string): Promise<ApiResult<unknown>> {
   return apiRequest<unknown>(`/approvals/students/${enrollmentId}/verify`, {
     method: "POST",
@@ -255,6 +284,7 @@ export function createEvent(body: {
   semesterId?: string;
   subjectId?: string;
   sectionId?: string;
+  classId?: string;
   location?: string;
   organizer?: string;
   startsAt: string;

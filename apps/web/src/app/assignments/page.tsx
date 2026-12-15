@@ -316,11 +316,34 @@ export default function AssignmentsPage() {
                   required
                 >
                   <option value="">Select branch…</option>
-                  {(catalog?.branches ?? []).map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
+                  {(() => {
+                    const branches = catalog?.branches ?? [];
+                    const colleges = new Map((catalog?.colleges ?? []).map((c) => [c.id, c]));
+                    const myBranchSet = new Set(user.branchIds);
+                    const myCollegeIds = new Set(
+                      branches.filter((b) => myBranchSet.has(b.id)).map((b) => b.collegeId),
+                    );
+                    const scoped =
+                      user.role !== "admin" && myCollegeIds.size > 0
+                        ? branches.filter((b) => myCollegeIds.has(b.collegeId))
+                        : branches;
+                    const seen = new Set<string>();
+                    return scoped
+                      .filter((b) => {
+                        const k = `${user.role === "admin" ? b.collegeId : ""}:${b.name.trim().toLowerCase()}`;
+                        if (seen.has(k)) return false;
+                        seen.add(k);
+                        return true;
+                      })
+                      .map((b) => {
+                        const col = colleges.get(b.collegeId);
+                        return (
+                          <option key={b.id} value={b.id}>
+                            {user.role === "admin" && col ? `${b.name} — ${col.code}` : b.name}
+                          </option>
+                        );
+                      });
+                  })()}
                 </select>
               </label>
               <label className="sc-field">

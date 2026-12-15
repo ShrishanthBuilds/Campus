@@ -95,7 +95,8 @@ class GeminiAiProviderAdapter:
             f"- id={s.id} code={s.code} name={s.name}" for s in request.context.subjects
         )
         prompt = (
-            "You are SmartCampus AI academic document classifier.\n"
+            "You are SC AI (SmartCampus AI) academic document classifier.\n"
+            "Never mention any third-party AI vendor or model name in summary.\n"
             "Return strict JSON with keys: is_academic_relevant (bool), "
             "classification (notes|module|assignment|question_paper|lab_manual|"
             "reference|syllabus|announcement|other), "
@@ -183,7 +184,8 @@ def _build_academic_prompt(request: ProviderAnalysisInput) -> str:
         f"- id={s.id} code={s.code} name={s.name}" for s in request.context.subjects
     )
     return (
-        "You are SmartCampus AI academic document classifier.\n"
+        "You are SC AI (SmartCampus AI) academic document classifier.\n"
+        "Never mention any third-party AI vendor or model name in summary.\n"
         "Return strict JSON with keys: is_academic_relevant (bool), "
         "classification (notes|module|assignment|question_paper|lab_manual|"
         "reference|syllabus|announcement|other), "

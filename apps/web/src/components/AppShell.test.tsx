@@ -52,6 +52,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Sign Out" })).toBeInTheDocument();
     expect(screen.queryByText("Registration")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Notes" })).not.toBeInTheDocument();
     expect(screen.getByText("Dashboard Child")).toBeInTheDocument();
   });
 });

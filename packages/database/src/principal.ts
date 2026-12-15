@@ -38,10 +38,17 @@ export async function resolvePrincipal(
       },
       teacherApprovals: {
         where: { status: "approved" },
-        select: { branchId: true },
+        select: { branchId: true, branch: { select: { collegeId: true } } },
       },
       teaching: {
         include: { section: { include: { branch: true } } },
+      },
+      classMemberships: {
+        where: { status: { in: ["active", "approved"] } },
+        select: { class: { select: { branchId: true, semesterId: true, collegeId: true } } },
+      },
+      crClasses: {
+        select: { branchId: true, semesterId: true, collegeId: true },
       },
     },
   });
@@ -69,9 +76,15 @@ export async function resolvePrincipal(
   }
 
   if (role === "teacher") {
-    const approvedBranchIds = new Set(user.teacherApprovals.map((approval) => approval.branchId));
+    const approvedBranchIds = unique(user.teacherApprovals.map((approval) => approval.branchId));
+    const approvedBranchSet = new Set(approvedBranchIds);
+    const approvedCollegeIds = unique(
+      user.teacherApprovals
+        .map((approval) => approval.branch?.collegeId)
+        .filter((id): id is string => typeof id === "string"),
+    );
     const approvedTeaching = user.teaching.filter((assignment) =>
-      approvedBranchIds.has(assignment.section.branchId),
+      approvedBranchSet.has(assignment.section.branchId),
     );
     return createPrincipal({
       userId: user.id,
@@ -79,25 +92,64 @@ export async function resolvePrincipal(
       subjectIds: unique(approvedTeaching.map((assignment) => assignment.subjectId)),
       sectionIds: unique(approvedTeaching.map((assignment) => assignment.sectionId)),
       semesterIds: unique(approvedTeaching.map((assignment) => assignment.semesterId)),
-      branchIds: unique(approvedTeaching.map((assignment) => assignment.section.branchId)),
-      collegeIds: unique(approvedTeaching.map((assignment) => assignment.section.branch.collegeId)),
+      branchIds: unique([
+        ...approvedTeaching.map((assignment) => assignment.section.branchId),
+        ...approvedBranchIds,
+      ]),
+      collegeIds: unique([
+        ...approvedTeaching.map((assignment) => assignment.section.branch.collegeId),
+        ...approvedCollegeIds,
+      ]),
     });
   }
 
-  // Student
+  // Student / CR
   const subjectIds = unique(
     user.enrollments.flatMap((enrollment) =>
       enrollment.section.subjectLinks.map((link) => link.subjectId),
     ),
   );
+  const memberships = user.classMemberships ?? [];
+  const crClassRows = user.crClasses ?? [];
+  const membershipBranches = memberships
+    .map((m) => m.class?.branchId)
+    .filter((id): id is string => typeof id === "string");
+  const membershipSemesters = memberships
+    .map((m) => m.class?.semesterId)
+    .filter((id): id is string => typeof id === "string");
+  const membershipColleges = memberships
+    .map((m) => m.class?.collegeId)
+    .filter((id): id is string => typeof id === "string");
+  const crBranches = crClassRows
+    .map((c) => c.branchId)
+    .filter((id): id is string => typeof id === "string");
+  const crSemesters = crClassRows
+    .map((c) => c.semesterId)
+    .filter((id): id is string => typeof id === "string");
+  const crColleges = crClassRows
+    .map((c) => c.collegeId)
+    .filter((id): id is string => typeof id === "string");
+
   return createPrincipal({
     userId: user.id,
     role,
     sectionIds: unique(user.enrollments.map((enrollment) => enrollment.sectionId)),
-    semesterIds: unique(user.enrollments.map((enrollment) => enrollment.section.semesterId)),
+    semesterIds: unique([
+      ...user.enrollments.map((enrollment) => enrollment.section.semesterId),
+      ...membershipSemesters,
+      ...crSemesters,
+    ]),
     subjectIds,
-    branchIds: unique(user.enrollments.map((enrollment) => enrollment.section.branchId)),
-    collegeIds: unique(user.enrollments.map((enrollment) => enrollment.section.branch.collegeId)),
+    branchIds: unique([
+      ...user.enrollments.map((enrollment) => enrollment.section.branchId),
+      ...membershipBranches,
+      ...crBranches,
+    ]),
+    collegeIds: unique([
+      ...user.enrollments.map((enrollment) => enrollment.section.branch.collegeId),
+      ...membershipColleges,
+      ...crColleges,
+    ]),
   });
 }
 

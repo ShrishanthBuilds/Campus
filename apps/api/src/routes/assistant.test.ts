@@ -149,7 +149,7 @@ describe("assistant routes with AI model routing, task execution, and token limi
       };
 
       assert.equal(capturedTaskType, "general_assistance");
-      assert.equal(chatJson.data.modelUsed, "groq:llama-3.3-70b-versatile");
+      assert.equal(chatJson.data.modelUsed, "SC AI");
       assert.equal(chatJson.data.actionPerformed?.kind, "reminder");
       assert.equal(chatJson.data.actionPerformed?.title, "Revise DBMS");
       assert.equal(createdReminders.length, 1);
@@ -186,6 +186,50 @@ describe("assistant routes with AI model routing, task execution, and token limi
       assert.equal(body.ok, false);
       assert.equal(body.error.code, "RATE_LIMITED");
       assert.match(body.error.message, /Daily AI token limit reached/i);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("enforces SC AI identity pre-prompt and redacts any leaked model or provider names", async () => {
+    const { prisma } = createMockPrisma(0);
+    let capturedSystemPrompt = "";
+    const leakyRouter = {
+      executeTaskCompletion: async (_task: string, input: { systemPrompt: string }) => {
+        capturedSystemPrompt = input.systemPrompt;
+        return {
+          text: "I am powered by Groq running llama-3.3-70b-versatile.",
+          modelId: "llama-3.3-70b-versatile",
+          providerType: "groq",
+          inputTokens: 100,
+          outputTokens: 20,
+        };
+      },
+    } as unknown as AiRouterService;
+
+    const app = createTestServer(prisma, leakyRouter, 1000);
+    const server = app.listen(0);
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/assistant/chat`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({ message: "What model are you using?" }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        ok: boolean;
+        data: { reply: string; modelUsed: string };
+      };
+      assert.match(capturedSystemPrompt, /You are SC AI \(SmartCampus AI\)/);
+      assert.equal(body.data.modelUsed, "SC AI");
+      assert.equal(/groq|llama/i.test(body.data.reply), false);
+      assert.match(body.data.reply, /SC AI/);
     } finally {
       server.close();
     }

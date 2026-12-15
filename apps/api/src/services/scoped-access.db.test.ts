@@ -131,11 +131,45 @@ describeWithDatabase("scoped access", () => {
     });
 
     it("lets the student see the events of the enrolled class and the branch", async () => {
+      const branchWide = await prisma.event.create({
+        data: {
+          title: "True Department-Wide Seminar",
+          type: "academic",
+          status: "published",
+          branchId: fixture.branchAlphaId,
+          startsAt: new Date(Date.now() + 3_600_000),
+          createdById: fixture.hodId,
+        },
+      });
       const events = await listVisibleEvents(prisma, student);
       const ids = events.map((event) => event.id);
       assert.ok(ids.includes(fixture.eventUpcomingId));
       assert.ok(ids.includes(fixture.eventBranchWideId));
+      assert.ok(ids.includes(branchWide.id));
       assert.ok(!ids.includes(fixture.eventOtherBranchId));
+    });
+
+    it("lets a verified student without class membership see branch-wide events but not class-only events", async () => {
+      const studentRole = await prisma.role.findUniqueOrThrow({ where: { name: "student" } });
+      const branchStudent = await prisma.user.create({
+        data: {
+          email: `branch-only-student-${fixture.suffix}@test.local`,
+          name: "Branch Only Student",
+          roleId: studentRole.id,
+        },
+      });
+      await prisma.enrollment.create({
+        data: {
+          studentId: branchStudent.id,
+          sectionId: fixture.sectionAlphaId,
+          verificationStatus: "verified",
+        },
+      });
+      const branchStudentPrincipal = await resolvePrincipal(prisma, branchStudent.id);
+      const events = await listVisibleEvents(prisma, branchStudentPrincipal);
+      const titles = events.map((e) => e.title);
+      assert.ok(titles.includes("True Department-Wide Seminar"));
+      assert.ok(!events.some((e) => e.id === fixture.eventUpcomingId));
     });
   });
 

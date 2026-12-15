@@ -159,10 +159,10 @@ export default function AssistantPage() {
           />
           <div>
             <h1 className="page-title" style={{ margin: 0, fontSize: "1.1rem" }}>
-              SmartCampus AI
+              SC AI
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
-              Ask about syllabus, notes, events, or reminders
+              SmartCampus AI · Ask about syllabus, notes, events, or tasks
             </p>
           </div>
         </div>
@@ -250,9 +250,7 @@ export default function AssistantPage() {
               <div
                 style={{ fontSize: "11px", fontWeight: 700, opacity: 0.72, marginBottom: "2px" }}
               >
-                {t.role === "user"
-                  ? "You"
-                  : `SmartCampus AI${t.modelUsed ? ` · ${t.modelUsed}` : ""}`}
+                {t.role === "user" ? "You" : "SC AI"}
               </div>
               <div style={{ whiteSpace: "pre-wrap", fontSize: "14px", lineHeight: 1.5 }}>
                 {t.text}

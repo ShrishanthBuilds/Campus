@@ -98,6 +98,206 @@ export function createApprovalsRouter(options: ApprovalsRouterOptions): Router {
     },
   );
 
+  router.get(
+    "/approvals/students/directory",
+    requireCapability({ capability: "students.verify", resolvePrincipal: resolve }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      const branchScope =
+        principal.role === "admin"
+          ? undefined
+          : principal.role === "hod"
+            ? [...principal.branchIds]
+            : [...principal.branchIds];
+
+      const studentUsers = await options.prisma.user.findMany({
+        where: {
+          isActive: true,
+          accountStatus: "active",
+          role: { name: "student" },
+          ...(principal.role === "admin"
+            ? {}
+            : principal.role === "hod"
+              ? {
+                  OR: [
+                    { studentProfile: { branchId: { in: branchScope } } },
+                    {
+                      enrollments: {
+                        some: { status: "active", section: { branchId: { in: branchScope } } },
+                      },
+                    },
+                    { studentProfile: { is: null }, enrollments: { none: {} } },
+                  ],
+                }
+              : {
+                  enrollments: {
+                    some: {
+                      status: "active",
+                      sectionId: { in: [...principal.sectionIds] },
+                    },
+                  },
+                }),
+        },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          photoUrl: true,
+          emailVerified: true,
+          createdAt: true,
+          studentProfile: {
+            select: {
+              rollNumber: true,
+              branchId: true,
+              branch: { select: { name: true } },
+            },
+          },
+          enrollments: {
+            where: { status: "active" },
+            orderBy: { enrolledAt: "desc" },
+            take: 1,
+            select: {
+              id: true,
+              verificationStatus: true,
+              enrolledAt: true,
+              section: {
+                select: {
+                  name: true,
+                  branchId: true,
+                  branch: { select: { name: true } },
+                  semester: { select: { name: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const items = studentUsers
+        .map((u) => {
+          const enr = u.enrollments[0] ?? null;
+          const status = enr
+            ? (enr.verificationStatus as VerificationStatus)
+            : u.emailVerified
+              ? ("verified" as const)
+              : ("unverified" as const);
+          return {
+            enrollmentId: enr?.id ?? null,
+            studentId: u.id,
+            studentName: u.name,
+            studentEmail: u.email,
+            studentPhotoUrl: u.photoUrl,
+            rollNumber: u.studentProfile?.rollNumber ?? null,
+            branchId: enr?.section.branchId ?? u.studentProfile?.branchId ?? null,
+            branchName: enr?.section.branch.name ?? u.studentProfile?.branch.name ?? null,
+            semesterName: enr?.section.semester.name ?? null,
+            sectionName: enr?.section.name ?? null,
+            verificationStatus: status,
+            emailVerified: u.emailVerified,
+            enrolledAt: (enr?.enrolledAt ?? u.createdAt).toISOString(),
+          };
+        })
+        .filter((item) => item.verificationStatus !== "verified" || !item.emailVerified);
+
+      res.status(200).json(success({ items }));
+    },
+  );
+
+  router.post(
+    "/approvals/students/users/:studentId/verify",
+    requireCapability({ capability: "students.verify", resolvePrincipal: resolve }),
+    csrf,
+    validate({ params: z.object({ studentId: z.string().uuid() }) }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      const { params } = validated<{ params: { studentId: string } }>(req);
+
+      const student = await options.prisma.user.findUnique({
+        where: { id: params.studentId },
+        include: {
+          studentProfile: {
+            include: { branch: { select: { collegeId: true } } },
+          },
+          enrollments: {
+            where: { status: "active" },
+            orderBy: { enrolledAt: "desc" },
+            take: 1,
+            include: {
+              section: {
+                select: {
+                  id: true,
+                  branchId: true,
+                  semesterId: true,
+                  branch: { select: { collegeId: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (student === null) {
+        throw new NotFoundError("Student not found");
+      }
+
+      const latestEnrollment = student.enrollments[0] ?? null;
+      if (latestEnrollment !== null) {
+        assertCanAccess(principal, "students.verify", {
+          branchId: latestEnrollment.section.branchId,
+          collegeId: latestEnrollment.section.branch.collegeId,
+          sectionId: latestEnrollment.sectionId,
+          semesterId: latestEnrollment.section.semesterId,
+        });
+      } else if (student.studentProfile !== null && principal.role !== "admin") {
+        assertCanAccess(principal, "students.verify", {
+          branchId: student.studentProfile.branchId,
+          collegeId: student.studentProfile.branch.collegeId,
+        });
+      } else if (principal.role !== "admin" && principal.role !== "hod") {
+        assertCanAccess(principal, "students.verify", {});
+      }
+
+      const now = new Date();
+      await options.prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: student.id },
+          data: { emailVerified: true, emailVerifiedAt: now },
+        });
+        if (latestEnrollment !== null) {
+          await tx.enrollment.update({
+            where: { id: latestEnrollment.id },
+            data: {
+              verificationStatus: "verified",
+              verifiedById: principal.userId,
+              verifiedAt: now,
+              rejectionReason: null,
+            },
+          });
+        }
+        await tx.auditLog.create({
+          data: {
+            actorId: principal.userId,
+            action: "authorize",
+            entityType: "student_account_verification",
+            entityId: student.id,
+            ipAddress: req.ip ?? null,
+            metadata: { enrollmentId: latestEnrollment?.id ?? null },
+          },
+        });
+      });
+
+      res.status(200).json(
+        success({
+          studentId: student.id,
+          enrollmentId: latestEnrollment?.id ?? null,
+          verificationStatus: "verified",
+          verifiedAt: now.toISOString(),
+        }),
+      );
+    },
+  );
+
   router.post(
     "/approvals/students/:enrollmentId/verify",
     requireCapability({ capability: "students.verify", resolvePrincipal: resolve }),
@@ -133,14 +333,20 @@ export function createApprovalsRouter(options: ApprovalsRouterOptions): Router {
       });
 
       const updated = await options.prisma.$transaction(async (tx) => {
+        const now = new Date();
         const record = await tx.enrollment.update({
           where: { id: enrollment.id },
           data: {
             verificationStatus: "verified",
             verifiedById: principal.userId,
-            verifiedAt: new Date(),
+            verifiedAt: now,
             rejectionReason: null,
           },
+        });
+
+        await tx.user.update({
+          where: { id: record.studentId },
+          data: { emailVerified: true, emailVerifiedAt: now },
         });
 
         await tx.auditLog.create({

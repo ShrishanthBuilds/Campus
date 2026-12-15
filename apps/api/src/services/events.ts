@@ -1,7 +1,7 @@
 import { scopeFilterFor, type AuthPrincipal } from "@smartcampus/auth";
 import type { EventDto, EventStatusDto, EventTypeDto } from "@smartcampus/contracts";
 import { scopeWhere, type Prisma, type PrismaClient } from "@smartcampus/database";
-import { getCrClassIds, getStudentClassIds } from "../lib/class-scope.js";
+import { getCrClassIds, getStudentClassIds, getTeacherClassIds } from "../lib/class-scope.js";
 
 export interface ListVisibleEventsOptions {
   readonly includeExpired?: boolean;
@@ -94,16 +94,41 @@ export async function listVisibleEvents(
     nullable: ["subject", "section"],
   });
 
-  const andClauses: Prisma.EventWhereInput[] = [scope];
+  const andClauses: Prisma.EventWhereInput[] = [];
+
+  if (principal.role === "teacher") {
+    const teacherClassIds = await getTeacherClassIds(prisma, principal.userId);
+    const teacherOr: Prisma.EventWhereInput[] = [scope];
+    if (principal.branchIds.length > 0) {
+      teacherOr.push({
+        branchId: { in: [...principal.branchIds] },
+        classId: null,
+        sectionId: null,
+        subjectId: null,
+      });
+    }
+    if (teacherClassIds.length > 0) {
+      teacherOr.push({ classId: { in: teacherClassIds } });
+    }
+    andClauses.push({ OR: teacherOr });
+  } else {
+    andClauses.push(scope);
+  }
 
   if (principal.role === "student") {
     const classIds = await getStudentClassIds(prisma, principal.userId);
-    if (classIds.length === 0) return [];
-    andClauses.push({ classId: { in: classIds } });
+    andClauses.push(
+      classIds.length === 0
+        ? { classId: null }
+        : { OR: [{ classId: null }, { classId: { in: classIds } }] },
+    );
   } else if (principal.role === "cr") {
     const classIds = await getCrClassIds(prisma, principal.userId);
-    if (classIds.length === 0) return [];
-    andClauses.push({ classId: { in: classIds } });
+    andClauses.push(
+      classIds.length === 0
+        ? { classId: null }
+        : { OR: [{ classId: null }, { classId: { in: classIds } }] },
+    );
   }
 
   if (options.includeExpired !== true) {
@@ -133,6 +158,9 @@ export async function listVisibleEvents(
   }
   if (options.sectionId !== undefined) {
     andClauses.push({ sectionId: options.sectionId });
+  }
+  if (options.classId !== undefined) {
+    andClauses.push({ classId: options.classId });
   }
   if (options.from !== undefined) {
     andClauses.push({ startsAt: { gte: options.from } });
