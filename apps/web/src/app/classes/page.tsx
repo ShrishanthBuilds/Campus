@@ -1,0 +1,1085 @@
+"use client";
+
+import Link from "next/link";
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import type {
+  AcademicCatalogPayload,
+  AssignmentDto,
+  AuthenticatedUser,
+  ClassMessageDto,
+  ClassRoomDto,
+  EventDto,
+  LibraryResourceDto,
+} from "@smartcampus/contracts";
+import {
+  fetchAssignments,
+  fetchClasses,
+  fetchClassMessages,
+  fetchCurrentUser,
+  fetchEvents,
+  fetchLibraryResources,
+  fetchOnboardingCatalog,
+  sendClassMessage,
+  uploadClassTimetableFile,
+} from "../../lib/api";
+import { LoadingScreen } from "../../components/LoadingScreen";
+import { SignInButton } from "../../components/SignInButton";
+import { ClassCreateModal } from "../../components/classes/ClassCreateModal";
+import { ClassInviteQrModal } from "../../components/classes/ClassInviteQrModal";
+import { ClassJoinModal } from "../../components/classes/ClassJoinModal";
+import { ClassSettingsModal } from "../../components/classes/ClassSettingsModal";
+
+type ClassWorkspaceTab = "chat" | "notes" | "timetable" | "events" | "assignments";
+
+function ClassAvatar({
+  name,
+  logoUrl,
+  size = 44,
+}: {
+  readonly name: string;
+  readonly logoUrl: string | null;
+  readonly size?: number;
+}) {
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={name}
+        width={size}
+        height={size}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: "12px",
+          objectFit: "cover",
+          border: "1px solid var(--border)",
+          flexShrink: 0,
+        }}
+      />
+    );
+  }
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: "12px",
+        background: "linear-gradient(135deg, #0ea5e9, #6366f1)",
+        color: "#ffffff",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontWeight: 700,
+        fontSize: size > 40 ? "1.05rem" : "0.86rem",
+        flexShrink: 0,
+      }}
+    >
+      {name.slice(0, 2).toUpperCase()}
+    </div>
+  );
+}
+
+function ClassesWorkspaceContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryClassId = searchParams.get("classId");
+
+  const [user, setUser] = useState<AuthenticatedUser | null>(null);
+  const [classes, setClasses] = useState<ClassRoomDto[]>([]);
+  const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
+  const [selectedClassId, setSelectedClassId] = useState<string | null>(queryClassId);
+  const [activeTab, setActiveTab] = useState<ClassWorkspaceTab>("chat");
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showJoinModal, setShowJoinModal] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+
+  // Class Chat state
+  const [messages, setMessages] = useState<ClassMessageDto[]>([]);
+  const [canSendMessages, setCanSendMessages] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [draftText, setDraftText] = useState("");
+  const [sendingMsg, setSendingMsg] = useState(false);
+  const [showComposerMenu, setShowComposerMenu] = useState(false);
+  const [pendingAttachment, setPendingAttachment] = useState<{
+    name: string;
+    url: string;
+    type: string;
+  } | null>(null);
+  const messagesScrollRef = useRef<HTMLDivElement>(null);
+
+  function scrollMessagesToBottom() {
+    window.setTimeout(() => {
+      const box = messagesScrollRef.current;
+      if (box) {
+        box.scrollTop = box.scrollHeight;
+      }
+    }, 50);
+  }
+
+  // Class resource panels state
+  const [classNotes, setClassNotes] = useState<LibraryResourceDto[]>([]);
+  const [classEvents, setClassEvents] = useState<EventDto[]>([]);
+  const [classAssignments, setClassAssignments] = useState<AssignmentDto[]>([]);
+  const [uploadingTimetable, setUploadingTimetable] = useState(false);
+
+  async function refreshAll(targetSelectId?: string | null) {
+    setError(null);
+    const me = await fetchCurrentUser();
+    if (!me.ok) {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+    setUser(me.data.user);
+
+    const [clsRes, catRes] = await Promise.all([fetchClasses(), fetchOnboardingCatalog()]);
+    if (clsRes.ok) {
+      setClasses(clsRes.data.classes);
+      if (targetSelectId !== undefined) {
+        setSelectedClassId(targetSelectId);
+      }
+    } else {
+      setError(clsRes.error.message);
+    }
+    if (catRes.ok) setCatalog(catRes.data);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    void refreshAll(queryClassId);
+  }, []);
+
+  const selectedClass = useMemo(
+    () => classes.find((c) => c.id === selectedClassId) ?? null,
+    [classes, selectedClassId],
+  );
+
+  async function loadMessages(classId: string) {
+    setLoadingMessages(true);
+    const res = await fetchClassMessages(classId);
+    setLoadingMessages(false);
+    if (res.ok) {
+      setMessages(res.data.messages);
+      setCanSendMessages(res.data.canSendMessages);
+      scrollMessagesToBottom();
+    }
+  }
+
+  async function loadPanelResources(cls: ClassRoomDto, tab: ClassWorkspaceTab) {
+    if (tab === "notes") {
+      const res = await fetchLibraryResources({
+        ...(cls.branchId ? { branchId: cls.branchId } : {}),
+      });
+      if (res.ok) {
+        const filtered = res.data.resources.filter((r) => !r.classId || r.classId === cls.id);
+        setClassNotes(filtered);
+      }
+    } else if (tab === "events") {
+      const res = await fetchEvents({
+        ...(cls.branchId ? { branchId: cls.branchId } : {}),
+        limit: 50,
+      });
+      if (res.ok) {
+        setClassEvents(
+          res.data.events.filter(
+            (e) => e.classId === cls.id || (!e.classId && e.branchId === cls.branchId),
+          ),
+        );
+      }
+    } else if (tab === "assignments") {
+      const res = await fetchAssignments();
+      if (res.ok) {
+        setClassAssignments(res.data.assignments.filter((a) => a.classId === cls.id));
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!selectedClass) return;
+    void loadMessages(selectedClass.id);
+    if (activeTab !== "chat" && activeTab !== "timetable") {
+      void loadPanelResources(selectedClass, activeTab);
+    }
+  }, [selectedClass?.id, activeTab]);
+
+  function openClass(cls: ClassRoomDto) {
+    setSelectedClassId(cls.id);
+    setActiveTab("chat");
+    setNotice(null);
+    setError(null);
+    router.replace(`/classes?classId=${encodeURIComponent(cls.id)}`, { scroll: false });
+  }
+
+  function backToList() {
+    setSelectedClassId(null);
+    setShowComposerMenu(false);
+    router.replace("/classes", { scroll: false });
+  }
+
+  async function handleSendMessage(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedClass) return;
+    const bodyText =
+      draftText.trim() || (pendingAttachment ? `Shared ${pendingAttachment.name}` : "");
+    if (!bodyText) return;
+
+    setError(null);
+    setSendingMsg(true);
+    const res = await sendClassMessage(selectedClass.id, {
+      body: bodyText,
+      ...(pendingAttachment
+        ? {
+            attachmentUrl: pendingAttachment.url,
+            attachmentName: pendingAttachment.name,
+            attachmentType: pendingAttachment.type,
+          }
+        : {}),
+    });
+    setSendingMsg(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setDraftText("");
+    setPendingAttachment(null);
+    setShowComposerMenu(false);
+    setMessages((prev) => [...prev, res.data.message]);
+    scrollMessagesToBottom();
+  }
+
+  async function handleAttachFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 900 * 1024) {
+      setError("Chat attachments must be 900 KB or smaller. Use Notes for large PDFs.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPendingAttachment({
+        name: file.name,
+        url: String(reader.result),
+        type: file.type.startsWith("image/") ? "image" : "file",
+      });
+      setShowComposerMenu(false);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleTimetableUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !selectedClass) return;
+    setError(null);
+    setUploadingTimetable(true);
+    const res = await uploadClassTimetableFile(selectedClass.id, file);
+    setUploadingTimetable(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setNotice(`Updated timetable for ${selectedClass.name}.`);
+    await refreshAll(selectedClass.id);
+  }
+
+  if (loading) {
+    return <LoadingScreen message="Loading your classes..." />;
+  }
+
+  if (!user) {
+    return (
+      <section className="card stack sc-enter">
+        <h1 className="page-title" style={{ margin: 0 }}>
+          Classes
+        </h1>
+        <p className="muted" style={{ margin: 0 }}>
+          Sign in to open your joined classes, scan a class QR code, or chat with your classmates.
+        </p>
+        <div>
+          <SignInButton next="/classes" label="Sign In to Open Classes" />
+        </div>
+      </section>
+    );
+  }
+
+  const canCreateClass = user.role === "teacher";
+
+  // ---------------------------------------------------------------------------
+  // 1. Classes List View (smoothly transitions into selected class)
+  // ---------------------------------------------------------------------------
+  if (!selectedClass) {
+    return (
+      <div className="stack sc-step-enter" key="classes-list">
+        <section
+          className="card row"
+          style={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
+          }}
+        >
+          <div>
+            <h1 className="page-title" style={{ margin: 0 }}>
+              Classes
+            </h1>
+            <p className="muted" style={{ margin: "4px 0 0", fontSize: "0.88rem" }}>
+              {canCreateClass
+                ? "Create your class groups, share Student or Teacher QR invites, and appoint a Class CR."
+                : "Open a class workspace for group chat, notes, timetable, events, and assignments."}
+            </p>
+          </div>
+          <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setShowJoinModal(true)}
+            >
+              + Join via Code / QR
+            </button>
+            {canCreateClass && (
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                onClick={() => setShowCreateModal(true)}
+              >
+                + Create Class
+              </button>
+            )}
+          </div>
+        </section>
+
+        {error ? <div className="sc-alert sc-alert--error">{error}</div> : null}
+        {notice ? <div className="sc-alert sc-alert--success">{notice}</div> : null}
+
+        {classes.length === 0 ? (
+          <section className="card stack" style={{ textAlign: "center", padding: "36px 24px" }}>
+            <h2 className="card__title" style={{ margin: 0 }}>
+              No classes yet
+            </h2>
+            <p className="muted" style={{ margin: "4px auto 12px", maxWidth: "460px" }}>
+              {canCreateClass
+                ? "Create your first class to generate Student & Teacher invite links, QR codes, and a WhatsApp-style class space."
+                : "Join a class using an invite link, class code, or by scanning a QR code from your teacher or CR."}
+            </p>
+            <div className="row" style={{ justifyContent: "center", gap: "10px" }}>
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                onClick={() => (canCreateClass ? setShowCreateModal(true) : setShowJoinModal(true))}
+              >
+                {canCreateClass ? "+ Create Your First Class" : "+ Join a Class"}
+              </button>
+            </div>
+          </section>
+        ) : (
+          <div className="grid-2">
+            {classes.map((cls) => (
+              <button
+                key={cls.id}
+                type="button"
+                onClick={() => openClass(cls)}
+                className="card stack sc-hover-lift"
+                style={{
+                  textAlign: "left",
+                  cursor: "pointer",
+                  width: "100%",
+                  border: "1px solid var(--border)",
+                  transition: "transform 160ms ease, border-color 160ms ease",
+                }}
+              >
+                <div
+                  className="row"
+                  style={{ justifyContent: "space-between", alignItems: "center", gap: "12px" }}
+                >
+                  <div className="row" style={{ gap: "12px", alignItems: "center", minWidth: 0 }}>
+                    <ClassAvatar name={cls.name} logoUrl={cls.logoUrl} size={48} />
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ display: "block", fontSize: "1.05rem" }}>{cls.name}</strong>
+                      <div className="muted" style={{ fontSize: "0.82rem" }}>
+                        {cls.branchName ?? cls.collegeName ?? "Campus Class"}
+                        {cls.semesterLabel ? ` · ${cls.semesterLabel}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="badge badge--ok">Open →</span>
+                </div>
+
+                {cls.description ? (
+                  <p className="muted" style={{ margin: 0, fontSize: "0.84rem" }}>
+                    {cls.description}
+                  </p>
+                ) : null}
+
+                <div
+                  className="row"
+                  style={{
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    fontSize: "0.8rem",
+                  }}
+                >
+                  <span className="muted">
+                    Teacher: {cls.classTeacher?.displayName ?? "Faculty"}
+                    {cls.cr ? ` · CR: ${cls.cr.displayName}` : ""}
+                  </span>
+                  <span className="badge badge--pending">{cls.memberCount ?? 0} students</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {showCreateModal && (
+          <ClassCreateModal
+            catalog={catalog}
+            defaultBranchId={user.branchIds[0] ?? ""}
+            onClose={() => setShowCreateModal(false)}
+            onCreated={async (newId) => {
+              setShowCreateModal(false);
+              setNotice("Class created! Student & Teacher QR codes are ready inside your class.");
+              await refreshAll(newId);
+              router.replace(`/classes?classId=${encodeURIComponent(newId)}`, { scroll: false });
+            }}
+          />
+        )}
+
+        {showJoinModal && (
+          <ClassJoinModal
+            userRole={user.role}
+            onClose={() => setShowJoinModal(false)}
+            onJoined={async (joinedId, msg) => {
+              setShowJoinModal(false);
+              setNotice(msg);
+              await refreshAll(joinedId);
+              router.replace(`/classes?classId=${encodeURIComponent(joinedId)}`, { scroll: false });
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. WhatsApp-Style Class Workspace (Left 4 Buttons + Group Chat + Right Composer Action)
+  // ---------------------------------------------------------------------------
+  const leftNavButtons: ReadonlyArray<{
+    id: ClassWorkspaceTab;
+    label: string;
+    subtitle: string;
+  }> = [
+    { id: "notes", label: "Notes", subtitle: `${selectedClass.fileCount ?? 0} files` },
+    {
+      id: "timetable",
+      label: "Timetable",
+      subtitle: `${selectedClass.timetableEntries.length} slots`,
+    },
+    { id: "events", label: "Events", subtitle: `${selectedClass.eventCount ?? 0} active` },
+    { id: "assignments", label: "Assignments", subtitle: "Tasks" },
+  ];
+
+  const canAttachInChat =
+    user.role === "admin" ||
+    selectedClass.isTeacherInClass ||
+    selectedClass.permissions.whoCanPostResources === "everyone" ||
+    (selectedClass.permissions.whoCanPostResources === "teachers_cr" && selectedClass.isCrInClass);
+
+  return (
+    <div className="stack sc-step-enter" key={`class-room-${selectedClass.id}`}>
+      {/* Top WhatsApp-style Class Header */}
+      <section
+        className="card row"
+        style={{
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "12px",
+          flexWrap: "wrap",
+          padding: "14px 18px",
+        }}
+      >
+        <div className="row" style={{ gap: "12px", alignItems: "center", minWidth: 0 }}>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
+            onClick={backToList}
+            aria-label="Back to all classes"
+          >
+            ← Classes
+          </button>
+          <ClassAvatar name={selectedClass.name} logoUrl={selectedClass.logoUrl} size={46} />
+          <div style={{ minWidth: 0 }}>
+            <div className="row" style={{ alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <h1 className="page-title" style={{ margin: 0, fontSize: "1.18rem" }}>
+                {selectedClass.name}
+              </h1>
+              {selectedClass.isTeacherInClass ? (
+                <span className="badge badge--ok">Teacher</span>
+              ) : selectedClass.isCrInClass ? (
+                <span className="badge badge--ok">CR</span>
+              ) : null}
+            </div>
+            <div className="muted" style={{ fontSize: "0.8rem" }}>
+              {selectedClass.teachers.map((t) => t.displayName).join(", ") || "Class Teacher"} ·{" "}
+              {selectedClass.memberCount ?? 0} students
+              {selectedClass.cr ? ` · CR: ${selectedClass.cr.displayName}` : ""}
+            </div>
+          </div>
+        </div>
+
+        <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={`btn ${activeTab === "chat" ? "sc-btn-primary" : "btn--secondary"}`}
+            style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
+            onClick={() => setActiveTab("chat")}
+          >
+            Group Chat
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
+            onClick={() => setShowQrModal(true)}
+          >
+            Invite &amp; QR
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
+            onClick={() => {
+              void refreshAll(selectedClass.id);
+              setShowSettingsModal(true);
+            }}
+          >
+            Class Info &amp; Members
+          </button>
+        </div>
+      </section>
+
+      {error ? <div className="sc-alert sc-alert--error">{error}</div> : null}
+      {notice ? <div className="sc-alert sc-alert--success">{notice}</div> : null}
+
+      {/* Main Split Workspace: Left 4 Resource Buttons + Right Chat / Active Panel */}
+      <div className="sc-class-workspace">
+        {/* Left Sidebar: 4 Class Workspace Buttons */}
+        <aside className="card stack" style={{ gap: "8px", alignSelf: "start" }}>
+          <div
+            className="muted"
+            style={{
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+            }}
+          >
+            Class Sections
+          </div>
+          {leftNavButtons.map((btn) => {
+            const isActive = activeTab === btn.id;
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() => setActiveTab(btn.id)}
+                className={`btn ${isActive ? "sc-btn-primary" : "btn--secondary"}`}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "10px",
+                  width: "100%",
+                  height: "auto",
+                  lineHeight: 1.25,
+                  padding: "10px 12px",
+                  textAlign: "left",
+                }}
+              >
+                <span style={{ fontWeight: 600 }}>{btn.label}</span>
+                <span style={{ fontSize: "0.74rem", opacity: 0.78, whiteSpace: "nowrap" }}>
+                  {btn.subtitle}
+                </span>
+              </button>
+            );
+          })}
+
+          <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "4px 0" }} />
+          <button
+            type="button"
+            className={`btn ${activeTab === "chat" ? "sc-btn-primary" : "btn--ghost"}`}
+            style={{ justifyContent: "flex-start", width: "100%", padding: "10px 12px" }}
+            onClick={() => setActiveTab("chat")}
+          >
+            💬 Class Chat
+          </button>
+        </aside>
+
+        {/* Right Area: WhatsApp-style Chat OR Selected Section */}
+        <section
+          className="card stack"
+          style={{
+            minHeight: "500px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {activeTab === "chat" ? (
+            <>
+              <div
+                ref={messagesScrollRef}
+                className="stack"
+                style={{
+                  flex: 1,
+                  overflowY: "auto",
+                  maxHeight: "52vh",
+                  gap: "10px",
+                  paddingRight: "4px",
+                }}
+              >
+                {loadingMessages ? (
+                  <p className="muted">Loading class messages…</p>
+                ) : messages.length === 0 ? (
+                  <div className="list-item" style={{ textAlign: "center", padding: "32px 16px" }}>
+                    <strong>Welcome to {selectedClass.name}</strong>
+                    <p className="muted" style={{ margin: "6px 0 0", fontSize: "0.86rem" }}>
+                      {selectedClass.description ||
+                        "Send announcements, notes, and class discussions right here."}
+                    </p>
+                  </div>
+                ) : (
+                  messages.map((msg) => {
+                    const isMine = msg.senderId === user.id;
+                    return (
+                      <div
+                        key={msg.id}
+                        style={{
+                          alignSelf: isMine ? "flex-end" : "flex-start",
+                          maxWidth: "78%",
+                          padding: "10px 13px",
+                          borderRadius: isMine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+                          background: isMine
+                            ? "rgba(14, 165, 233, 0.22)"
+                            : "rgba(255, 255, 255, 0.06)",
+                          border: "1px solid var(--border)",
+                        }}
+                      >
+                        <div
+                          className="row"
+                          style={{ gap: "6px", alignItems: "center", marginBottom: "4px" }}
+                        >
+                          <strong style={{ fontSize: "0.8rem" }}>
+                            {isMine ? "You" : msg.senderName}
+                          </strong>
+                          <span
+                            className="badge badge--pending"
+                            style={{ fontSize: "0.68rem", minHeight: "18px", padding: "0 6px" }}
+                          >
+                            {msg.senderRole.toUpperCase()}
+                          </span>
+                        </div>
+                        {msg.attachmentUrl ? (
+                          msg.attachmentType === "image" ? (
+                            <img
+                              src={msg.attachmentUrl}
+                              alt={msg.attachmentName ?? "Attachment"}
+                              style={{
+                                maxWidth: "240px",
+                                maxHeight: "180px",
+                                borderRadius: "10px",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            />
+                          ) : (
+                            <a
+                              href={msg.attachmentUrl}
+                              download={msg.attachmentName ?? "attachment"}
+                              className="badge badge--ok"
+                              style={{ marginBottom: "6px", display: "inline-block" }}
+                            >
+                              📎 {msg.attachmentName ?? "Download file"}
+                            </a>
+                          )
+                        ) : null}
+                        <div style={{ whiteSpace: "pre-wrap", fontSize: "0.92rem" }}>
+                          {msg.body}
+                        </div>
+                        <div
+                          className="muted"
+                          style={{ fontSize: "0.7rem", textAlign: "right", marginTop: "4px" }}
+                        >
+                          {new Date(msg.createdAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* WhatsApp-style Message Composer with Right-Side Action/Attachment Button */}
+              <div
+                className="stack"
+                style={{
+                  gap: "6px",
+                  paddingTop: "10px",
+                  borderTop: "1px solid var(--border)",
+                  position: "relative",
+                }}
+              >
+                {pendingAttachment && (
+                  <div
+                    className="list-item row"
+                    style={{
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "6px 10px",
+                    }}
+                  >
+                    <span style={{ fontSize: "0.84rem" }}>📎 Ready: {pendingAttachment.name}</span>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      onClick={() => setPendingAttachment(null)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+
+                {showComposerMenu && (
+                  <div
+                    className="card stack"
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      bottom: "100%",
+                      marginBottom: "8px",
+                      minWidth: "230px",
+                      zIndex: 40,
+                      padding: "10px",
+                      gap: "6px",
+                    }}
+                  >
+                    <label
+                      className="btn btn--secondary"
+                      style={{ cursor: "pointer", justifyContent: "flex-start" }}
+                    >
+                      📎 Attach Image / File
+                      <input
+                        type="file"
+                        accept="image/*,.pdf,.doc,.docx,.txt"
+                        style={{ display: "none" }}
+                        onChange={(e) => void handleAttachFile(e)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      style={{ justifyContent: "flex-start" }}
+                      onClick={() => {
+                        setShowComposerMenu(false);
+                        setActiveTab("notes");
+                      }}
+                    >
+                      📚 Open Class Notes
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      style={{ justifyContent: "flex-start" }}
+                      onClick={() => {
+                        setShowComposerMenu(false);
+                        setActiveTab("events");
+                      }}
+                    >
+                      📅 Open Class Events
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      style={{ justifyContent: "flex-start" }}
+                      onClick={() => {
+                        setShowComposerMenu(false);
+                        setActiveTab("assignments");
+                      }}
+                    >
+                      📝 Open Class Assignments
+                    </button>
+                  </div>
+                )}
+
+                {!canSendMessages ? (
+                  <div
+                    className="muted"
+                    style={{ fontSize: "0.86rem", textAlign: "center", padding: "8px" }}
+                  >
+                    {selectedClass.permissions.whoCanSendMessages === "teachers_only"
+                      ? "Only teachers can send messages in this class."
+                      : "Only teachers and the Class CR can send messages in this class."}
+                  </div>
+                ) : (
+                  <form
+                    className="row"
+                    style={{ gap: "8px", alignItems: "center" }}
+                    onSubmit={(e) => void handleSendMessage(e)}
+                  >
+                    <input
+                      className="input sc-input"
+                      style={{ flex: 1 }}
+                      placeholder={`Message ${selectedClass.name}…`}
+                      value={draftText}
+                      onChange={(e) => setDraftText(e.target.value)}
+                    />
+                    {canAttachInChat && (
+                      <button
+                        type="button"
+                        aria-label="Class attachment and quick actions"
+                        title="Attach file or quick action"
+                        className="btn btn--secondary"
+                        style={{ padding: "0 12px", minWidth: "42px" }}
+                        onClick={() => setShowComposerMenu((v) => !v)}
+                      >
+                        <svg
+                          width={18}
+                          height={18}
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                        </svg>
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      className="btn sc-btn-primary"
+                      disabled={sendingMsg || (!draftText.trim() && !pendingAttachment)}
+                    >
+                      {sendingMsg ? "…" : "Send"}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </>
+          ) : activeTab === "notes" ? (
+            <div className="stack">
+              <div
+                className="row"
+                style={{ justifyContent: "space-between", alignItems: "center" }}
+              >
+                <h2 className="card__title" style={{ margin: 0 }}>
+                  Class Notes — {selectedClass.name}
+                </h2>
+                <Link className="btn sc-btn-primary" href="/notes">
+                  Open Full Notes Library
+                </Link>
+              </div>
+              {classNotes.length === 0 ? (
+                <p className="muted">No notes linked to this class yet.</p>
+              ) : (
+                <div className="stack" style={{ gap: "8px" }}>
+                  {classNotes.map((n) => (
+                    <div
+                      key={n.id}
+                      className="list-item row"
+                      style={{ justifyContent: "space-between" }}
+                    >
+                      <div>
+                        <strong>{n.generatedName ?? n.originalName}</strong>
+                        <div className="muted" style={{ fontSize: "0.82rem" }}>
+                          {n.subjectName ?? "Resource"}
+                          {n.moduleName ? ` · ${n.moduleName}` : ""}
+                        </div>
+                      </div>
+                      <Link className="btn btn--secondary" href="/notes">
+                        View
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : activeTab === "timetable" ? (
+            <div className="stack">
+              <div
+                className="row"
+                style={{
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                }}
+              >
+                <h2 className="card__title" style={{ margin: 0 }}>
+                  Class Timetable — {selectedClass.name}
+                </h2>
+                <div className="row" style={{ gap: "8px" }}>
+                  {selectedClass.isTeacherInClass && (
+                    <label className="btn sc-btn-primary" style={{ cursor: "pointer" }}>
+                      {uploadingTimetable ? "Uploading…" : "Upload Timetable"}
+                      <input
+                        type="file"
+                        accept=".txt,.csv,.md,.pdf,.doc,.docx,image/*"
+                        style={{ display: "none" }}
+                        onChange={(e) => void handleTimetableUpload(e)}
+                      />
+                    </label>
+                  )}
+                  <Link className="btn btn--secondary" href="/timetable">
+                    Full Timetable View
+                  </Link>
+                </div>
+              </div>
+              {selectedClass.timetableEntries.length === 0 ? (
+                <p className="muted">No class timetable uploaded yet.</p>
+              ) : (
+                <div className="stack" style={{ gap: "8px" }}>
+                  {selectedClass.timetableEntries.map((slot, i) => (
+                    <div
+                      key={`${slot.day}-${slot.timeSlot}-${i}`}
+                      className="list-item row"
+                      style={{ justifyContent: "space-between" }}
+                    >
+                      <div>
+                        <strong>{slot.subject}</strong>
+                        <div className="muted" style={{ fontSize: "0.82rem" }}>
+                          {slot.day} · {slot.timeSlot}
+                          {slot.teacherName ? ` · ${slot.teacherName}` : ""}
+                        </div>
+                      </div>
+                      {slot.room ? <span className="badge badge--pending">{slot.room}</span> : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : activeTab === "events" ? (
+            <div className="stack">
+              <div
+                className="row"
+                style={{ justifyContent: "space-between", alignItems: "center" }}
+              >
+                <h2 className="card__title" style={{ margin: 0 }}>
+                  Class Events — {selectedClass.name}
+                </h2>
+                <Link className="btn sc-btn-primary" href="/events">
+                  Manage Events
+                </Link>
+              </div>
+              {classEvents.length === 0 ? (
+                <p className="muted">No upcoming events scheduled for this class.</p>
+              ) : (
+                <div className="stack" style={{ gap: "8px" }}>
+                  {classEvents.map((ev) => (
+                    <div key={ev.id} className="list-item">
+                      <div className="row" style={{ justifyContent: "space-between" }}>
+                        <strong>{ev.title}</strong>
+                        <span className="badge badge--ok">{ev.type}</span>
+                      </div>
+                      <div className="muted" style={{ fontSize: "0.82rem" }}>
+                        {new Date(ev.startsAt).toLocaleString()}
+                        {ev.location ? ` · ${ev.location}` : ""}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="stack">
+              <div
+                className="row"
+                style={{ justifyContent: "space-between", alignItems: "center" }}
+              >
+                <h2 className="card__title" style={{ margin: 0 }}>
+                  Class Assignments — {selectedClass.name}
+                </h2>
+                <Link className="btn sc-btn-primary" href="/assignments">
+                  Open Assignments
+                </Link>
+              </div>
+              {classAssignments.length === 0 ? (
+                <p className="muted">No assignments posted for this class yet.</p>
+              ) : (
+                <div className="stack" style={{ gap: "8px" }}>
+                  {classAssignments.map((a) => (
+                    <div
+                      key={a.id}
+                      className="list-item row"
+                      style={{ justifyContent: "space-between" }}
+                    >
+                      <div>
+                        <strong>{a.title}</strong>
+                        <div className="muted" style={{ fontSize: "0.82rem" }}>
+                          Due: {new Date(a.dueAt).toLocaleString()} · Max Marks: {a.maxMarks}
+                        </div>
+                      </div>
+                      <Link className="btn btn--secondary" href="/assignments">
+                        Open
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {showQrModal && (
+        <ClassInviteQrModal
+          classId={selectedClass.id}
+          className={selectedClass.name}
+          onClose={() => setShowQrModal(false)}
+        />
+      )}
+
+      {showSettingsModal && (
+        <ClassSettingsModal
+          cls={selectedClass}
+          onClose={() => setShowSettingsModal(false)}
+          onUpdated={async () => {
+            await refreshAll(selectedClass.id);
+          }}
+          onDeleted={async () => {
+            setShowSettingsModal(false);
+            setNotice(`Deleted "${selectedClass.name}".`);
+            backToList();
+            await refreshAll(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function ClassesPage() {
+  return (
+    <Suspense fallback={<LoadingScreen message="Loading classes workspace..." />}>
+      <ClassesWorkspaceContent />
+    </Suspense>
+  );
+}

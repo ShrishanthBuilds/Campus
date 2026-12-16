@@ -63,6 +63,7 @@ export async function registerWithPassword(
     readonly name: string;
     readonly email: string;
     readonly password: string;
+    readonly role?: "student" | "teacher";
     readonly sessionTtlHours: number;
     readonly ipAddress?: string;
     readonly userAgent?: string;
@@ -89,8 +90,9 @@ export async function registerWithPassword(
     );
   }
 
-  const studentRole = await prisma.role.findUniqueOrThrow({
-    where: { name: "student" },
+  const targetRoleName = input.role === "teacher" ? "teacher" : "student";
+  const targetRole = await prisma.role.findUniqueOrThrow({
+    where: { name: targetRoleName },
     select: { id: true },
   });
 
@@ -101,7 +103,7 @@ export async function registerWithPassword(
       name: input.name.trim(),
       passwordHash,
       emailVerified: false,
-      roleId: studentRole.id,
+      roleId: targetRole.id,
       isActive: true,
       accountStatus: "active",
     },
@@ -152,7 +154,6 @@ export async function loginWithPassword(
     where: { email },
     include: {
       role: true,
-      hodBranches: { select: { branchId: true } },
       studentProfile: { select: { id: true, branchId: true } },
       enrollments: {
         where: { status: "active" },
@@ -204,7 +205,6 @@ export async function loginWithPassword(
 
   const roleName = userRow.role.name as UserRole;
   const branchSet = new Set<string>();
-  for (const hb of userRow.hodBranches) branchSet.add(hb.branchId);
   if (userRow.studentProfile) branchSet.add(userRow.studentProfile.branchId);
   for (const e of userRow.enrollments) branchSet.add(e.section.branchId);
   for (const ta of userRow.teacherApprovals) {

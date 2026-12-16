@@ -23,10 +23,7 @@ function fakeSessionMiddleware(role: Role) {
   };
 }
 
-function makeFakePrisma(
-  role: "student" | "cr" | "teacher" | "hod",
-  captureWhere?: (w: unknown) => void,
-) {
+function makeFakePrisma(role: "student" | "cr" | "teacher", captureWhere?: (w: unknown) => void) {
   const userRow = {
     id: `u-${role}`,
     email: `${role}@smartcampus.edu`,
@@ -51,7 +48,6 @@ function makeFakePrisma(
       role === "teacher"
         ? [{ subjectId: "sub-1", sectionId: "sec-1", semesterId: "sem-1", branchId: "br-1" }]
         : [],
-    hodGrants: role === "hod" ? [{ branchId: "br-1", branch: { collegeId: "col-1" } }] : [],
   };
 
   return {
@@ -84,8 +80,8 @@ function makeFakePrisma(
 }
 
 describe("Notes upload and class-scoped search restrictions", () => {
-  it("rejects POST /files/upload for student and hod with 403", async () => {
-    for (const role of ["student", "hod"] as const) {
+  it("rejects POST /files/upload for student with 403", async () => {
+    for (const role of ["student"] as const) {
       const app = createApp({
         serviceName: "notes-test",
         version: "0.1.0",

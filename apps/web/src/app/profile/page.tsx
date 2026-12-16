@@ -10,7 +10,7 @@ import {
   fetchOnboardingCatalog,
   fetchUserProfile,
   getProfileOverride,
-  leaveAssociationClass,
+  leaveClassMembership,
   setProfileOverride,
   updateUserProfile,
 } from "../../lib/api";
@@ -301,7 +301,7 @@ export default function ProfilePage() {
     if (!detail?.classMembership) return;
     setError(null);
     setNotice(null);
-    const res = await leaveAssociationClass(detail.classMembership.classId);
+    const res = await leaveClassMembership(detail.classMembership.classId);
     if (!res.ok) {
       setError(res.error.message);
       return;
@@ -474,23 +474,6 @@ export default function ProfilePage() {
               </>
             )}
 
-            {detail.user.role === "hod" && (
-              <label className="stack" style={{ gap: "0.3rem" }}>
-                <span>HOD Department / Branch</span>
-                <select
-                  className="input"
-                  value={departmentName}
-                  onChange={(e) => setDepartmentName(e.target.value)}
-                >
-                  {["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"].map((d) => (
-                    <option key={d} value={d}>
-                      {d} Department HOD
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
             <label className="stack" style={{ gap: "0.3rem" }}>
               <span>GitHub Account Link (optional)</span>
               <input
@@ -527,12 +510,11 @@ export default function ProfilePage() {
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <h2 className="card__title" style={{ margin: 0 }}>
-              Academic &amp; Association Details
+              Academic &amp; Class Details
             </h2>
             <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
-              Editable for 1 week after registration (until verified by a teacher). Association
-              membership is locked for 6 months after the 1-week grace period or teacher
-              verification.
+              Editable for 1 week after registration (until verified by a teacher). Class membership
+              is locked for 6 months after the 1-week grace period or teacher verification.
             </p>
           </div>
           {detail.locks.canEditAcademic ? (
@@ -718,7 +700,8 @@ export default function ProfilePage() {
           >
             <div>
               <strong>
-                {detail.classMembership.associationName} — {detail.classMembership.className}
+                {detail.classMembership.className}
+                {detail.classMembership.branchName ? ` — ${detail.classMembership.branchName}` : ""}
               </strong>
               <div className="muted" style={{ fontSize: "0.82rem" }}>
                 Joined {new Date(detail.classMembership.joinedAt).toLocaleDateString()}

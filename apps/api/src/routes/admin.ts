@@ -38,7 +38,7 @@ const userParamSchema = z.object({ userId: z.string().uuid() });
 const roleBodySchema = z.object({ role: z.enum(USER_ROLES) });
 const statusBodySchema = z.object({ accountStatus: z.enum(ACCOUNT_STATUSES) });
 const verifyEmailBodySchema = z.object({ emailVerified: z.boolean() });
-const hodBranchesBodySchema = z.object({ branchIds: z.array(z.string().uuid()).max(50) });
+const branchGrantBodySchema = z.object({ branchIds: z.array(z.string().uuid()).max(50) });
 
 export function createAdminRouter(options: AdminRouterOptions): Router {
   const router = Router();
@@ -105,7 +105,7 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
           }),
         ]);
 
-      const roleCounts = { student: 0, cr: 0, teacher: 0, hod: 0, admin: 0 };
+      const roleCounts = { student: 0, cr: 0, teacher: 0, admin: 0 };
       const statusCounts = { active: 0, suspended: 0, deactivated: 0 };
       const userMap = new Map<string, (typeof users)[number]>();
 
@@ -262,7 +262,6 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
         orderBy: { createdAt: "desc" },
         include: {
           role: true,
-          hodBranches: { select: { branchId: true } },
           teacherApprovals: {
             where: { status: "approved" },
             select: { branchId: true },
@@ -283,7 +282,6 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
         role: u.role.name as UserRole,
         accountStatus: u.accountStatus,
         emailVerified: u.emailVerified,
-        hodBranchIds: u.hodBranches.map((hb) => hb.branchId),
         teacherBranchIds: u.teacherApprovals.map((ta) => ta.branchId),
         whatsappPhoneE164: u.whatsappAccounts[0]?.phoneE164 ?? null,
       }));
@@ -388,77 +386,15 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
   );
 
   router.put(
-    "/admin/users/:userId/hod-branches",
-    requireCapability({ capability: "users.manage", resolvePrincipal: resolve }),
-    csrf,
-    validate({ params: userParamSchema, body: hodBranchesBodySchema }),
-    async (req, res) => {
-      const actorId = (req as AuthenticatedRequest).principal!.userId;
-      const { params, body } = validated<{
-        params: z.infer<typeof userParamSchema>;
-        body: z.infer<typeof hodBranchesBodySchema>;
-      }>(req);
-
-      const user = await options.prisma.user.findUnique({
-        where: { id: params.userId },
-        include: { role: { select: { name: true } } },
-      });
-      if (user === null) {
-        throw new NotFoundError("User not found");
-      }
-
-      const uniqueBranchIds = [...new Set(body.branchIds)];
-      if (uniqueBranchIds.length > 0) {
-        const count = await options.prisma.branch.count({
-          where: { id: { in: uniqueBranchIds } },
-        });
-        if (count !== uniqueBranchIds.length) {
-          throw new NotFoundError("One or more branches were not found");
-        }
-      }
-
-      const hodRole = await options.prisma.role.findUniqueOrThrow({ where: { name: "hod" } });
-
-      await options.prisma.$transaction(async (tx) => {
-        await tx.hodBranch.deleteMany({ where: { userId: user.id } });
-        if (uniqueBranchIds.length > 0) {
-          await tx.hodBranch.createMany({
-            data: uniqueBranchIds.map((branchId) => ({ userId: user.id, branchId })),
-          });
-          if (user.role.name !== "admin") {
-            await tx.user.update({
-              where: { id: user.id },
-              data: { roleId: hodRole.id },
-            });
-          }
-        }
-
-        await tx.auditLog.create({
-          data: {
-            actorId,
-            action: "authorize",
-            entityType: "hod_branches",
-            entityId: user.id,
-            ipAddress: req.ip ?? null,
-            metadata: { branchIds: uniqueBranchIds },
-          },
-        });
-      });
-
-      res.status(200).json(success({ userId: user.id, branchIds: uniqueBranchIds }));
-    },
-  );
-
-  router.put(
     "/admin/users/:userId/teacher-branches",
     requireCapability({ capability: "users.manage", resolvePrincipal: resolve }),
     csrf,
-    validate({ params: userParamSchema, body: hodBranchesBodySchema }),
+    validate({ params: userParamSchema, body: branchGrantBodySchema }),
     async (req, res) => {
       const actorId = (req as AuthenticatedRequest).principal!.userId;
       const { params, body } = validated<{
         params: z.infer<typeof userParamSchema>;
-        body: z.infer<typeof hodBranchesBodySchema>;
+        body: z.infer<typeof branchGrantBodySchema>;
       }>(req);
 
       const user = await options.prisma.user.findUnique({

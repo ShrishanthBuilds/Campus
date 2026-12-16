@@ -220,7 +220,7 @@ export default function NotesLibraryPage() {
         setSubjects(subRes.data.subjects as SubjectDto[]);
       }
 
-      if (me.data.user.role === "hod" || me.data.user.role === "admin") {
+      if (me.data.user.role === "admin") {
         const rq = await fetchFileReviewQueue();
         if (rq.ok) setReviewQueue(rq.data.files);
       }
@@ -396,23 +396,6 @@ export default function NotesLibraryPage() {
           ))}
         </section>
       </div>
-    );
-  }
-
-  if (user.role === "hod") {
-    return (
-      <section className="card stack">
-        <h1 className="card__title">Notes Section Unavailable</h1>
-        <p className="muted" style={{ margin: 0 }}>
-          The Notes library section has been removed for HOD accounts. Use Events, Approvals, or
-          Timetable instead.
-        </p>
-        <div>
-          <button type="button" className="btn sc-btn-primary" onClick={() => router.push("/")}>
-            Back to Home
-          </button>
-        </div>
-      </section>
     );
   }
 
@@ -832,9 +815,7 @@ export default function NotesLibraryPage() {
                             {item.isBookmarked ? "★ Bookmarked" : "☆ Bookmark"}
                           </span>
                         </button>
-                        {(user.role === "teacher" ||
-                          user.role === "hod" ||
-                          user.role === "admin") && (
+                        {(user.role === "teacher" || user.role === "admin") && (
                           <button
                             type="button"
                             className="btn btn--secondary"
@@ -852,7 +833,6 @@ export default function NotesLibraryPage() {
                         )}
                         {(user.role === "cr" ||
                           user.role === "teacher" ||
-                          user.role === "hod" ||
                           user.role === "admin") && (
                           <button
                             type="button"

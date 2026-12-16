@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { shouldSkipMotion } from "../lib/flip";
 
 const SPLASH_KEY = "campus_intro_seen";
 
@@ -28,16 +29,29 @@ export function SplashIntro() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      if (sessionStorage.getItem(SPLASH_KEY) === "true") return;
+      if (sessionStorage.getItem(SPLASH_KEY) === "true" || shouldSkipMotion()) {
+        sessionStorage.setItem(SPLASH_KEY, "true");
+        return;
+      }
     } catch {
       // Ignore storage access errors
     }
 
     setVisible(true);
 
+    const dismiss = () => {
+      try {
+        sessionStorage.setItem(SPLASH_KEY, "true");
+      } catch {
+        // Ignore storage access errors
+      }
+      setFading(true);
+      window.setTimeout(() => setVisible(false), 260);
+    };
+
     const fadeTimer = window.setTimeout(() => {
       setFading(true);
-    }, 3000);
+    }, 1850);
 
     const hideTimer = window.setTimeout(() => {
       try {
@@ -46,18 +60,36 @@ export function SplashIntro() {
         // Ignore storage access errors
       }
       setVisible(false);
-    }, 3400);
+    }, 2200);
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === " ") dismiss();
+    };
+    window.addEventListener("keydown", onKey);
 
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
+      window.removeEventListener("keydown", onKey);
     };
   }, []);
 
   if (!visible) return null;
 
   return (
-    <div className={`sc-splash-overlay ${fading ? "is-fading" : ""}`} aria-hidden="true">
+    <div
+      className={`sc-splash-overlay ${fading ? "is-fading" : ""}`}
+      aria-hidden="true"
+      onClick={() => {
+        try {
+          sessionStorage.setItem(SPLASH_KEY, "true");
+        } catch {
+          // Ignore storage access errors
+        }
+        setFading(true);
+        window.setTimeout(() => setVisible(false), 240);
+      }}
+    >
       <div className="sc-splash-card-wrap">
         {SPARKLE_BURST.map((s, idx) => (
           <span

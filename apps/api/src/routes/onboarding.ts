@@ -7,10 +7,9 @@ import {
   type EnrollmentStatus,
   type StudentRegistrationPayload,
   type TeacherAccessStatusPayload,
-  type TeacherHodRequestsPayload,
   type VerificationStatus,
 } from "@smartcampus/contracts";
-import { resolvePrincipal, type PrismaClient } from "@smartcampus/database";
+import { type PrismaClient } from "@smartcampus/database";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireAuth } from "../auth/session-middleware.js";
 import type { AuthenticatedRequest } from "../authz/authorize.js";
@@ -34,11 +33,6 @@ const studentRegisterSchema = z.object({
 
 const teacherRequestSchema = z.object({
   branchId: z.string().uuid(),
-});
-
-const hodRequestSchema = z.object({
-  branchId: z.string().uuid(),
-  note: z.string().trim().max(500).optional(),
 });
 
 export function createOnboardingRouter(options: OnboardingRouterOptions): Router {
@@ -371,27 +365,38 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
         throw new ConflictError("Teacher access is already approved for this branch");
       }
 
+      const teacherRole = await options.prisma.role.findUniqueOrThrow({
+        where: { name: "teacher" },
+      });
+      const now = new Date();
+
       const approval = await options.prisma.$transaction(async (tx) => {
         const record = await tx.teacherApproval.upsert({
           where: { teacherId_branchId: { teacherId: userId, branchId: body.branchId } },
           update: {
-            status: "pending",
+            status: "approved",
             decidedById: null,
-            decidedAt: null,
+            decidedAt: now,
             rejectionReason: null,
           },
           create: {
             teacherId: userId,
             branchId: body.branchId,
-            status: "pending",
+            status: "approved",
+            decidedAt: now,
           },
+        });
+
+        await tx.user.update({
+          where: { id: userId },
+          data: { roleId: teacherRole.id },
         });
 
         await tx.auditLog.create({
           data: {
             actorId: userId,
             action: "create",
-            entityType: "teacher_approval_request",
+            entityType: "teacher_direct_registration",
             entityId: record.id,
             ipAddress: req.ip ?? null,
             metadata: { branchId: body.branchId },
@@ -409,128 +414,6 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
           status: approval.status as ApprovalStatus,
           decidedAt: approval.decidedAt?.toISOString() ?? null,
           rejectionReason: approval.rejectionReason,
-        }),
-      );
-    },
-  );
-
-  router.get("/teachers/hod-requests", requireAuth(), async (req, res) => {
-    const userId = (req as AuthenticatedRequest).auth!.userId;
-    const rows = await options.prisma.hodRequest.findMany({
-      where: { teacherId: userId },
-      orderBy: { createdAt: "desc" },
-      include: {
-        branch: {
-          select: {
-            name: true,
-            college: { select: { name: true } },
-          },
-        },
-      },
-    });
-
-    const payload: TeacherHodRequestsPayload = {
-      requests: rows.map((r) => ({
-        id: r.id,
-        branchId: r.branchId,
-        branchName: r.branch.name,
-        collegeName: r.branch.college.name,
-        note: r.note,
-        status: r.status as ApprovalStatus,
-        rejectionReason: r.rejectionReason,
-        createdAt: r.createdAt.toISOString(),
-        decidedAt: r.decidedAt?.toISOString() ?? null,
-      })),
-    };
-    res.status(200).json(success(payload));
-  });
-
-  router.post(
-    "/teachers/request-hod",
-    requireAuth(),
-    csrf,
-    validate({ body: hodRequestSchema }),
-    async (req, res) => {
-      const userId = (req as AuthenticatedRequest).auth!.userId;
-      const principal = await resolvePrincipal(options.prisma, userId);
-      if (principal === null) {
-        throw new NotFoundError("User not found");
-      }
-      if (principal.role !== "teacher") {
-        throw new ForbiddenError(
-          "Only verified teachers can request HOD promotion. Complete teacher verification first.",
-        );
-      }
-
-      const { body } = validated<{ body: z.infer<typeof hodRequestSchema> }>(req);
-      const branch = await options.prisma.branch.findUnique({
-        where: { id: body.branchId },
-        include: { college: { select: { name: true } } },
-      });
-      if (branch === null) {
-        throw new NotFoundError("Branch not found");
-      }
-
-      const existingHod = await options.prisma.hodBranch.findUnique({
-        where: { userId_branchId: { userId, branchId: body.branchId } },
-      });
-      if (existingHod !== null) {
-        throw new ConflictError("You already have HOD access for this branch");
-      }
-
-      const admins = await options.prisma.user.findMany({
-        where: { isActive: true, accountStatus: "active", role: { name: "admin" } },
-        select: { id: true },
-      });
-
-      const requestRecord = await options.prisma.$transaction(async (tx) => {
-        const record = await tx.hodRequest.upsert({
-          where: { teacherId_branchId: { teacherId: userId, branchId: body.branchId } },
-          update: {
-            note: body.note ?? null,
-            status: "pending",
-            decidedById: null,
-            decidedAt: null,
-            rejectionReason: null,
-          },
-          create: {
-            teacherId: userId,
-            branchId: body.branchId,
-            note: body.note ?? null,
-            status: "pending",
-          },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            actorId: userId,
-            action: "create",
-            entityType: "hod_promotion_request",
-            entityId: record.id,
-            ipAddress: req.ip ?? null,
-            metadata: { branchId: body.branchId, note: body.note ?? null },
-          },
-        });
-
-        if (admins.length > 0) {
-          await tx.notification.createMany({
-            data: admins.map((admin) => ({
-              userId: admin.id,
-              type: "system",
-              title: "New HOD Promotion Request",
-              body: `A teacher requested HOD access for ${branch.name} (${branch.college.name}).`,
-            })),
-          });
-        }
-
-        return record;
-      });
-
-      res.status(201).json(
-        success({
-          id: requestRecord.id,
-          status: requestRecord.status as ApprovalStatus,
-          branchId: requestRecord.branchId,
         }),
       );
     },

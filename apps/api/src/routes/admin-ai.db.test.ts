@@ -149,12 +149,11 @@ describeWithDatabase("Multi-Provider AI Engine & Admin AI Configuration (databas
 
   it("enforces Admin-only RBAC, SSRF guards, encryption at rest, key rotation, and fallback routing", async () => {
     const adminToken = await bearerFor(fixture.adminId);
-    const hodToken = await bearerFor(fixture.hodId);
     const teacherToken = await bearerFor(fixture.teacherId);
     const studentToken = await bearerFor(fixture.studentId);
 
     // 1. Non-admin roles are rejected 403
-    for (const token of [hodToken, teacherToken, studentToken]) {
+    for (const token of [teacherToken, studentToken]) {
       const res = await fetch(`${baseUrl}/admin/ai/overview`, {
         headers: { Authorization: `Bearer ${token}` },
       });

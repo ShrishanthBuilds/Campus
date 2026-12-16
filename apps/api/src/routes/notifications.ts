@@ -216,8 +216,8 @@ export function createNotificationsRouter(options: NotificationsRouterOptions): 
   router.post("/notifications/reminders/run", requireAuth, csrf, async (req, res, next) => {
     try {
       const principal = (req as AuthenticatedRequest).principal!;
-      if (principal.role !== "admin" && principal.role !== "hod") {
-        throw new ApiError(403, "FORBIDDEN", "Only Admin or HOD can trigger reminder sweeps");
+      if (principal.role !== "admin") {
+        throw new ApiError(403, "FORBIDDEN", "Only Admin can trigger reminder sweeps");
       }
       const createdCount = await generateDueEventReminders(options.prisma, pushAdapter, nowFn());
       res.status(200).json(success({ createdCount }));

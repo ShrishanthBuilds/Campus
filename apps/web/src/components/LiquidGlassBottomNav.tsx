@@ -1,8 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { shouldSkipMotion } from "../lib/flip";
+import {
+  createVelocityTracker,
+  pushVelocitySample,
+  resetVelocityTracker,
+  rubberBandClamp,
+  solveSpringStep,
+} from "../lib/motion-algorithms";
 
 export interface LiquidNavItem {
   readonly href: string;
@@ -79,13 +87,13 @@ function NavIcon({ href }: { readonly href: string }) {
       </svg>
     );
   }
-  if (href === "/associations") {
+  if (href === "/classes") {
     return (
       <svg {...props}>
-        <rect x="3" y="3" width="7" height="7" rx="1" />
-        <rect x="14" y="3" width="7" height="7" rx="1" />
-        <rect x="14" y="14" width="7" height="7" rx="1" />
-        <rect x="3" y="14" width="7" height="7" rx="1" />
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
       </svg>
     );
   }
@@ -155,8 +163,11 @@ function resolveTabIndex(items: readonly LiquidNavItem[], pathname: string): num
 }
 
 /**
- * Interactive "Liquid Glass" bottom dock navigation bar with 0ms instant
- * pointer tracking and refractive liquid glass droplet.
+ * Interactive "Liquid Glass" bottom dock powered by:
+ * - Closed-form analytical spring physics (position + velocity-coupled elastic stretch)
+ * - Cached ResizeObserver geometry for O(1) zero-reflow pointer tracking
+ * - EWMA pointer momentum tracking + hyperbolic rubber-band edge clamping
+ * - Intent-aware Next.js route prefetching on hover/focus
  */
 export function LiquidGlassBottomNav({
   items = DEFAULT_TABS,
@@ -164,6 +175,7 @@ export function LiquidGlassBottomNav({
   readonly items?: readonly LiquidNavItem[];
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const safeItems = items.length > 0 ? items : DEFAULT_TABS;
   const activeRouteIndex = resolveTabIndex(safeItems, pathname);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -173,8 +185,122 @@ export function LiquidGlassBottomNav({
   const trackRef = useRef<HTMLDivElement>(null);
   const dropletRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLAnchorElement>(null);
-  const pendingPointerX = useRef<number | null>(null);
-  const rafMoveId = useRef<number>(0);
+
+  const trackMetricsRef = useRef<{ left: number; width: number }>({ left: 0, width: 0 });
+  const prefetchedHrefsRef = useRef<Set<string>>(new Set());
+  const springPosRef = useRef<number | null>(null);
+  const springVelRef = useRef(0);
+  const springTargetRef = useRef(0);
+  const lastFrameMsRef = useRef<number | null>(null);
+  const springRafRef = useRef(0);
+  const pointerActiveRef = useRef(false);
+  const lastPointerEventMsRef = useRef(0);
+  const velocityTrackerRef = useRef(createVelocityTracker(44));
+
+  const measureTrack = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    trackMetricsRef.current = { left: rect.left, width: rect.width };
+  }, []);
+
+  const applyDropletTransform = useCallback(
+    (xPx: number, velocityPxSec: number) => {
+      const droplet = dropletRef.current;
+      if (!droplet) return;
+      const metrics = trackMetricsRef.current;
+      const speedNorm = Math.min(1, Math.abs(velocityPxSec) / 1400);
+      const scaleX = 1 + speedNorm * 0.13;
+      const scaleY = 1 - speedNorm * 0.06;
+      const pct =
+        metrics.width > 0
+          ? ((xPx + metrics.width / (2 * safeItems.length)) / metrics.width) * 100
+          : 50;
+
+      droplet.style.setProperty("--gx", `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`);
+      droplet.style.transform = `translate3d(${xPx.toFixed(2)}px, 0, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
+    },
+    [safeItems.length],
+  );
+
+  const stopSpringLoop = useCallback(() => {
+    if (springRafRef.current) {
+      window.cancelAnimationFrame(springRafRef.current);
+      springRafRef.current = 0;
+    }
+    lastFrameMsRef.current = null;
+  }, []);
+
+  const startSpringTo = useCallback(
+    (targetPx: number) => {
+      springTargetRef.current = targetPx;
+      if (shouldSkipMotion()) {
+        stopSpringLoop();
+        springPosRef.current = targetPx;
+        springVelRef.current = 0;
+        applyDropletTransform(targetPx, 0);
+        return;
+      }
+
+      if (springPosRef.current === null) {
+        springPosRef.current = targetPx;
+        springVelRef.current = 0;
+        applyDropletTransform(targetPx, 0);
+        return;
+      }
+
+      if (springRafRef.current) return;
+
+      const tick = (nowMs: number) => {
+        const lastMs = lastFrameMsRef.current ?? nowMs - 16.67;
+        lastFrameMsRef.current = nowMs;
+        const dt = (nowMs - lastMs) / 1000;
+
+        const next = solveSpringStep(
+          springPosRef.current ?? springTargetRef.current,
+          springTargetRef.current,
+          springVelRef.current,
+          dt,
+          { stiffness: 410, dampingRatio: 0.82 },
+        );
+
+        springPosRef.current = next.position;
+        springVelRef.current = next.velocity;
+        applyDropletTransform(next.position, next.velocity);
+
+        if (next.settled) {
+          springRafRef.current = 0;
+          lastFrameMsRef.current = null;
+        } else {
+          springRafRef.current = window.requestAnimationFrame(tick);
+        }
+      };
+
+      springRafRef.current = window.requestAnimationFrame(tick);
+    },
+    [applyDropletTransform, stopSpringLoop],
+  );
+
+  useEffect(() => {
+    measureTrack();
+    const track = trackRef.current;
+    if (!track || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      measureTrack();
+      if (!pointerActiveRef.current && trackMetricsRef.current.width > 0) {
+        const slotW = trackMetricsRef.current.width / safeItems.length;
+        const targetPx = activeRouteIndex * slotW;
+        springPosRef.current = targetPx;
+        applyDropletTransform(targetPx, 0);
+      }
+    });
+    ro.observe(track);
+    window.addEventListener("resize", measureTrack, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measureTrack);
+    };
+  }, [activeRouteIndex, applyDropletTransform, measureTrack, safeItems.length]);
 
   useEffect(() => {
     const el = activeItemRef.current;
@@ -185,70 +311,119 @@ export function LiquidGlassBottomNav({
 
   useEffect(() => {
     return () => {
-      if (rafMoveId.current) window.cancelAnimationFrame(rafMoveId.current);
+      stopSpringLoop();
     };
-  }, []);
+  }, [stopSpringLoop]);
 
   useEffect(() => {
-    if (hoveredIndex === null && dropletRef.current) {
-      dropletRef.current.style.transition = "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)";
+    if (pointerActiveRef.current) return;
+    measureTrack();
+    const width = trackMetricsRef.current.width;
+    if (width > 0) {
+      const slotW = width / safeItems.length;
+      startSpringTo(activeRouteIndex * slotW);
+    } else if (dropletRef.current) {
       dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
     }
-  }, [activeRouteIndex, hoveredIndex]);
+  }, [activeRouteIndex, measureTrack, safeItems.length, startSpringTo]);
 
-  function flushPointerMove() {
-    rafMoveId.current = 0;
-    const clientX = pendingPointerX.current;
-    const track = trackRef.current;
-    const droplet = dropletRef.current;
-    if (clientX === null || !track || !droplet) return;
+  function prefetchRoute(href: string) {
+    if (prefetchedHrefsRef.current.has(href)) return;
+    prefetchedHrefsRef.current.add(href);
+    router.prefetch?.(href);
+  }
 
-    const rect = track.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const slotW = rect.width / safeItems.length;
-    const rawX = clientX - rect.left - slotW * 0.5;
-    const clampedX = Math.max(0, Math.min(rect.width - slotW, rawX));
+  function handlePointerEnter(e: React.PointerEvent<HTMLDivElement>) {
+    lastPointerEventMsRef.current = performance.now();
+    measureTrack();
+    pointerActiveRef.current = true;
+    resetVelocityTracker(velocityTrackerRef.current);
+    pushVelocitySample(velocityTrackerRef.current, e.clientX, lastPointerEventMsRef.current);
+  }
 
-    droplet.style.transition = "none";
-    droplet.style.transform = `translate3d(${clampedX.toFixed(1)}px, 0, 0)`;
-
-    const idx = Math.min(
-      safeItems.length - 1,
-      Math.max(0, Math.floor((clientX - rect.left) / slotW)),
-    );
-    setHoveredIndex((prev) => (prev === idx ? prev : idx));
+  function handleMouseEnter(e: React.MouseEvent<HTMLDivElement>) {
+    const now = performance.now();
+    if (now - lastPointerEventMsRef.current < 80) return;
+    measureTrack();
+    pointerActiveRef.current = true;
+    resetVelocityTracker(velocityTrackerRef.current);
+    pushVelocitySample(velocityTrackerRef.current, e.clientX, now);
   }
 
   function moveDropletToPointer(clientX: number) {
-    pendingPointerX.current = clientX;
-    if (!rafMoveId.current) {
-      rafMoveId.current = window.requestAnimationFrame(flushPointerMove);
+    pointerActiveRef.current = true;
+    if (trackMetricsRef.current.width <= 0) {
+      measureTrack();
     }
+    const { left, width } = trackMetricsRef.current;
+    if (width <= 0) return;
+
+    const slotW = width / safeItems.length;
+    const rawX = clientX - left - slotW * 0.5;
+    const targetPx = rubberBandClamp(rawX, 0, width - slotW, 12, 0.45);
+    const vel = pushVelocitySample(velocityTrackerRef.current, clientX, performance.now());
+
+    // Blend critically fast directly to pointer with micro velocity elastic stretch
+    stopSpringLoop();
+    springPosRef.current = targetPx;
+    springVelRef.current = vel * 0.35;
+    applyDropletTransform(targetPx, vel);
+
+    const idx = Math.min(safeItems.length - 1, Math.max(0, Math.floor((clientX - left) / slotW)));
+    setHoveredIndex((prev) => (prev === idx ? prev : idx));
+    const tab = safeItems[idx];
+    if (tab) prefetchRoute(tab.href);
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    lastPointerEventMsRef.current = performance.now();
+    moveDropletToPointer(e.clientX);
+  }
+
+  function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
+    if (performance.now() - lastPointerEventMsRef.current < 80) return;
     moveDropletToPointer(e.clientX);
   }
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    lastPointerEventMsRef.current = performance.now();
+    measureTrack();
     moveDropletToPointer(e.clientX);
   }
 
   function handlePointerLeave() {
+    lastPointerEventMsRef.current = performance.now();
+    pointerActiveRef.current = false;
     setHoveredIndex(null);
-    if (dropletRef.current) {
-      dropletRef.current.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+    resetVelocityTracker(velocityTrackerRef.current);
+    const width = trackMetricsRef.current.width;
+    if (width > 0) {
+      const slotW = width / safeItems.length;
+      startSpringTo(activeRouteIndex * slotW);
+    } else if (dropletRef.current) {
       dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
     }
   }
 
+  function handleMouseLeave() {
+    if (performance.now() - lastPointerEventMsRef.current < 80) return;
+    handlePointerLeave();
+  }
+
   return (
     <nav className="sc-liquid-nav-wrap" aria-label="Primary Navigation">
-      <div className="sc-liquid-nav" onPointerLeave={handlePointerLeave}>
+      <div
+        className="sc-liquid-nav"
+        onPointerLeave={handlePointerLeave}
+        onMouseLeave={handleMouseLeave}
+      >
         <div
           ref={trackRef}
           className="sc-liquid-nav__track"
+          onPointerEnter={handlePointerEnter}
+          onMouseEnter={handleMouseEnter}
           onPointerMove={handlePointerMove}
+          onMouseMove={handleMouseMove}
           onPointerDown={handlePointerDown}
           style={{
             gridTemplateColumns: `repeat(${safeItems.length}, minmax(0, 1fr))`,
@@ -259,8 +434,6 @@ export function LiquidGlassBottomNav({
             className="sc-liquid-nav__droplet"
             style={{
               width: `${100 / safeItems.length}%`,
-              transform: `translate3d(${activeRouteIndex * 100}%, 0, 0)`,
-              transition: "none",
             }}
             aria-hidden="true"
           />
@@ -272,7 +445,12 @@ export function LiquidGlassBottomNav({
                 ref={idx === activeRouteIndex ? activeItemRef : undefined}
                 href={tab.href}
                 className={`sc-liquid-nav__item ${isActive ? "is-active" : ""}`}
-                onClick={() => setHoveredIndex(idx)}
+                onFocus={() => prefetchRoute(tab.href)}
+                onPointerEnter={() => prefetchRoute(tab.href)}
+                onClick={() => {
+                  pointerActiveRef.current = false;
+                  setHoveredIndex(idx);
+                }}
               >
                 <span className="sc-liquid-nav__icon">
                   <NavIcon href={tab.href} />

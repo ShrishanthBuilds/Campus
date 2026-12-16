@@ -334,14 +334,14 @@ html[data-theme="dark"] .sc-liquid-nav {
 }
 
 html[data-theme="dark"] .sc-liquid-nav__droplet {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.65) 0%,
-    rgba(234, 227, 210, 0.42) 55%,
-    rgba(26, 34, 45, 0.1) 100%
-  );
-  backdrop-filter: blur(14px) saturate(190%);
-  -webkit-backdrop-filter: blur(14px) saturate(190%);
+  background:
+    radial-gradient(110px 58px at var(--gx, 50%) 16%, rgba(255, 255, 255, 0.72), transparent 68%),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.65) 0%,
+      rgba(234, 227, 210, 0.42) 55%,
+      rgba(26, 34, 45, 0.1) 100%
+    );
   border: 1.5px solid rgba(26, 34, 45, 0.65);
   border-radius: 24px;
   box-shadow:

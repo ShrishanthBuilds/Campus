@@ -212,7 +212,7 @@ describeWithDatabase("Phase 2.4 onboarding, approvals, admin & WhatsApp linking 
     assert.equal(statusBody.data.enrollment.verificationStatus, "verified");
   });
 
-  it("enforces scoped teacher approval by HOD and Admin-only HOD branch grants", async () => {
+  it("grants immediate teacher access on registration and enforces Admin-only teacher branch grants", async () => {
     const studentRole = await prisma.role.findUniqueOrThrow({ where: { name: "student" } });
     const applicant = await prisma.user.create({
       data: {
@@ -223,57 +223,38 @@ describeWithDatabase("Phase 2.4 onboarding, approvals, admin & WhatsApp linking 
     });
     const applicantToken = await bearerFor(applicant.id);
 
-    // Request teacher access in Beta branch
+    // Teacher directly registers access for Beta branch -> approved immediately
     const reqRes = await fetch(`${baseUrl}/teachers/request-access`, {
       method: "POST",
       headers: { Authorization: `Bearer ${applicantToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({ branchId: fixture.branchBetaId }),
     });
     assert.equal(reqRes.status, 201);
-    const approvalId = ((await reqRes.json()) as { data: { id: string } }).data.id;
-
-    // Alpha HOD cannot see or approve Beta teacher request
-    const alphaHodToken = await bearerFor(fixture.hodId);
-    const hodQueue = await fetch(`${baseUrl}/approvals/teachers`, {
-      headers: { Authorization: `Bearer ${alphaHodToken}` },
-    });
-    const hodQueueBody = (await hodQueue.json()) as {
-      data: { items: Array<{ approvalId: string }> };
-    };
-    assert.equal(
-      hodQueueBody.data.items.some((i) => i.approvalId === approvalId),
-      false,
-    );
-
-    const crossApprove = await fetch(`${baseUrl}/approvals/teachers/${approvalId}/approve`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${alphaHodToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    assert.equal(crossApprove.status, 403);
-
-    // Non-admin cannot grant HOD branches
-    const nonAdminGrant = await fetch(`${baseUrl}/admin/users/${fixture.hodId}/hod-branches`, {
-      method: "PUT",
-      headers: { Authorization: `Bearer ${alphaHodToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ branchIds: [fixture.branchAlphaId, fixture.branchBetaId] }),
-    });
-    assert.equal(nonAdminGrant.status, 403);
-
-    // Admin approves Beta teacher request
-    const adminToken = await bearerFor(fixture.adminId);
-    const adminApprove = await fetch(`${baseUrl}/approvals/teachers/${approvalId}/approve`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    assert.equal(adminApprove.status, 200);
+    const reqData = (await reqRes.json()) as { data: { id: string; status: string } };
+    assert.equal(reqData.data.status, "approved");
 
     const updatedUser = await prisma.user.findUniqueOrThrow({
       where: { id: applicant.id },
       include: { role: true },
     });
     assert.equal(updatedUser.role.name, "teacher");
+
+    // Non-admin cannot grant teacher branches via admin endpoint
+    const nonAdminGrant = await fetch(`${baseUrl}/admin/users/${applicant.id}/teacher-branches`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${applicantToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ branchIds: [fixture.branchAlphaId, fixture.branchBetaId] }),
+    });
+    assert.equal(nonAdminGrant.status, 403);
+
+    // Admin can grant multiple branches to teacher
+    const adminToken = await bearerFor(fixture.adminId);
+    const adminGrant = await fetch(`${baseUrl}/admin/users/${applicant.id}/teacher-branches`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ branchIds: [fixture.branchAlphaId, fixture.branchBetaId] }),
+    });
+    assert.equal(adminGrant.status, 200);
   });
 
   it("links, verifies, blocks duplicates, unlinks, and relinks WhatsApp numbers via OTP", async () => {

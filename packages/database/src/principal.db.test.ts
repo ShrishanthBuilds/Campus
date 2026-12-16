@@ -34,13 +34,6 @@ describeWithDatabase("resolvePrincipal", () => {
     assert.deepEqual([...principal.subjectIds], []);
   });
 
-  it("resolves a HOD with only the authorized branch and its college", async () => {
-    const principal = await resolvePrincipal(prisma, fixture.hodId);
-    assert.equal(principal.role, "hod");
-    assert.deepEqual([...principal.branchIds], [fixture.branchAlphaId]);
-    assert.deepEqual([...principal.collegeIds], [fixture.collegeId]);
-  });
-
   it("resolves a teacher with the assigned subject, section and semester", async () => {
     const principal = await resolvePrincipal(prisma, fixture.teacherId);
     assert.equal(principal.role, "teacher");

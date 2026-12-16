@@ -13,7 +13,6 @@ import type {
   LibraryResourceDto,
   NotificationDto,
   NotificationPreferenceDto,
-  PendingHodRequestItem,
   PendingStudentVerificationItem,
   PendingTeacherApprovalItem,
   RelevantResourcesPayload,
@@ -94,24 +93,6 @@ export function rejectTeacherRequest(
   reason?: string,
 ): Promise<ApiResult<unknown>> {
   return apiRequest<unknown>(`/approvals/teachers/${approvalId}/reject`, {
-    method: "POST",
-    body: JSON.stringify(reason ? { reason } : {}),
-  });
-}
-
-export function fetchPendingHodRequests(): Promise<ApiResult<{ items: PendingHodRequestItem[] }>> {
-  return apiRequest<{ items: PendingHodRequestItem[] }>("/approvals/hod-requests");
-}
-
-export function approveHodRequest(requestId: string): Promise<ApiResult<unknown>> {
-  return apiRequest<unknown>(`/approvals/hod-requests/${requestId}/approve`, {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
-}
-
-export function rejectHodRequest(requestId: string, reason?: string): Promise<ApiResult<unknown>> {
-  return apiRequest<unknown>(`/approvals/hod-requests/${requestId}/reject`, {
     method: "POST",
     body: JSON.stringify(reason ? { reason } : {}),
   });

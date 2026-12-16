@@ -44,8 +44,8 @@ function principal(role: Role, overrides: Partial<PrincipalSeed> = {}): AuthPrin
 }
 
 const admin = principal("admin");
-const hod = principal("hod", { userId: "u-hod" });
 const teacher = principal("teacher");
+const cr = principal("cr", { userId: "u-cr" });
 const student = principal("student", { userId: "u-student" });
 
 describe("capability matrix", () => {
@@ -56,28 +56,21 @@ describe("capability matrix", () => {
   });
 
   it("keeps platform administration away from every other role", () => {
-    for (const role of ["hod", "teacher", "student"] as const) {
+    for (const role of ["teacher", "cr", "student"] as const) {
       assert.equal(hasCapability(role, "platform.manage"), false, role);
       assert.equal(hasCapability(role, "users.manage"), false, role);
       assert.equal(hasCapability(role, "audit.read"), false, role);
     }
   });
 
-  it("gives the HOD the AI review queue but no timetable write", () => {
-    assert.equal(hasCapability("hod", "ai.queue.read"), true);
-    assert.equal(hasCapability("hod", "ai.queue.decide"), true);
-    assert.equal(hasCapability("hod", "timetable.read"), true);
-    assert.equal(hasCapability("hod", "timetable.manage"), true);
-  });
-
-  it("keeps the AI review queue away from teachers and students", () => {
-    for (const role of ["teacher", "student"] as const) {
+  it("keeps the AI review queue away from teachers, CRs, and students", () => {
+    for (const role of ["teacher", "cr", "student"] as const) {
       assert.equal(hasCapability(role, "ai.queue.read"), false, role);
       assert.equal(hasCapability(role, "ai.queue.decide"), false, role);
     }
   });
 
-  it("lets teachers manage their timetable? no — only admins and HODs do", () => {
+  it("lets admins manage timetable and restricts teachers/students to read", () => {
     assert.equal(hasCapability("teacher", "timetable.manage"), false);
     assert.equal(hasCapability("student", "timetable.manage"), false);
     assert.equal(hasCapability("teacher", "timetable.read"), true);
@@ -87,7 +80,7 @@ describe("capability matrix", () => {
   it("does not let students write events", () => {
     assert.equal(hasCapability("student", "events.write"), false);
     assert.equal(hasCapability("teacher", "events.write"), true);
-    assert.equal(hasCapability("hod", "events.write"), true);
+    assert.equal(hasCapability("cr", "events.write"), true);
   });
 
   it("allows only CR and teachers (not plain students) to upload/write notes", () => {
@@ -100,7 +93,7 @@ describe("capability matrix", () => {
   });
 
   it("gives every role read access to notes, events and the timetable", () => {
-    for (const role of ["admin", "hod", "teacher", "student"] as const) {
+    for (const role of ["admin", "teacher", "cr", "student"] as const) {
       assert.equal(hasCapability(role, "notes.read"), true, role);
       assert.equal(hasCapability(role, "events.read"), true, role);
       assert.equal(hasCapability(role, "timetable.read"), true, role);
@@ -123,26 +116,12 @@ describe("admin scope", () => {
   });
 });
 
-describe("HOD branch isolation", () => {
-  it("allows the authorized branch", () => {
-    assert.equal(canAccess(hod, "notes.read", { branchId: "b1", collegeId: "c1" }), true);
-    assert.equal(canAccess(hod, "timetable.read", { branchId: "b1" }), true);
-    assert.equal(canAccess(hod, "events.read", { branchId: "b1" }), true);
-  });
-
-  it("denies a branch the HOD is not authorized for", () => {
-    assert.equal(canAccess(hod, "notes.read", { branchId: "b2", collegeId: "c1" }), false);
-    assert.equal(canAccess(hod, "events.read", { branchId: "b3", collegeId: "c2" }), false);
-    assert.equal(canAccess(hod, "timetable.manage", { branchId: "b2" }), false);
-  });
-
-  it("denies a college the HOD has no branch in", () => {
-    assert.equal(canAccess(hod, "notes.read", { collegeId: "c2" }), false);
-  });
-
-  it("denies everything when no branch is granted", () => {
-    const ungranted = principal("hod", { branchIds: [], collegeIds: [] });
-    assert.equal(canAccess(ungranted, "notes.read", { branchId: "b1", collegeId: "c1" }), false);
+describe("CR scope", () => {
+  it("reads and writes enrolled class notes and events", () => {
+    assert.equal(canAccess(cr, "notes.read", { sectionId: "x1" }), true);
+    assert.equal(canAccess(cr, "notes.write", { sectionId: "x1" }), true);
+    assert.equal(canAccess(cr, "events.write", { sectionId: "x1" }), true);
+    assert.equal(canAccess(cr, "events.write", { sectionId: "x2" }), false);
   });
 });
 
@@ -245,13 +224,13 @@ describe("assertCanAccess", () => {
   it("passes for an allowed action", () => {
     assert.doesNotThrow(() => {
       const resource: ResourceScope = { branchId: "b1" };
-      assertCanAccess(hod, "notes.read", resource);
+      assertCanAccess(teacher, "notes.read", resource);
     });
   });
 
   it("throws AuthorizationError with the capability name", () => {
     assert.throws(
-      () => assertCanAccess(hod, "notes.read", { branchId: "b2" }),
+      () => assertCanAccess(teacher, "notes.read", { branchId: "b2" }),
       (error: unknown) => {
         assert.ok(error instanceof AuthorizationError);
         assert.equal(error.capability, "notes.read");
@@ -292,7 +271,7 @@ describe("scope filters", () => {
 
 describe("scope strategy table", () => {
   it("keeps every strategy known", () => {
-    for (const role of ["admin", "hod", "teacher", "student"] as const) {
+    for (const role of ["admin", "teacher", "cr", "student"] as const) {
       for (const capability of CAPABILITIES) {
         const strategy = scopeStrategyFor(role, capability);
         if (strategy === undefined) continue;

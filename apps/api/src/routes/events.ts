@@ -306,11 +306,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           !body.classId &&
           body.status === "published"
         ) {
-          throw new ApiError(
-            403,
-            "FORBIDDEN",
-            "Branch-wide teacher events require HOD or Admin approval",
-          );
+          throw new ApiError(403, "FORBIDDEN", "Branch-wide teacher events require Admin approval");
         }
 
         let resolvedClassId = body.classId ?? null;
@@ -540,8 +536,8 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
     async (req, res, next) => {
       try {
         const principal = (req as AuthenticatedRequest).principal!;
-        if (principal.role !== "hod" && principal.role !== "admin") {
-          throw new ApiError(403, "FORBIDDEN", "Only HOD or Admin can approve events");
+        if (principal.role !== "admin") {
+          throw new ApiError(403, "FORBIDDEN", "Only Admin can approve events");
         }
         const { params } = validated<{ params: z.infer<typeof idParamSchema> }>(req);
         const existing = await options.prisma.event.findUnique({

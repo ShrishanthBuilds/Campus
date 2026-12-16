@@ -31,7 +31,6 @@ const DEFAULT_DAILY_TOKEN_LIMITS: Record<string, number> = {
   student: 20_000,
   cr: 25_000,
   teacher: 50_000,
-  hod: 75_000,
   admin: 100_000,
 };
 
@@ -312,9 +311,8 @@ export function createAssistantRouter(options: AssistantRouterOptions): Router {
         );
       }
 
-      const isStaff =
-        principal.role === "teacher" || principal.role === "hod" || principal.role === "admin";
-      const isApprover = principal.role === "hod" || principal.role === "admin";
+      const isStaff = principal.role === "teacher" || principal.role === "admin";
+      const isApprover = principal.role === "admin";
 
       let fileContext: {
         id: string;
@@ -514,7 +512,7 @@ export function createAssistantRouter(options: AssistantRouterOptions): Router {
             },
             extraReply: isApprover
               ? `Created and published academic event "${event.title}" for ${when.toLocaleString()}.`
-              : `Created academic event "${event.title}" for ${when.toLocaleString()} (pending HOD/admin approval).`,
+              : `Created academic event "${event.title}" for ${when.toLocaleString()} (pending admin approval).`,
           };
         }
 
@@ -597,9 +595,9 @@ export function createAssistantRouter(options: AssistantRouterOptions): Router {
           "",
           "You can answer questions about our project, explain workflows, help with uploaded study files, and execute backend tasks for the user.",
           "Project architecture & features:",
-          "- Role-based academic workspace (student, cr, teacher, hod, admin) scoped by College, Branch, Semester, Section, and Subject.",
+          "- Role-based academic workspace (student, cr, teacher, admin) scoped by College, Branch, Semester, Section, and Subject.",
           "- File Organizer & Notes Library: uploads PDFs/images, extracts subject & module via AI, and routes uploads cleanly.",
-          "- Events & Calendar, Timetable (current/next class), Assignments, Associations, Notifications, Scheduled Reminders, Friends/Study Groups, WhatsApp Bot, and Admin settings.",
+          "- Classes (WhatsApp-style group chat, QR invites, notes, timetable, events, assignments), Notifications, Scheduled Reminders, Friends/Study Groups, WhatsApp Bot, and Admin settings.",
           "",
           `Current User: ${user.name || user.publicCode || "User"} (role: ${principal.role})`,
           fileContext

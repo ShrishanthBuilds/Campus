@@ -35,16 +35,6 @@ export function updateAdminUserStatus(
   });
 }
 
-export function updateAdminHodBranches(
-  userId: string,
-  branchIds: string[],
-): Promise<ApiResult<unknown>> {
-  return apiRequest<unknown>(`/admin/users/${userId}/hod-branches`, {
-    method: "PUT",
-    body: JSON.stringify({ branchIds }),
-  });
-}
-
 export function fetchAiOverview(): Promise<ApiResult<AiOverviewPayload>> {
   return apiRequest<AiOverviewPayload>("/admin/ai/overview");
 }
@@ -291,5 +281,50 @@ export function deleteAdminWhatsAppAllowedGroup(
 }
 
 // ---------------------------------------------------------------------------
-// Custom Institution Onboarding, Associations, Friends, Reminders & Assistant
+// Custom Institution Onboarding, Classes, Friends, Reminders & Assistant
 // ---------------------------------------------------------------------------
+
+export interface CustomInstitutionPayload {
+  readonly university: { readonly id: string; readonly name: string; readonly code: string };
+  readonly college: {
+    readonly id: string;
+    readonly universityId: string;
+    readonly name: string;
+    readonly code: string;
+  };
+  readonly branch: {
+    readonly id: string;
+    readonly collegeId: string;
+    readonly name: string;
+    readonly code: string;
+  };
+  readonly semester: {
+    readonly id: string;
+    readonly branchId: string;
+    readonly name: string;
+    readonly code: string;
+    readonly academicYear: string;
+    readonly startsAt: string;
+    readonly endsAt: string;
+    readonly isActive: boolean;
+  };
+  readonly section: {
+    readonly id: string;
+    readonly branchId: string;
+    readonly semesterId: string;
+    readonly name: string;
+  };
+}
+
+export function createCustomInstitution(body: {
+  readonly collegeName: string;
+  readonly kind?: "engineering" | "medical" | "multi" | "other";
+  readonly branchName: string;
+  readonly semesterNumber?: number;
+  readonly sectionName?: string;
+}): Promise<ApiResult<CustomInstitutionPayload>> {
+  return apiRequest<CustomInstitutionPayload>("/onboarding/custom-institution", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

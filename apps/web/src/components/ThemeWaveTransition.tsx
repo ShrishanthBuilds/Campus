@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { shouldSkipMotion } from "../lib/flip";
 
 export interface ThemeWaveDetail {
   readonly theme: "dark" | "light";
@@ -18,7 +19,7 @@ export function triggerThemeWaveTransition(
   y: number,
   onApply: () => void,
 ): void {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || shouldSkipMotion()) {
     onApply();
     return;
   }

@@ -49,14 +49,14 @@ export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser 
 
   const totalUsers =
     telemetry.roleCounts.student +
+    telemetry.roleCounts.cr +
     telemetry.roleCounts.teacher +
-    telemetry.roleCounts.hod +
     telemetry.roleCounts.admin;
   const maxRoleCount = Math.max(
     1,
     telemetry.roleCounts.student,
+    telemetry.roleCounts.cr,
     telemetry.roleCounts.teacher,
-    telemetry.roleCounts.hod,
     telemetry.roleCounts.admin,
   );
   const maxLatency = Math.max(1, ...telemetry.apps.map((a) => a.latencyMs ?? 0));
@@ -113,13 +113,13 @@ export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser 
           </div>
         </div>
         <div className="card sc-stat-card sc-stat-card--amber sc-hover-lift">
-          <div className="sc-stat-card__label">Teachers &amp; Head Teachers</div>
+          <div className="sc-stat-card__label">Teachers &amp; Class CRs</div>
           <div className="sc-stat-card__value">
             <AnimatedCounter value={telemetry.roleCounts.teacher} /> /{" "}
-            <AnimatedCounter value={telemetry.roleCounts.hod} />
+            <AnimatedCounter value={telemetry.roleCounts.cr} />
           </div>
           <div className="muted" style={{ fontSize: "0.8rem" }}>
-            {telemetry.pendingApprovals.teachers} teacher requests pending
+            Active faculty &amp; class leaders
           </div>
         </div>
         <div className="card sc-stat-card sc-stat-card--red sc-hover-lift">
@@ -208,8 +208,8 @@ export function AdminHomeDashboard({ user }: { readonly user: AuthenticatedUser 
                   cls: "sc-bar-fill--green",
                 },
                 {
-                  label: "Head Teachers (HOD)",
-                  count: telemetry.roleCounts.hod,
+                  label: "Class Leaders (CR)",
+                  count: telemetry.roleCounts.cr,
                   cls: "sc-bar-fill--amber",
                 },
                 { label: "Admins", count: telemetry.roleCounts.admin, cls: "sc-bar-fill--red" },

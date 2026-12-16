@@ -139,12 +139,6 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         if (principal.branchIds.length > 0)
           filters.push({ branchId: { in: [...principal.branchIds] } });
         where.OR = filters;
-      } else if (principal.role === "hod") {
-        if (principal.branchIds.length === 0) {
-          res.status(200).json(success({ assignments: [] as AssignmentDto[] }));
-          return;
-        }
-        where.branchId = { in: [...principal.branchIds] };
       }
 
       const rows = await options.prisma.assignment.findMany({
@@ -202,12 +196,7 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
     async (req, res, next) => {
       try {
         const principal = (req as AuthenticatedRequest).principal!;
-        if (
-          principal.role !== "teacher" &&
-          principal.role !== "cr" &&
-          principal.role !== "hod" &&
-          principal.role !== "admin"
-        ) {
+        if (principal.role !== "teacher" && principal.role !== "cr" && principal.role !== "admin") {
           throw new ForbiddenError("Students cannot create assignments.");
         }
 
@@ -216,9 +205,8 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         let resolvedSemesterId = body.semesterId;
 
         if (body.classId) {
-          const cls = await options.prisma.associationClass.findUnique({
+          const cls = await options.prisma.classRoom.findUnique({
             where: { id: body.classId },
-            include: { association: true },
           });
           if (!cls) throw new NotFoundError("Class not found");
           resolvedBranchId = resolvedBranchId ?? cls.branchId ?? undefined;
@@ -250,9 +238,6 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         }
         if (!resolvedBranchId) {
           throw new BadRequestError("Target branch or class with branch is required.");
-        }
-        if (principal.role === "hod" && !principal.branchIds.includes(resolvedBranchId)) {
-          throw new ForbiddenError("HOD can only create assignments within authorized branches.");
         }
         if (
           principal.role === "teacher" &&
@@ -357,7 +342,6 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         const allowed =
           principal.role === "admin" ||
           existing.createdById === principal.userId ||
-          (principal.role === "hod" && principal.branchIds.includes(existing.branchId)) ||
           (principal.role === "teacher" &&
             existing.classId !== null &&
             (await getTeacherClassIds(options.prisma, principal.userId)).includes(
@@ -451,7 +435,6 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         const allowed =
           principal.role === "admin" ||
           assignment.createdById === principal.userId ||
-          (principal.role === "hod" && principal.branchIds.includes(assignment.branchId)) ||
           (principal.role === "teacher" &&
             (principal.branchIds.includes(assignment.branchId) ||
               (assignment.classId !== null &&
@@ -489,12 +472,8 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
     async (req, res, next) => {
       try {
         const principal = (req as AuthenticatedRequest).principal!;
-        if (
-          principal.role !== "teacher" &&
-          principal.role !== "hod" &&
-          principal.role !== "admin"
-        ) {
-          throw new ForbiddenError("Only teachers, HODs, or admins can grade submissions.");
+        if (principal.role !== "teacher" && principal.role !== "admin") {
+          throw new ForbiddenError("Only teachers or admins can grade submissions.");
         }
         const { params, body } = validated<{
           params: z.infer<typeof gradeParamSchema>;

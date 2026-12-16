@@ -326,22 +326,6 @@ export default function TimetablePage() {
     return <LoadingScreen message="Loading class timetable..." />;
   }
 
-  if (user?.role === "hod") {
-    return (
-      <div className="stack">
-        <section className="card stack sc-enter">
-          <h1 className="card__title" style={{ margin: 0 }}>
-            Timetable Not Applicable for HOD
-          </h1>
-          <p className="muted" style={{ margin: 0 }}>
-            HOD accounts do not use a timetable view. Class timetables are managed by each class CR
-            for Students, and Teachers maintain their own teaching schedules.
-          </p>
-        </section>
-      </div>
-    );
-  }
-
   const isTeacher = user?.role === "teacher";
   const canEdit = user?.role === "cr" || isTeacher;
 

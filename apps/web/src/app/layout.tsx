@@ -21,8 +21,8 @@ const PREPAINT_TIER_AND_THEME_SCRIPT = `
     var conn = navigator.connection;
     var saveData = !!(conn && conn.saveData);
     var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var tier = (reduce || saveData || mem <= 1 || cores <= 2) ? "low"
-             : (mem <= 2 || cores === 3) ? "mid" : "high";
+    var tier = (reduce || saveData || mem <= 0.5 || cores <= 1) ? "low"
+             : (mem <= 2 || cores <= 3) ? "mid" : "high";
     var saved = localStorage.getItem("sc_perf");
     d.dataset.perf = reduce ? "low" : ((saved === "low" || saved === "mid" || saved === "high") ? saved : tier);
     d.dataset.motion = reduce ? "reduce" : "full";

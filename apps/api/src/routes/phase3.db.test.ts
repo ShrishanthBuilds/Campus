@@ -59,21 +59,21 @@ describeWithDatabase("Phase 3 academic core & timetable (database)", () => {
     await prisma?.$disconnect();
   });
 
-  it("enforces branch-scoped academic CRUD and stable server-owned subject color slots", async () => {
+  it("enforces Admin-scoped academic CRUD and stable server-owned subject color slots", async () => {
     const adminToken = await bearerFor(fixture.adminId);
-    const hodToken = await bearerFor(fixture.hodId);
+    const teacherToken = await bearerFor(fixture.teacherId);
 
-    // HOD cannot create branches (Admin only)
-    const hodBranch = await fetch(`${baseUrl}/academic/branches`, {
+    // Teacher cannot create branches (Admin only)
+    const teacherBranch = await fetch(`${baseUrl}/academic/branches`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${hodToken}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${teacherToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         collegeId: fixture.collegeId,
         name: "Mech",
         code: `ME-${fixture.suffix}`,
       }),
     });
-    assert.equal(hodBranch.status, 403);
+    assert.equal(teacherBranch.status, 403);
 
     // Admin can create a branch
     const adminBranch = await fetch(`${baseUrl}/academic/branches`, {
@@ -87,25 +87,10 @@ describeWithDatabase("Phase 3 academic core & timetable (database)", () => {
     });
     assert.equal(adminBranch.status, 201);
 
-    // HOD cannot create a semester in unauthorized Beta branch
-    const crossSem = await fetch(`${baseUrl}/academic/semesters`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${hodToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        branchId: fixture.branchBetaId,
-        name: "Beta Sem 2",
-        code: `BS2-${fixture.suffix}`,
-        academicYear: "2026",
-        startsAt: "2026-07-01T00:00:00.000Z",
-        endsAt: "2026-12-01T00:00:00.000Z",
-      }),
-    });
-    assert.equal(crossSem.status, 403);
-
-    // HOD creates a semester, section, and subject in authorized Alpha branch
+    // Admin creates a semester, section, and subject in Alpha branch
     const semRes = await fetch(`${baseUrl}/academic/semesters`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${hodToken}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         branchId: fixture.branchAlphaId,
         name: "Alpha Sem 2",
@@ -120,7 +105,7 @@ describeWithDatabase("Phase 3 academic core & timetable (database)", () => {
 
     const secRes = await fetch(`${baseUrl}/academic/sections`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${hodToken}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         branchId: fixture.branchAlphaId,
         semesterId: semId,
@@ -132,7 +117,7 @@ describeWithDatabase("Phase 3 academic core & timetable (database)", () => {
 
     const subRes = await fetch(`${baseUrl}/academic/subjects`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${hodToken}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         branchId: fixture.branchAlphaId,
         semesterId: semId,
@@ -148,7 +133,7 @@ describeWithDatabase("Phase 3 academic core & timetable (database)", () => {
 
     // Color slot stays identical across subsequent reads
     const listSubRes = await fetch(`${baseUrl}/academic/subjects`, {
-      headers: { Authorization: `Bearer ${hodToken}` },
+      headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert.equal(listSubRes.status, 200);
     const listSubBody = (await listSubRes.json()) as {
@@ -159,11 +144,11 @@ describeWithDatabase("Phase 3 academic core & timetable (database)", () => {
   });
 
   it("manages timetable with conflict detection, no room numbers in payloads, and current/next class resolution", async () => {
-    const hodToken = await bearerFor(fixture.hodId);
+    const adminToken = await bearerFor(fixture.adminId);
     const teacherToken = await bearerFor(fixture.teacherId);
     const studentToken = await bearerFor(fixture.studentId);
 
-    // Student & Teacher cannot mutate timetable
+    // Student cannot mutate timetable
     const stuCreate = await fetch(`${baseUrl}/timetable`, {
       method: "POST",
       headers: { Authorization: `Bearer ${studentToken}`, "Content-Type": "application/json" },
@@ -177,10 +162,10 @@ describeWithDatabase("Phase 3 academic core & timetable (database)", () => {
     });
     assert.equal(stuCreate.status, 403);
 
-    // HOD creates a Tuesday slot with an administrative `room`
+    // Admin creates a Tuesday slot with an administrative `room`
     const createRes = await fetch(`${baseUrl}/timetable`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${hodToken}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         sectionId: fixture.sectionAlphaId,
         subjectId: fixture.subjectSameBranchId,
@@ -199,7 +184,7 @@ describeWithDatabase("Phase 3 academic core & timetable (database)", () => {
     // Overlapping section slot is rejected with 409 CONFLICT
     const conflictRes = await fetch(`${baseUrl}/timetable`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${hodToken}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         sectionId: fixture.sectionAlphaId,
         subjectId: fixture.subjectAssignedId,

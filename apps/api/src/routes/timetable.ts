@@ -713,7 +713,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
     validate({ body: teacherApplySchema }),
     async (req, res) => {
       const principal = (req as AuthenticatedRequest).principal!;
-      if (principal.role !== "teacher" && principal.role !== "admin" && principal.role !== "hod") {
+      if (principal.role !== "teacher" && principal.role !== "admin") {
         throw new BadRequestError("Only teachers can apply a teaching timetable");
       }
       const { body } = validated<{ body: z.infer<typeof teacherApplySchema> }>(req);

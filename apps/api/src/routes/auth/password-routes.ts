@@ -65,6 +65,7 @@ export function registerPasswordRoutes(router: Router, ctx: AuthRouteContext): v
           name: body.name,
           email: body.email,
           password: body.password,
+          ...(body.role ? { role: body.role } : {}),
           sessionTtlHours: options.sessionTtlHours,
           ...(ip === null ? {} : { ipAddress: ip }),
           ...(ua === undefined ? {} : { userAgent: ua }),

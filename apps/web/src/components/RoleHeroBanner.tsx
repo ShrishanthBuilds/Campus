@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { TimetableCellDto, UserRole } from "@smartcampus/contracts";
 import { fetchCurrentAndNextClass, getProfileOverride } from "../lib/api";
 
-type HeroRoleKey = "admin" | "hod" | "teacher" | "cr" | "student";
+type HeroRoleKey = "admin" | "teacher" | "cr" | "student";
 
 interface HeroConfig {
   readonly roleTitle: string;
@@ -17,21 +17,17 @@ const ROLE_HERO_CONFIG: Record<HeroRoleKey, HeroConfig> = {
     roleTitle: "Admin",
     tagline: "Manage campus users, AI providers, and platform operations in one place.",
   },
-  hod: {
-    roleTitle: "HOD",
-    tagline: "Oversee department events, associations, and faculty approvals effortlessly.",
-  },
   teacher: {
     roleTitle: "Teacher",
-    tagline: "Share academic notes, manage your classes, and track student approvals.",
+    tagline: "Create classes, appoint a Class CR, and manage notes, events, and assignments.",
   },
   cr: {
     roleTitle: "CR",
-    tagline: "Coordinate your class timetable, notes, and campus event updates.",
+    tagline: "Represent your class with notes, timetable, events, and assignment updates.",
   },
   student: {
     roleTitle: "Student",
-    tagline: "Access your class notes, timetable, events, and SC AI anytime.",
+    tagline: "Access your classes, notes, timetable, events, and SC AI anytime.",
   },
 };
 
@@ -226,7 +222,7 @@ function formatBackendSlot(cell: TimetableCellDto, includeDay = false): CompactC
 }
 
 function resolveHeroRole(role: UserRole): HeroRoleKey {
-  if (role === "admin" || role === "hod" || role === "teacher" || role === "cr") {
+  if (role === "admin" || role === "teacher" || role === "cr") {
     return role;
   }
   return "student";

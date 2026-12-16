@@ -101,11 +101,6 @@ describe("OnboardingPage college/branch/semester/section selection", () => {
             status: 200,
           });
         }
-        if (url.endsWith("/teachers/hod-requests")) {
-          return new Response(JSON.stringify({ ok: true, data: { requests: [] } }), {
-            status: 200,
-          });
-        }
         if (url.endsWith("/students/register")) {
           submittedBodies.push(JSON.parse(String(init?.body ?? "{}")));
           return new Response(

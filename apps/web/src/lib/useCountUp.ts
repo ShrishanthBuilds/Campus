@@ -1,35 +1,51 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { expDecay } from "./motion-algorithms";
 
 /**
- * Animate numeric KPI counters over `durationMs` (default 700ms) using rAF.
- * Returns the final `target` immediately on LOW tier or reduced-motion.
+ * Smooth frame-rate-independent numeric counter powered by exponential decay.
+ * Snaps immediately to `target` when reduced motion is active.
  */
 export function useCountUp(target: number, durationMs = 700): number {
   const [value, setValue] = useState<number>(target);
+  const currentRef = useRef<number>(target);
 
   useEffect(() => {
     if (typeof document === "undefined") {
+      currentRef.current = target;
       setValue(target);
       return;
     }
     const root = document.documentElement;
-    if (root.dataset.perf === "low" || root.dataset.motion === "reduce" || target <= 0) {
+    if (root.dataset.motion === "reduce" || target <= 0) {
+      currentRef.current = target;
       setValue(target);
       return;
     }
 
     let raf = 0;
-    const start = performance.now();
+    let lastMs = 0;
+    // Calibrate decay rate from durationMs (~98% settled by durationMs)
+    const decayRate = Math.max(4, (4.2 * 1000) / Math.max(150, durationMs));
+    currentRef.current = Math.min(currentRef.current, target * 0.25);
+
     const tick = (now: number) => {
-      const progress = Math.min(1, (now - start) / durationMs);
-      const eased = 1 - (1 - progress) ** 3;
-      setValue(Math.round(target * eased));
-      if (progress < 1) {
-        raf = requestAnimationFrame(tick);
+      const dt = lastMs ? (now - lastMs) / 1000 : 1 / 60;
+      lastMs = now;
+      const next = expDecay(currentRef.current, target, decayRate, dt);
+      currentRef.current = next;
+
+      if (Math.abs(target - next) < 0.4) {
+        currentRef.current = target;
+        setValue(target);
+        return;
       }
+
+      setValue(Math.round(next));
+      raf = requestAnimationFrame(tick);
     };
+
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [target, durationMs]);

@@ -14,8 +14,10 @@ import {
 } from "../lib/api";
 import { CosmicDotCanvas } from "./CosmicDotCanvas";
 import { LiquidGlassBottomNav } from "./LiquidGlassBottomNav";
+import { RouteTransitionStage } from "./RouteTransitionStage";
 import { SplashIntro } from "./SplashIntro";
 import { ThemeWaveTransition } from "./ThemeWaveTransition";
+import { spawnCompositorWave } from "../lib/flip";
 
 interface NavItem {
   readonly href: string;
@@ -28,12 +30,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [pendingTeacherChoice, setPendingTeacherChoice] = useState(false);
   const [reminderHours, setReminderHours] = useState(24);
   const [pushEnabled, setPushEnabled] = useState(true);
   const [prefsSaved, setPrefsSaved] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const lastPointerWaveMsRef = useRef(0);
 
   const isFullPageAuth = pathname === "/signin" || pathname === "/reset-password";
   const isNotificationsTab = pathname.startsWith("/notifications");
@@ -63,9 +65,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     async function syncUser() {
-      if (typeof window !== "undefined") {
-        setPendingTeacherChoice(sessionStorage.getItem("sc_pending_teacher_choice") === "1");
-      }
       const res = await fetchCurrentUser();
       if (!active) return;
       if (res.ok) {
@@ -81,7 +80,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             res.data.user.teacherVerificationStatus === "rejected")
         ) {
           sessionStorage.removeItem("sc_pending_teacher_choice");
-          setPendingTeacherChoice(false);
         }
         if (typeof window !== "undefined") {
           const postLoginNext = sessionStorage.getItem("sc_post_login_next");
@@ -197,50 +195,31 @@ export function AppShell({ children }: { children: ReactNode }) {
           { href: "/events", label: "Events" },
           { href: "/assistant", label: "AI Bot" },
         ]
-      : user.role === "hod"
+      : user.role === "teacher"
         ? [
             { href: "/", label: "Home" },
+            { href: "/classes", label: "Classes" },
             { href: "/events", label: "Events" },
             { href: "/timetable", label: "Timetable" },
+            { href: "/assignments", label: "Assignments" },
             { href: "/assistant", label: "AI Bot" },
           ]
-        : user.role === "teacher"
-          ? [
-              { href: "/", label: "Home" },
-              { href: "/notes", label: "Notes" },
-              { href: "/events", label: "Events" },
-              { href: "/timetable", label: "Timetable" },
-              { href: "/assignments", label: "Assignments" },
-              { href: "/assistant", label: "AI Bot" },
-            ]
-          : [
-              { href: "/", label: "Home" },
-              { href: "/notes", label: "Notes" },
-              { href: "/events", label: "Events" },
-              { href: "/timetable", label: "Timetable" },
-              { href: "/assignments", label: "Assignments" },
-              { href: "/assistant", label: "AI Bot" },
-            ];
+        : [
+            { href: "/", label: "Home" },
+            { href: "/classes", label: "Classes" },
+            { href: "/events", label: "Events" },
+            { href: "/timetable", label: "Timetable" },
+            { href: "/assignments", label: "Assignments" },
+            { href: "/assistant", label: "AI Bot" },
+          ];
 
-  const isVerifiedTeacher =
-    user !== null &&
-    user.role === "teacher" &&
-    (user.teacherVerificationStatus === "approved" ||
-      ((user.teacherVerificationStatus === null || user.teacherVerificationStatus === undefined) &&
-        user.branchIds.length > 0));
-  const isTeacherDisplay =
-    user !== null &&
-    (user.role === "teacher" ||
-      user.teacherVerificationStatus === "pending" ||
-      (user.role === "student" &&
-        pendingTeacherChoice &&
-        user.teacherVerificationStatus !== "rejected"));
+  const isTeacherDisplay = user !== null && user.role === "teacher";
 
   function renderVerifiedBlueTick() {
     return (
       <span
         aria-label="Verified teacher"
-        title="Verified by HOD / Admin"
+        title="Verified Teacher"
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -261,8 +240,32 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
+  function triggerControlWave(targetEl: EventTarget | null, clientX: number, clientY: number) {
+    const target = (targetEl as HTMLElement | null)?.closest<HTMLElement>(
+      ".btn:not(:disabled), .sc-choice-card, .sc-segmented__tab",
+    );
+    if (target) {
+      spawnCompositorWave(target, clientX, clientY);
+    }
+  }
+
+  function handleLayoutPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    lastPointerWaveMsRef.current = performance.now();
+    triggerControlWave(e.target, e.clientX, e.clientY);
+  }
+
+  function handleLayoutMouseDown(e: React.MouseEvent<HTMLDivElement>) {
+    if (e.button !== 0 || performance.now() - lastPointerWaveMsRef.current < 80) return;
+    triggerControlWave(e.target, e.clientX, e.clientY);
+  }
+
   return (
-    <div className="app-layout">
+    <div
+      className="app-layout"
+      onPointerDown={handleLayoutPointerDown}
+      onMouseDown={handleLayoutMouseDown}
+    >
       <div className="sc-global-cosmic-bg" aria-hidden="true">
         <CosmicDotCanvas count={260} className="sc-global-cosmic-bg__scene" />
       </div>
@@ -299,26 +302,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
             {user ? (
               isTeacherDisplay ? (
-                <div
-                  style={{
-                    display: "inline-flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                  }}
-                >
-                  <span className={`badge ${isVerifiedTeacher ? "badge--ok" : "badge--pending"}`}>
-                    TEACHER
-                    {isVerifiedTeacher ? renderVerifiedBlueTick() : null}
-                  </span>
-                  {!isVerifiedTeacher ? (
-                    <span
-                      className="muted"
-                      style={{ fontSize: "0.72rem", marginTop: "2px", paddingLeft: "2px" }}
-                    >
-                      Not verified
-                    </span>
-                  ) : null}
-                </div>
+                <span className="badge badge--ok">
+                  TEACHER
+                  {renderVerifiedBlueTick()}
+                </span>
               ) : (
                 <span className="badge badge--ok">{user.role.toUpperCase()}</span>
               )
@@ -334,7 +321,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className="row"
                   style={{ alignItems: "center", gap: "0.5rem", position: "relative" }}
                 >
-                  {(user.role === "hod" || user.role === "teacher" || user.role === "admin") && (
+                  {(user.role === "teacher" || user.role === "admin") && (
                     <Link
                       href="/approvals"
                       className="btn btn--secondary"
@@ -449,7 +436,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     {profileMenuOpen && (
                       <div
                         role="menu"
-                        className="card stack"
+                        className="card stack sc-enter"
                         style={{
                           position: "absolute",
                           right: 0,
@@ -459,6 +446,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                           gap: "0.25rem",
                           zIndex: 80,
                           backdropFilter: "blur(16px)",
+                          transformOrigin: "top right",
                         }}
                       >
                         <Link
@@ -470,20 +458,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                         >
                           Profile
                         </Link>
-                        {(user.role === "hod" ||
-                          user.role === "teacher" ||
-                          user.role === "cr" ||
-                          user.role === "admin") && (
-                          <Link
-                            role="menuitem"
-                            href="/associations"
-                            className="btn btn--ghost"
-                            style={{ justifyContent: "flex-start", width: "100%" }}
-                            onClick={() => setProfileMenuOpen(false)}
-                          >
-                            Associations
-                          </Link>
-                        )}
+                        <Link
+                          role="menuitem"
+                          href="/classes"
+                          className="btn btn--ghost"
+                          style={{ justifyContent: "flex-start", width: "100%" }}
+                          onClick={() => setProfileMenuOpen(false)}
+                        >
+                          Classes
+                        </Link>
                         <Link
                           role="menuitem"
                           href="/settings"
@@ -561,9 +544,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
-        <div className="app-main__inner sc-page-transition" style={{ paddingBottom: "5.25rem" }}>
-          {children}
-        </div>
+        <RouteTransitionStage>{children}</RouteTransitionStage>
       </main>
       <LiquidGlassBottomNav items={navItems} />
     </div>

@@ -16,9 +16,9 @@ export class PrincipalResolutionError extends Error {
  * request — so a caller cannot widen their own permissions (AGENTS.md §4).
  *
  *   - admin  → unrestricted.
- *   - hod    → the branches listed in `hod_branches`.
- *   - teacher→ the subjects, sections, and semesters of their assignments.
- *   - student→ the sections they are enrolled in and the subjects those
+ *   - teacher→ the subjects, sections, and semesters of their assignments & taught classes.
+ *   - cr     → the represented/joined class and its subjects.
+ *   - student→ the sections/classes they are enrolled in and the subjects those
  *              sections offer.
  */
 export async function resolvePrincipal(
@@ -29,9 +29,6 @@ export async function resolvePrincipal(
     where: { id: userId },
     include: {
       role: true,
-      hodBranches: {
-        include: { branch: { include: { college: true } } },
-      },
       enrollments: {
         where: { status: "active", verificationStatus: "verified" },
         include: { section: { include: { subjectLinks: true, branch: true } } },
@@ -42,6 +39,12 @@ export async function resolvePrincipal(
       },
       teaching: {
         include: { section: { include: { branch: true } } },
+      },
+      taughtClasses: {
+        select: { branchId: true, semesterId: true, collegeId: true },
+      },
+      coTaughtClasses: {
+        select: { class: { select: { branchId: true, semesterId: true, collegeId: true } } },
       },
       classMemberships: {
         where: { status: { in: ["active", "approved"] } },
@@ -66,15 +69,6 @@ export async function resolvePrincipal(
     return createPrincipal({ userId: user.id, role });
   }
 
-  if (role === "hod") {
-    return createPrincipal({
-      userId: user.id,
-      role,
-      branchIds: user.hodBranches.map((grant) => grant.branchId),
-      collegeIds: unique(user.hodBranches.map((grant) => grant.branch.collegeId)),
-    });
-  }
-
   if (role === "teacher") {
     const approvedBranchIds = unique(user.teacherApprovals.map((approval) => approval.branchId));
     const approvedBranchSet = new Set(approvedBranchIds);
@@ -86,19 +80,36 @@ export async function resolvePrincipal(
     const approvedTeaching = user.teaching.filter((assignment) =>
       approvedBranchSet.has(assignment.section.branchId),
     );
+    const classBranches = [
+      ...user.taughtClasses.map((c) => c.branchId),
+      ...user.coTaughtClasses.map((c) => c.class.branchId),
+    ].filter((id): id is string => typeof id === "string");
+    const classColleges = [
+      ...user.taughtClasses.map((c) => c.collegeId),
+      ...user.coTaughtClasses.map((c) => c.class.collegeId),
+    ].filter((id): id is string => typeof id === "string");
+    const classSemesters = [
+      ...user.taughtClasses.map((c) => c.semesterId),
+      ...user.coTaughtClasses.map((c) => c.class.semesterId),
+    ].filter((id): id is string => typeof id === "string");
     return createPrincipal({
       userId: user.id,
       role,
       subjectIds: unique(approvedTeaching.map((assignment) => assignment.subjectId)),
       sectionIds: unique(approvedTeaching.map((assignment) => assignment.sectionId)),
-      semesterIds: unique(approvedTeaching.map((assignment) => assignment.semesterId)),
+      semesterIds: unique([
+        ...approvedTeaching.map((assignment) => assignment.semesterId),
+        ...classSemesters,
+      ]),
       branchIds: unique([
         ...approvedTeaching.map((assignment) => assignment.section.branchId),
         ...approvedBranchIds,
+        ...classBranches,
       ]),
       collegeIds: unique([
         ...approvedTeaching.map((assignment) => assignment.section.branch.collegeId),
         ...approvedCollegeIds,
+        ...classColleges,
       ]),
     });
   }

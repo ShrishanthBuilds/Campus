@@ -14,21 +14,16 @@ export const ROLE_DEFINITIONS = [
     description: "Platform administrator — manages the whole institution.",
   },
   {
-    name: "hod",
-    description: "Head of department — manages only the branches they are authorized for.",
-  },
-  {
     name: "teacher",
-    description: "Teacher — assigned subjects, sections and semesters.",
+    description: "Teacher — manages classes, subjects, sections and semesters.",
   },
   {
     name: "cr",
-    description:
-      "Class Representative — works under a teacher for a class without access to private student details or class stats.",
+    description: "Class Representative — appointed by a class teacher to assist the class.",
   },
   {
     name: "student",
-    description: "Student — the enrolled class and its subjects.",
+    description: "Student — default role with access to joined classes and subjects.",
   },
 ] as const;
 

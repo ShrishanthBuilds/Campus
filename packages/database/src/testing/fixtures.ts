@@ -10,7 +10,7 @@ import { seedReferenceData } from "../seed.js";
  *
  *   university
  *     └── college
- *           ├── branch "alpha" (authorized for the HOD)
+ *           ├── branch "alpha" (assigned to teacher)
  *           │     ├── subject a1 (assigned to the teacher)
  *           │     ├── subject a2 (same branch, not assigned)
  *           │     └── section x1 (the teacher teaches a1 in x1)
@@ -24,7 +24,6 @@ import { seedReferenceData } from "../seed.js";
 export interface TestFixture {
   readonly suffix: string;
   readonly adminId: string;
-  readonly hodId: string;
   readonly teacherId: string;
   readonly otherTeacherId: string;
   readonly studentId: string;
@@ -68,9 +67,8 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
   await seedReferenceData(prisma);
 
   const suffix = randomUUID().slice(0, 8);
-  const [adminRole, hodRole, teacherRole, studentRole] = await Promise.all([
+  const [adminRole, teacherRole, studentRole] = await Promise.all([
     prisma.role.findUniqueOrThrow({ where: { name: "admin" } }),
-    prisma.role.findUniqueOrThrow({ where: { name: "hod" } }),
     prisma.role.findUniqueOrThrow({ where: { name: "teacher" } }),
     prisma.role.findUniqueOrThrow({ where: { name: "student" } }),
   ]);
@@ -99,9 +97,6 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
       roleId: adminRole.id,
     },
   });
-  const hod = await prisma.user.create({
-    data: { email: `hod-${suffix}@test.local`, name: "Test HOD", roleId: hodRole.id },
-  });
   const teacher = await prisma.user.create({
     data: {
       email: `teacher-${suffix}@test.local`,
@@ -129,11 +124,6 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
       name: "Other Student",
       roleId: studentRole.id,
     },
-  });
-
-  // The HOD is authorized for the alpha branch only.
-  await prisma.hodBranch.create({
-    data: { userId: hod.id, branchId: branchAlpha.id },
   });
 
   const semesterAlpha = await prisma.semester.create({
@@ -224,7 +214,7 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
       teacherId: teacher.id,
       branchId: branchAlpha.id,
       status: "approved",
-      decidedById: hod.id,
+      decidedById: admin.id,
       decidedAt: new Date(),
     },
   });
@@ -301,7 +291,7 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
     data: {
       title: "Branch wide note",
       branchId: branchAlpha.id,
-      authorId: hod.id,
+      authorId: teacher.id,
     },
   });
   const noteOtherBranch = await prisma.note.create({
@@ -324,7 +314,7 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
       startsAt: new Date(now + 2 * hour),
       endsAt: new Date(now + 3 * hour),
       expiresAt: new Date(now + 4 * hour),
-      createdById: hod.id,
+      createdById: teacher.id,
     },
   });
   const eventExpired = await prisma.event.create({
@@ -336,7 +326,7 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
       startsAt: new Date(now - 4 * hour),
       endsAt: new Date(now - 3 * hour),
       expiresAt: new Date(now - 2 * hour),
-      createdById: hod.id,
+      createdById: teacher.id,
     },
   });
   const eventBranchWide = await prisma.event.create({
@@ -344,7 +334,7 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
       title: "Branch wide event",
       branchId: branchAlpha.id,
       startsAt: new Date(now + 2 * hour),
-      createdById: hod.id,
+      createdById: teacher.id,
     },
   });
   const eventOtherBranch = await prisma.event.create({
@@ -400,7 +390,6 @@ export async function createTestFixture(prisma: PrismaClient): Promise<TestFixtu
   return {
     suffix,
     adminId: admin.id,
-    hodId: hod.id,
     teacherId: teacher.id,
     otherTeacherId: otherTeacher.id,
     studentId: student.id,

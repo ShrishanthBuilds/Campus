@@ -269,13 +269,13 @@ describeWithDatabase("Phase 2.3 auth & RBAC integration (database)", () => {
   });
 
   it("supports mobile PKCE + Bearer authentication, session expiry, and revocation", async () => {
-    const hod = await prisma.user.findUniqueOrThrow({ where: { id: fixture.hodId } });
+    const teacher = await prisma.user.findUniqueOrThrow({ where: { id: fixture.teacherId } });
     oauthAdapter.nextIdentity = {
-      googleId: `g-${fixture.suffix}-hod`,
-      email: hod.email,
+      googleId: `g-${fixture.suffix}-teacher`,
+      email: teacher.email,
       emailVerified: true,
-      name: hod.name,
-      photoUrl: "https://lh3.googleusercontent.com/hod",
+      name: teacher.name,
+      photoUrl: "https://lh3.googleusercontent.com/teacher",
     };
 
     const startRes = await fetch(`${baseUrl}/auth/google/start?surface=mobile`);

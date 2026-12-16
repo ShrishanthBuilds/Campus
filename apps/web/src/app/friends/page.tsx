@@ -88,8 +88,8 @@ export default function FriendsAndGroupsPage() {
       <div className="card stack">
         <h1 className="page-title">Friends &amp; Study Groups</h1>
         <p className="muted">
-          Friends and Study Groups are for campus learners. Staff can manage classes and reminders
-          in Associations.
+          Friends and Study Groups are for campus learners. Teachers can manage classes and
+          reminders in Classes.
         </p>
       </div>
     );

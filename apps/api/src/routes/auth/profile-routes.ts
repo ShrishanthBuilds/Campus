@@ -134,7 +134,8 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
               select: {
                 id: true,
                 name: true,
-                association: { select: { name: true } },
+                logoUrl: true,
+                branch: { select: { name: true } },
               },
             },
           },
@@ -212,7 +213,8 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
             id: membership.id,
             classId: membership.classId,
             className: membership.class.name,
-            associationName: membership.class.association.name,
+            branchName: membership.class.branch?.name ?? null,
+            logoUrl: membership.class.logoUrl,
             status: membership.status,
             joinedAt: membership.createdAt.toISOString(),
           }

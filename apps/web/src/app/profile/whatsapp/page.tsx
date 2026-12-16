@@ -124,7 +124,7 @@ export default function WhatsAppLinkingPage() {
     setMessage(
       nextPublic
         ? "Profile visibility set to Public (anyone in your class can view it)."
-        : "Profile visibility set to Private (hidden from CR; visible only to Teacher, HOD, and Admin).",
+        : "Profile visibility set to Private (hidden from CR; visible only to your Teacher and Admin).",
     );
     await refreshUser();
   }
@@ -156,7 +156,7 @@ export default function WhatsAppLinkingPage() {
             <p className="muted" style={{ margin: "4px 0 0", fontSize: "0.86rem" }}>
               {user.isProfilePublic !== false
                 ? "Public: Anyone can view your profile."
-                : "Private: Hidden from CR; only your Teacher, HOD, and Admin can view your details."}
+                : "Private: Hidden from CR; only your Teacher and Admin can view your details."}
             </p>
           </div>
           <div className="row" style={{ gap: "8px" }}>

@@ -29,12 +29,10 @@ html[data-motion="reduce"] .sc-parallax {
   transform-style: flat !important;
 }
 
-/* Tilt Card */
+/* Tilt Card — transform driven directly at display refresh by useTilt rAF expDecay */
 .sc-tilt {
   position: relative;
-  transition:
-    transform var(--dur-med) var(--ease-out),
-    box-shadow var(--dur-med) var(--ease-out);
+  transition: box-shadow var(--dur-med) var(--ease-out);
   transform-style: preserve-3d;
 }
 

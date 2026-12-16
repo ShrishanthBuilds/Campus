@@ -12,7 +12,7 @@ export async function getStudentClassIds(prisma: PrismaClient, userId: string): 
 }
 
 export async function getCrClassIds(prisma: PrismaClient, userId: string): Promise<string[]> {
-  const rows = await prisma.associationClass.findMany({
+  const rows = await prisma.classRoom.findMany({
     where: { crId: userId },
     select: { id: true },
   });
@@ -20,8 +20,10 @@ export async function getCrClassIds(prisma: PrismaClient, userId: string): Promi
 }
 
 export async function getTeacherClassIds(prisma: PrismaClient, userId: string): Promise<string[]> {
-  const rows = await prisma.associationClass.findMany({
-    where: { teacherId: userId },
+  const rows = await prisma.classRoom.findMany({
+    where: {
+      OR: [{ teacherId: userId }, { teachers: { some: { teacherId: userId } } }],
+    },
     select: { id: true },
   });
   return rows.map((r) => r.id);

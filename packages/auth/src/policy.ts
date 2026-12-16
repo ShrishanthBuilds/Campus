@@ -15,14 +15,14 @@
  *
  * The matrix below is a direct transcription of the table in AGENTS.md §4:
  *
- * | Capability        | Admin        | HOD                   | Teacher              | Student                       |
- * | ----------------- | ------------ | --------------------- | -------------------- | ----------------------------- |
- * | Platform settings | Full         | —                     | —                    | —                             |
- * | Branch scope      | All branches | Authorized branch only| Own subjects/sections| Enrolled class                |
- * | Timetable         | All          | Authorized branch     | Own subjects         | Own class                     |
- * | Notes / resources | All          | Authorized branch     | Own + branch         | Own class / enrolled subjects |
- * | Events            | All          | Authorized branch     | Own                  | Relevant to own class         |
- * | AI review queue   | All          | Authorized branch     | —                    | —                             |
+ * | Capability        | Admin        | Teacher              | CR                            | Student                       |
+ * | ----------------- | ------------ | -------------------- | ----------------------------- | ----------------------------- |
+ * | Platform settings | Full         | —                    | —                             | —                             |
+ * | Branch scope      | All branches | Own subjects/sections| Enrolled class                | Enrolled class                |
+ * | Timetable         | All          | Own subjects         | Own class                     | Own class                     |
+ * | Notes / resources | All          | Own + branch         | Own class                     | Own class / enrolled subjects |
+ * | Events            | All          | Own                  | Own class                     | Relevant to own class         |
+ * | AI review queue   | All          | —                    | —                             | —                             |
  */
 
 import { AuthorizationError } from "./errors.js";
@@ -135,24 +135,6 @@ export interface PolicyRule {
  */
 export const ROLE_POLICIES: Readonly<Record<Role, readonly PolicyRule[]>> = {
   admin: CAPABILITIES.map((capability) => ({ capability, scope: "platform" as const })),
-  hod: [
-    { capability: "branches.read", scope: "branch" },
-    { capability: "semesters.read", scope: "branch" },
-    { capability: "subjects.read", scope: "branch" },
-    { capability: "sections.read", scope: "branch" },
-    { capability: "timetable.read", scope: "branch" },
-    { capability: "timetable.manage", scope: "branch" },
-    { capability: "notes.read", scope: "branch" },
-    { capability: "notes.write", scope: "branch" },
-    { capability: "files.write", scope: "branch" },
-    { capability: "events.read", scope: "branch" },
-    { capability: "events.write", scope: "branch" },
-    { capability: "ai.queue.read", scope: "branch" },
-    { capability: "ai.queue.decide", scope: "branch" },
-    { capability: "students.verify", scope: "branch" },
-    { capability: "teachers.approve", scope: "branch" },
-    { capability: "academics.manage", scope: "branch" },
-  ],
   teacher: [
     { capability: "branches.read", scope: "branch" },
     { capability: "semesters.read", scope: "semester" },

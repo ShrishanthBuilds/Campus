@@ -17,7 +17,6 @@ import {
   fetchCurrentUser,
   fetchOnboardingCatalog,
   updateAdminEmailVerified,
-  updateAdminHodBranches,
   updateAdminTeacherBranches,
   updateAdminUserRole,
   updateAdminUserStatus,
@@ -35,19 +34,6 @@ const SEED_PREVIEW_USERS: AdminUserSummary[] = [
     accountStatus: "active",
     emailVerified: true,
     photoUrl: null,
-    hodBranchIds: [],
-    teacherBranchIds: [],
-    whatsappPhoneE164: null,
-  },
-  {
-    id: "u-hod-1",
-    name: "Dr. Meera Iyer",
-    email: "hod.cse@smartcampus.local",
-    role: "hod",
-    accountStatus: "active",
-    emailVerified: true,
-    photoUrl: null,
-    hodBranchIds: [],
     teacherBranchIds: [],
     whatsappPhoneE164: null,
   },
@@ -59,7 +45,6 @@ const SEED_PREVIEW_USERS: AdminUserSummary[] = [
     accountStatus: "active",
     emailVerified: true,
     photoUrl: null,
-    hodBranchIds: [],
     teacherBranchIds: [],
     whatsappPhoneE164: null,
   },
@@ -71,7 +56,6 @@ const SEED_PREVIEW_USERS: AdminUserSummary[] = [
     accountStatus: "active",
     emailVerified: true,
     photoUrl: null,
-    hodBranchIds: [],
     teacherBranchIds: [],
     whatsappPhoneE164: null,
   },
@@ -83,7 +67,6 @@ const SEED_PREVIEW_USERS: AdminUserSummary[] = [
     accountStatus: "active",
     emailVerified: true,
     photoUrl: null,
-    hodBranchIds: [],
     teacherBranchIds: [],
     whatsappPhoneE164: null,
   },
@@ -232,21 +215,6 @@ export default function AdminUsersPage() {
     await loadAdminData(true);
   }
 
-  async function handleToggleHodBranch(user: AdminUserSummary, branchId: string) {
-    setError(null);
-    setBusyDeptId(branchId);
-    const current = new Set(user.hodBranchIds);
-    if (current.has(branchId)) current.delete(branchId);
-    else current.add(branchId);
-    const res = await updateAdminHodBranches(user.id, [...current]);
-    setBusyDeptId(null);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    await loadAdminData(true);
-  }
-
   async function handleToggleTeacherBranch(user: AdminUserSummary, branchId: string) {
     setError(null);
     setBusyDeptId(branchId);
@@ -323,7 +291,6 @@ export default function AdminUsersPage() {
       accountStatus: "active",
       emailVerified: true,
       photoUrl: null,
-      hodBranchIds: [],
       teacherBranchIds: [],
       whatsappPhoneE164: null,
     };
@@ -463,12 +430,7 @@ export default function AdminUsersPage() {
         <div className="stack" style={{ gap: "10px" }}>
           {filteredUsers.map((u) => {
             const perf = perfById.get(u.id);
-            const assignedBranchIds =
-              u.role === "hod"
-                ? u.hodBranchIds
-                : u.role === "teacher"
-                  ? (u.teacherBranchIds ?? [])
-                  : [];
+            const assignedBranchIds = u.role === "teacher" ? (u.teacherBranchIds ?? []) : [];
 
             return (
               <div
@@ -530,7 +492,7 @@ export default function AdminUsersPage() {
                 </div>
 
                 <div className="stack" style={{ gap: "6px" }}>
-                  {u.role === "hod" || u.role === "teacher" ? (
+                  {u.role === "teacher" ? (
                     <>
                       <div className="row" style={{ gap: "6px", flexWrap: "wrap" }}>
                         {assignedBranchIds.length === 0 ? (
@@ -597,17 +559,17 @@ export default function AdminUsersPage() {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(15, 23, 42, 0.58)",
-            backdropFilter: "blur(4px)",
+            background: "rgba(5, 8, 22, 0.82)",
+            backdropFilter: "blur(8px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            zIndex: 1100,
+            zIndex: 10000,
             padding: "16px",
           }}
         >
           <div
-            className="card stack"
+            className="card stack sc-enter"
             style={{
               width: "100%",
               maxWidth: "520px",
@@ -619,7 +581,7 @@ export default function AdminUsersPage() {
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <h2 className="card__title" style={{ margin: 0 }}>
-                  {deptUser.role === "hod" ? "HOD" : "Teacher"} Department — {deptUser.name}
+                  Teacher Department — {deptUser.name}
                 </h2>
                 <p className="muted" style={{ margin: "2px 0 0", fontSize: "0.82rem" }}>
                   {deptUser.email}
@@ -644,10 +606,7 @@ export default function AdminUsersPage() {
 
             <div className="stack" style={{ gap: "8px" }}>
               {modalBranches.map((b) => {
-                const selectedIds =
-                  deptUser.role === "hod"
-                    ? deptUser.hodBranchIds
-                    : (deptUser.teacherBranchIds ?? []);
+                const selectedIds = deptUser.teacherBranchIds ?? [];
                 const granted = selectedIds.includes(b.id);
                 const col = collegeById.get(b.collegeId);
                 return (
@@ -666,11 +625,7 @@ export default function AdminUsersPage() {
                       type="button"
                       disabled={busyDeptId === b.id}
                       className={`btn ${granted ? "sc-btn-primary" : "btn--secondary"}`}
-                      onClick={() =>
-                        deptUser.role === "hod"
-                          ? void handleToggleHodBranch(deptUser, b.id)
-                          : void handleToggleTeacherBranch(deptUser, b.id)
-                      }
+                      onClick={() => void handleToggleTeacherBranch(deptUser, b.id)}
                     >
                       {busyDeptId === b.id ? "Saving..." : granted ? "Assigned ✓" : "Assign"}
                     </button>

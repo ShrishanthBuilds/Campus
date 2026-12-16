@@ -14,10 +14,10 @@ vi.mock("../lib/api", () => ({
     data: {
       user: {
         id: "u1",
-        email: "hod@smartcampus.local",
-        name: "CSE HOD",
+        email: "teacher@smartcampus.local",
+        name: "Prof. Teacher",
         photoUrl: null,
-        role: "hod",
+        role: "teacher",
         accountStatus: "active",
         emailVerified: true,
         branchIds: ["b1"],
@@ -45,14 +45,16 @@ describe("AppShell", () => {
       expect(screen.getByText("Approvals")).toBeInTheDocument();
     });
     expect(screen.getByLabelText("Notifications")).toBeInTheDocument();
-    const profileBtn = screen.getByRole("button", { name: /CSE HOD/i });
+    expect(screen.getByRole("link", { name: "Classes" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Notes" })).not.toBeInTheDocument();
+    const profileBtn = screen.getByRole("button", { name: /Prof\. Teacher/i });
     fireEvent.click(profileBtn);
     expect(screen.getByRole("menuitem", { name: "Profile" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Associations" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Classes" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Associations" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Sign Out" })).toBeInTheDocument();
     expect(screen.queryByText("Registration")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Notes" })).not.toBeInTheDocument();
     expect(screen.getByText("Dashboard Child")).toBeInTheDocument();
   });
 });

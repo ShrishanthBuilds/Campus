@@ -54,11 +54,7 @@ export default function SettingsPage() {
   if (loading) return <LoadingScreen message="Loading settings..." />;
 
   const receivedRequestedRole =
-    user !== null &&
-    (user.role === "admin" ||
-      user.role === "hod" ||
-      user.role === "cr" ||
-      (user.role === "teacher" && user.teacherVerificationStatus === "approved"));
+    user !== null && (user.role === "admin" || user.role === "cr" || user.role === "teacher");
 
   return (
     <div className="stack">
@@ -157,26 +153,20 @@ export default function SettingsPage() {
             </div>
             {user.id.startsWith("preview-") && (
               <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
-                {(["admin", "hod", "teacher", "cr", "student"] as const).map(
-                  (role: PreviewRole) => (
-                    <button
-                      key={role}
-                      type="button"
-                      className={`btn ${user.role === role ? "sc-btn-primary" : "btn--secondary"}`}
-                      onClick={() => {
-                        setPreviewRole(role);
-                        window.dispatchEvent(new CustomEvent("sc-role-synced"));
-                        window.dispatchEvent(new CustomEvent("sc-auth-changed"));
-                      }}
-                    >
-                      {role === "hod"
-                        ? "HOD"
-                        : role === "cr"
-                          ? "CR"
-                          : role.charAt(0).toUpperCase() + role.slice(1)}
-                    </button>
-                  ),
-                )}
+                {(["admin", "teacher", "cr", "student"] as const).map((role: PreviewRole) => (
+                  <button
+                    key={role}
+                    type="button"
+                    className={`btn ${user.role === role ? "sc-btn-primary" : "btn--secondary"}`}
+                    onClick={() => {
+                      setPreviewRole(role);
+                      window.dispatchEvent(new CustomEvent("sc-role-synced"));
+                      window.dispatchEvent(new CustomEvent("sc-auth-changed"));
+                    }}
+                  >
+                    {role === "cr" ? "CR" : role.charAt(0).toUpperCase() + role.slice(1)}
+                  </button>
+                ))}
               </div>
             )}
           </section>
@@ -222,7 +212,7 @@ export default function SettingsPage() {
                 <p className="muted" style={{ margin: "0.2rem 0 0" }}>
                   {receivedRequestedRole
                     ? `Your ${user.role.toUpperCase()} role has already been granted.`
-                    : "Complete academic registration or submit a Teacher / HOD role request."}
+                    : "Complete academic registration or register directly as a Teacher."}
                 </p>
               </div>
               {receivedRequestedRole ? (

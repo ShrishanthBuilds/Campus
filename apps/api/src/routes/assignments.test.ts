@@ -33,7 +33,7 @@ describe("Assignments router access control and submissions", () => {
     };
 
     const prisma = {
-      associationClass: {
+      classRoom: {
         findUnique: async ({ where }: { where: { id: string } }) =>
           where.id === OTHER_CLASS_ID
             ? {
@@ -41,14 +41,12 @@ describe("Assignments router access control and submissions", () => {
                 crId: "other-cr",
                 branchId: BRANCH_ID,
                 semesterId: null,
-                association: {},
               }
             : {
                 id: CLASS_ID,
                 crId: "cr-1",
                 branchId: BRANCH_ID,
                 semesterId: null,
-                association: {},
               },
       },
       classMembership: { findMany: async () => [] },

@@ -12,12 +12,12 @@ export interface ComputeLocksInput {
 }
 
 /**
- * Compute academic-edit and class/association-leave lock status:
+ * Compute academic-edit and class-leave lock status:
  * - Users have a 1-week (7-day) grace period from registration/joining to edit
  *   academic details or leave/switch a class, provided they have not yet been
  *   verified by a teacher.
  * - Once verified by a teacher OR after the 1-week grace period expires,
- *   college/academic details are locked, and leaving an association/class is
+ *   college/academic details are locked, and leaving a class is
  *   locked for 6 months (180 days) from joining.
  */
 export function computeUserLocks(input: ComputeLocksInput): UserProfileLockStatus {
@@ -63,10 +63,10 @@ export function computeUserLocks(input: ComputeLocksInput): UserProfileLockStatu
       canLeaveClass = true;
     } else if (input.isTeacherVerified) {
       canLeaveClass = false;
-      classLeaveLockReason = `Locked until ${sixMonthEnds.toLocaleDateString()} (6-month association lock after teacher verification).`;
+      classLeaveLockReason = `Locked until ${sixMonthEnds.toLocaleDateString()} (6-month class lock after teacher verification).`;
     } else if (!inClassGrace) {
       canLeaveClass = false;
-      classLeaveLockReason = `The 1-week grace period ended on ${classGraceEnds.toLocaleDateString()}. You cannot leave this association until ${sixMonthEnds.toLocaleDateString()} (6 months).`;
+      classLeaveLockReason = `The 1-week grace period ended on ${classGraceEnds.toLocaleDateString()}. You cannot leave this class until ${sixMonthEnds.toLocaleDateString()} (6 months).`;
     }
   }
 

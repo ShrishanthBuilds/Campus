@@ -3,13 +3,14 @@ import { resolvePrincipal } from "@smartcampus/database";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { type AuthenticatedRequest } from "../authz/authorize.js";
 import { UnauthenticatedRequestError } from "../lib/errors.js";
-import { registerManagementRoutes } from "./associations/management-routes.js";
-import { registerMembershipRoutes } from "./associations/membership-routes.js";
-import { type AssociationsRouterOptions } from "./associations/shared.js";
+import { registerClassManagementRoutes } from "./classes/management-routes.js";
+import { registerClassMembershipRoutes } from "./classes/membership-routes.js";
+import { registerClassMessageRoutes } from "./classes/messages-routes.js";
+import { type ClassesRouterOptions } from "./classes/shared.js";
 
-export type { AssociationsRouterOptions };
+export type { ClassesRouterOptions };
 
-export function createAssociationsRouter(options: AssociationsRouterOptions): Router {
+export function createClassesRouter(options: ClassesRouterOptions): Router {
   const router = Router();
   const csrf = requireCsrfForCookieAuth(options.webOrigin);
 
@@ -32,8 +33,9 @@ export function createAssociationsRouter(options: AssociationsRouterOptions): Ro
   };
 
   const ctx = { options, csrf, attachPrincipal };
-  registerManagementRoutes(router, ctx);
-  registerMembershipRoutes(router, ctx);
+  registerClassManagementRoutes(router, ctx);
+  registerClassMembershipRoutes(router, ctx);
+  registerClassMessageRoutes(router, ctx);
 
   return router;
 }

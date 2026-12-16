@@ -6,8 +6,8 @@ import { seedReferenceData } from "./seed.js";
  * Demo data for local development.
  *
  * It creates a small institution with two branches (so branch isolation is
- * observable), one HOD, one teacher, one student, and one user per role.
- * Nothing here is a credential: sign-in is Google OAuth (Phase 2).
+ * observable), one admin, one teacher, and one student.
+ * Nothing here is a credential: sign-in is Google OAuth or password auth.
  *
  * The seed is idempotent — running it twice does not duplicate anything.
  */
@@ -15,7 +15,6 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
   await seedReferenceData(prisma);
 
   const adminRole = await prisma.role.findUniqueOrThrow({ where: { name: "admin" } });
-  const hodRole = await prisma.role.findUniqueOrThrow({ where: { name: "hod" } });
   const teacherRole = await prisma.role.findUniqueOrThrow({ where: { name: "teacher" } });
   const studentRole = await prisma.role.findUniqueOrThrow({ where: { name: "student" } });
 
@@ -53,16 +52,6 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
     },
   });
 
-  const hod = await prisma.user.upsert({
-    where: { email: "hod@smartcampus.local" },
-    update: { name: "CSE Head of Department", roleId: hodRole.id },
-    create: {
-      email: "hod@smartcampus.local",
-      name: "CSE Head of Department",
-      roleId: hodRole.id,
-    },
-  });
-
   const teacher = await prisma.user.upsert({
     where: { email: "teacher@smartcampus.local" },
     update: { name: "Demo Teacher", roleId: teacherRole.id },
@@ -81,13 +70,6 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       name: "Demo Student",
       roleId: studentRole.id,
     },
-  });
-
-  // The HOD is authorized for the CSE branch only — never for ECE.
-  await prisma.hodBranch.upsert({
-    where: { userId_branchId: { userId: hod.id, branchId: cse.id } },
-    update: {},
-    create: { userId: hod.id, branchId: cse.id },
   });
 
   const semester = await prisma.semester.upsert({
@@ -159,12 +141,12 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
 
   await prisma.teacherApproval.upsert({
     where: { teacherId_branchId: { teacherId: teacher.id, branchId: cse.id } },
-    update: { status: "approved", decidedById: hod.id },
+    update: { status: "approved", decidedById: admin.id },
     create: {
       teacherId: teacher.id,
       branchId: cse.id,
       status: "approved",
-      decidedById: hod.id,
+      decidedById: admin.id,
       decidedAt: new Date(),
     },
   });
@@ -263,7 +245,7 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
         startsAt: new Date("2026-10-01T09:00:00.000Z"),
         endsAt: new Date("2026-10-01T12:00:00.000Z"),
         expiresAt: new Date("2026-10-02T00:00:00.000Z"),
-        createdById: hod.id,
+        createdById: teacher.id,
       },
     });
   }

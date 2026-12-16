@@ -6,6 +6,7 @@ import type {
   AssignmentDto,
   AssignmentSubmissionDto,
   AuthenticatedUser,
+  ClassRoomDto,
   SubjectDto,
 } from "@smartcampus/contracts";
 import {
@@ -14,12 +15,11 @@ import {
   deleteAssignment,
   fetchAssignments,
   fetchAssignmentSubmissions,
-  fetchAssociations,
+  fetchClasses,
   fetchCurrentUser,
   fetchOnboardingCatalog,
   gradeAssignmentSubmission,
   submitAssignment,
-  type AssociationClassDto,
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { DEMO_EVENTS, DEMO_NOTES } from "../../lib/demo-data";
@@ -28,13 +28,13 @@ export default function AssignmentsPage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [assignments, setAssignments] = useState<AssignmentDto[]>([]);
   const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
-  const [classes, setClasses] = useState<AssociationClassDto[]>([]);
+  const [classes, setClasses] = useState<ClassRoomDto[]>([]);
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Create form state (Teacher / CR / HOD / Admin)
+  // Create form state (Teacher / CR / Admin)
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [classId, setClassId] = useState("");
@@ -67,11 +67,11 @@ export default function AssignmentsPage() {
       return;
     }
 
-    const [assignRes, catRes, assocRes, subJson] = await Promise.all([
+    const [assignRes, catRes, clsRes, subJson] = await Promise.all([
       fetchAssignments(),
       fetchOnboardingCatalog(),
-      u.role === "hod" || u.role === "teacher" || u.role === "cr" || u.role === "admin"
-        ? fetchAssociations()
+      u.role === "teacher" || u.role === "cr" || u.role === "admin"
+        ? fetchClasses()
         : Promise.resolve(null),
       fetch(`${apiBaseUrl()}/academic/subjects`, { credentials: "include", cache: "no-store" })
         .then((r) => r.json())
@@ -87,8 +87,8 @@ export default function AssignmentsPage() {
       setCatalog(catRes.data);
       setBranchId((prev) => prev || u.branchIds[0] || catRes.data.branches[0]?.id || "");
     }
-    if (assocRes && assocRes.ok) {
-      const flatClasses = assocRes.data.associations.flatMap((a) => a.classes);
+    if (clsRes && clsRes.ok) {
+      const flatClasses = clsRes.data.classes;
       setClasses(flatClasses);
       if (u.role === "cr" && flatClasses[0]) {
         setClassId(flatClasses[0].id);
@@ -154,10 +154,9 @@ export default function AssignmentsPage() {
     );
   }
 
-  const canCreate =
-    user.role === "teacher" || user.role === "cr" || user.role === "hod" || user.role === "admin";
+  const canCreate = user.role === "teacher" || user.role === "cr" || user.role === "admin";
   const canSubmit = user.role === "student" || user.role === "cr";
-  const canGrade = user.role === "teacher" || user.role === "hod" || user.role === "admin";
+  const canGrade = user.role === "teacher" || user.role === "admin";
 
   async function handleCreateAssignment(e: FormEvent) {
     e.preventDefault();
@@ -459,7 +458,6 @@ export default function AssignmentsPage() {
                     </button>
                   )}
                   {(user.role === "admin" ||
-                    user.role === "hod" ||
                     item.createdById === user.id ||
                     user.role === "teacher") && (
                     <button
@@ -505,16 +503,17 @@ export default function AssignmentsPage() {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(15,23,42,0.55)",
+            background: "rgba(5, 8, 22, 0.82)",
+            backdropFilter: "blur(8px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            zIndex: 1000,
+            zIndex: 10000,
             padding: "16px",
           }}
         >
           <form
-            className="card stack"
+            className="card stack sc-enter"
             style={{ width: "100%", maxWidth: "480px" }}
             onSubmit={(e) => void handleSubmitWork(e)}
           >
@@ -562,16 +561,17 @@ export default function AssignmentsPage() {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(15,23,42,0.55)",
+            background: "rgba(5, 8, 22, 0.82)",
+            backdropFilter: "blur(8px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            zIndex: 1000,
+            zIndex: 10000,
             padding: "16px",
           }}
         >
           <div
-            className="card stack"
+            className="card stack sc-enter"
             style={{ width: "100%", maxWidth: "620px", maxHeight: "82vh", overflowY: "auto" }}
           >
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>

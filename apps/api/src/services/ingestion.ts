@@ -148,7 +148,7 @@ export class IngestionPipelineService {
           });
 
     const subjectWhere =
-      principal.role === "admin" || principal.role === "hod"
+      principal.role === "admin"
         ? { branchId: branch.id }
         : {
             branchId: branch.id,

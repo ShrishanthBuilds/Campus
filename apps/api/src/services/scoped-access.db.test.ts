@@ -21,34 +21,26 @@ describeWithDatabase("scoped access", () => {
   let prisma: PrismaClient;
   let fixture: TestFixture;
   let admin: AuthPrincipal;
-  let hod: AuthPrincipal;
   let teacher: AuthPrincipal;
   let student: AuthPrincipal;
 
   before(async () => {
     prisma = createDatabaseClient({ connectionString: testDatabaseUrl as string });
     fixture = await createTestFixture(prisma);
-    const assoc = await prisma.association.create({
+    const classRoom = await prisma.classRoom.create({
       data: {
-        name: "Scoped Access Assoc",
-        collegeId: fixture.collegeId,
-        hodId: fixture.hodId,
-      },
-    });
-    const assocClass = await prisma.associationClass.create({
-      data: {
-        associationId: assoc.id,
         name: "CSE-A",
         collegeId: fixture.collegeId,
         branchId: fixture.branchAlphaId,
         semesterId: fixture.semesterAlphaId,
         teacherId: fixture.teacherId,
         inviteCode: `SA${Date.now().toString().slice(-6)}`,
+        teacherInviteCode: `TCH-SA${Date.now().toString().slice(-6)}`,
       },
     });
     await prisma.classMembership.create({
       data: {
-        classId: assocClass.id,
+        classId: classRoom.id,
         studentId: fixture.studentId,
         status: "active",
         joinedVia: "invite_link",
@@ -56,10 +48,9 @@ describeWithDatabase("scoped access", () => {
     });
     await prisma.event.updateMany({
       where: { id: { in: [fixture.eventUpcomingId, fixture.eventBranchWideId] } },
-      data: { classId: assocClass.id },
+      data: { classId: classRoom.id },
     });
     admin = await resolvePrincipal(prisma, fixture.adminId);
-    hod = await resolvePrincipal(prisma, fixture.hodId);
     teacher = await resolvePrincipal(prisma, fixture.teacherId);
     student = await resolvePrincipal(prisma, fixture.studentId);
   });
@@ -76,15 +67,6 @@ describeWithDatabase("scoped access", () => {
       assert.ok(ids.includes(fixture.noteSameBranchId));
       assert.ok(ids.includes(fixture.noteBranchWideId));
       assert.ok(ids.includes(fixture.noteOtherBranchId));
-    });
-
-    it("lets the HOD see the notes of the authorized branch only", async () => {
-      const notes = await listVisibleNotes(prisma, hod);
-      const ids = notes.map((note) => note.id);
-      assert.ok(ids.includes(fixture.noteAssignedId));
-      assert.ok(ids.includes(fixture.noteSameBranchId));
-      assert.ok(ids.includes(fixture.noteBranchWideId));
-      assert.ok(!ids.includes(fixture.noteOtherBranchId), "another branch must stay hidden");
     });
 
     it("lets the teacher see its own branch but not another one", async () => {
@@ -115,19 +97,17 @@ describeWithDatabase("scoped access", () => {
 
   describe("events", () => {
     it("hides expired events by default", async () => {
-      const events = await listVisibleEvents(prisma, hod);
+      const events = await listVisibleEvents(prisma, admin);
       const ids = events.map((event) => event.id);
       assert.ok(ids.includes(fixture.eventUpcomingId));
       assert.ok(ids.includes(fixture.eventBranchWideId));
       assert.ok(!ids.includes(fixture.eventExpiredId), "expired events leave the dashboard");
-      assert.ok(!ids.includes(fixture.eventOtherBranchId));
     });
 
     it("includes expired events only when the query asks for history", async () => {
-      const events = await listVisibleEvents(prisma, hod, { includeExpired: true });
+      const events = await listVisibleEvents(prisma, admin, { includeExpired: true });
       const ids = events.map((event) => event.id);
       assert.ok(ids.includes(fixture.eventExpiredId));
-      assert.ok(!ids.includes(fixture.eventOtherBranchId));
     });
 
     it("lets the student see the events of the enrolled class and the branch", async () => {
@@ -138,7 +118,7 @@ describeWithDatabase("scoped access", () => {
           status: "published",
           branchId: fixture.branchAlphaId,
           startsAt: new Date(Date.now() + 3_600_000),
-          createdById: fixture.hodId,
+          createdById: fixture.adminId,
         },
       });
       const events = await listVisibleEvents(prisma, student);
@@ -174,14 +154,6 @@ describeWithDatabase("scoped access", () => {
   });
 
   describe("timetable", () => {
-    it("lets the HOD see the cells of the authorized branch", async () => {
-      const cells = await listVisibleTimetable(prisma, hod);
-      const ids = cells.map((cell) => cell.id);
-      assert.ok(ids.includes(fixture.cellAssignedId));
-      assert.ok(ids.includes(fixture.cellSameBranchId));
-      assert.ok(!ids.includes(fixture.cellOtherBranchId));
-    });
-
     it("lets the teacher see only the cells of the assigned class", async () => {
       const cells = await listVisibleTimetable(prisma, teacher);
       const ids = cells.map((cell) => cell.id);

@@ -5,6 +5,7 @@ import type {
   AcademicCatalogPayload,
   AuthenticatedUser,
   BranchOption,
+  ClassRoomDto,
   EventDto,
   EventTypeDto,
 } from "@smartcampus/contracts";
@@ -12,13 +13,12 @@ import {
   approveEvent,
   createEvent,
   deleteEvent,
-  fetchAssociations,
+  fetchClasses,
   fetchCurrentUser,
   fetchEventHistory,
   fetchEvents,
   fetchOnboardingCatalog,
   updateEvent,
-  type AssociationClassDto,
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { DEMO_EVENTS } from "../../lib/demo-data";
@@ -72,7 +72,7 @@ export default function EventsPage() {
   const [historyEvents, setHistoryEvents] = useState<EventDto[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
-  const [classes, setClasses] = useState<AssociationClassDto[]>([]);
+  const [classes, setClasses] = useState<ClassRoomDto[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [activeTab, setActiveTab] = useState<EventTab>("upcoming");
@@ -115,13 +115,12 @@ export default function EventsPage() {
       return;
     }
 
-    const canManageRole =
-      u.role === "hod" || u.role === "teacher" || u.role === "cr" || u.role === "admin";
+    const canManageRole = u.role === "teacher" || u.role === "cr" || u.role === "admin";
 
-    const [evRes, catRes, assocRes] = await Promise.all([
+    const [evRes, catRes, clsRes] = await Promise.all([
       fetchEvents({ limit: 120, includeUnpublished: canManageRole }),
       fetchOnboardingCatalog(),
-      canManageRole ? fetchAssociations() : Promise.resolve(null),
+      canManageRole ? fetchClasses() : Promise.resolve(null),
     ]);
 
     if (evRes.ok) {
@@ -134,8 +133,8 @@ export default function EventsPage() {
       const preferredBranch = u.branchIds[0] ?? catRes.data.branches[0]?.id ?? "";
       setBranchId((prev) => prev || preferredBranch);
     }
-    if (assocRes && assocRes.ok) {
-      const flatClasses = assocRes.data.associations.flatMap((a) => a.classes);
+    if (clsRes && clsRes.ok) {
+      const flatClasses = clsRes.data.classes;
       setClasses(flatClasses);
       if (u.role === "cr" && flatClasses[0]) {
         setClassId(flatClasses[0].id);
@@ -240,14 +239,13 @@ export default function EventsPage() {
   }
 
   const canManage =
-    user !== null &&
-    (user.role === "hod" || user.role === "teacher" || user.role === "cr" || user.role === "admin");
+    user !== null && (user.role === "teacher" || user.role === "cr" || user.role === "admin");
 
-  const isApprover = user !== null && (user.role === "hod" || user.role === "admin");
+  const isApprover = user !== null && user.role === "admin";
 
   function canEditEvent(ev: EventDto): boolean {
     if (!user || !canManage) return false;
-    if (user.role === "admin" || user.role === "hod") return true;
+    if (user.role === "admin") return true;
     if (user.role === "teacher") return ev.createdById === user.id;
     if (user.role === "cr") return Boolean(ev.classId && classById.has(ev.classId));
     return false;
@@ -305,7 +303,7 @@ export default function EventsPage() {
     setShowCreateForm(false);
     if (created.status === "pending_approval") {
       setNotice(
-        `Submitted "${created.title}" for HOD/Admin approval. It will appear to all students once approved.`,
+        `Submitted "${created.title}" for Admin approval. It will appear to all students once approved.`,
       );
       setActiveTab("pending");
     } else {
@@ -687,7 +685,7 @@ export default function EventsPage() {
             </h2>
             <span className="muted" style={{ fontSize: "0.8rem" }}>
               {user.role === "teacher" && !classId
-                ? "Branch-wide teacher events go to HOD for approval."
+                ? "Branch-wide teacher events go to Admin for approval."
                 : "Publishes immediately to selected audience."}
             </span>
           </div>

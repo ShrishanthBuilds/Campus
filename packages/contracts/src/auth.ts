@@ -20,7 +20,7 @@ export type OtpChannel = (typeof OTP_CHANNELS)[number];
 export const AUTH_SURFACES = ["web", "mobile"] as const;
 export type AuthSurface = (typeof AUTH_SURFACES)[number];
 
-export const USER_ROLES = ["admin", "hod", "teacher", "cr", "student"] as const;
+export const USER_ROLES = ["admin", "teacher", "cr", "student"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const ENROLLMENT_STATUSES = ["active", "completed", "withdrawn"] as const;
@@ -69,7 +69,8 @@ export interface UserProfileClassMembershipSummary {
   readonly id: string;
   readonly classId: string;
   readonly className: string;
-  readonly associationName: string;
+  readonly branchName?: string | null;
+  readonly logoUrl?: string | null;
   readonly status: string;
   readonly joinedAt: string;
 }
@@ -220,41 +221,6 @@ export interface PendingTeacherApprovalItem {
   readonly createdAt: string;
 }
 
-export interface HodRequestBody {
-  readonly branchId: string;
-  readonly note?: string;
-}
-
-export interface HodRequestStatusItem {
-  readonly id: string;
-  readonly branchId: string;
-  readonly branchName: string;
-  readonly collegeName: string;
-  readonly note: string | null;
-  readonly status: ApprovalStatus;
-  readonly rejectionReason: string | null;
-  readonly createdAt: string;
-  readonly decidedAt: string | null;
-}
-
-export interface TeacherHodRequestsPayload {
-  readonly requests: readonly HodRequestStatusItem[];
-}
-
-export interface PendingHodRequestItem {
-  readonly requestId: string;
-  readonly teacherId: string;
-  readonly teacherName: string;
-  readonly teacherEmail: string;
-  readonly teacherPhotoUrl: string | null;
-  readonly branchId: string;
-  readonly branchName: string;
-  readonly collegeName: string;
-  readonly note: string | null;
-  readonly status: ApprovalStatus;
-  readonly createdAt: string;
-}
-
 export interface AdminUserSummary {
   readonly id: string;
   readonly email: string;
@@ -263,7 +229,6 @@ export interface AdminUserSummary {
   readonly role: UserRole;
   readonly accountStatus: AccountStatus;
   readonly emailVerified?: boolean;
-  readonly hodBranchIds: readonly string[];
   readonly teacherBranchIds?: readonly string[];
   readonly whatsappPhoneE164: string | null;
 }
@@ -274,10 +239,6 @@ export interface UpdateUserRoleRequest {
 
 export interface UpdateUserStatusRequest {
   readonly accountStatus: AccountStatus;
-}
-
-export interface UpdateHodBranchesRequest {
-  readonly branchIds: readonly string[];
 }
 
 export interface EnrollmentSummary {
@@ -334,6 +295,7 @@ export interface PasswordRegisterRequest {
   readonly name: string;
   readonly email: string;
   readonly password: string;
+  readonly role?: "student" | "teacher";
 }
 
 export interface PasswordLoginRequest {

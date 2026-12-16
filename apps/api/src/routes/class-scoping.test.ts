@@ -4,7 +4,7 @@ import type { AuthPrincipal } from "@smartcampus/auth";
 import type { PrismaClient } from "@smartcampus/database";
 import { createApp } from "../app.js";
 import type { AuthenticatedRequest } from "../authz/authorize.js";
-import { createAssociationsRouter } from "./associations.js";
+import { createClassesRouter } from "./classes.js";
 import { createEventsRouter } from "./events.js";
 import { createLibraryRouter } from "./library.js";
 import { createTimetableRouter } from "./timetable.js";
@@ -27,12 +27,10 @@ function mockUserRow(principal: AuthPrincipal) {
     accountStatus: "active",
     role: { name: principal.role },
     enrollments: [],
-    hodBranches:
-      principal.role === "hod"
-        ? principal.branchIds.map((b) => ({ branchId: b, branch: { collegeId: COLLEGE_ID } }))
-        : [],
     teacherApprovals:
       principal.role === "teacher" ? principal.branchIds.map((b) => ({ branchId: b })) : [],
+    taughtClasses: [],
+    coTaughtClasses: [],
     teaching: [],
   };
 }
@@ -49,7 +47,7 @@ function buildApp(principal: AuthPrincipal, prisma: PrismaClient) {
       next();
     },
     routers: [
-      createAssociationsRouter({ prisma, webOrigin: "http://localhost:3010" }),
+      createClassesRouter({ prisma, webOrigin: "http://localhost:3010" }),
       createEventsRouter({ prisma, webOrigin: "http://localhost:3010" }),
       createLibraryRouter({ prisma, webOrigin: "http://localhost:3010" }),
       createTimetableRouter({ prisma, webOrigin: "http://localhost:3010" }),
@@ -57,8 +55,8 @@ function buildApp(principal: AuthPrincipal, prisma: PrismaClient) {
   });
 }
 
-describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privacy, and teacher timetable", () => {
-  it("blocks student CR requests and restricts CR assignment to the class teacher", async () => {
+describe("Backend class scoping, CR controls, join logs, notes privacy, teacher timetable & class chat", () => {
+  it("blocks student CR requests, restricts CR assignment to the class teacher for in-class students only", async () => {
     const studentPrincipal: AuthPrincipal = {
       userId: STUDENT_ID,
       role: "student",
@@ -68,9 +66,9 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
       sectionIds: [SECTION_ID],
       subjectIds: [],
     };
-    const hodPrincipal: AuthPrincipal = {
-      userId: "hod-1",
-      role: "hod",
+    const otherTeacherPrincipal: AuthPrincipal = {
+      userId: "other-teacher",
+      role: "teacher",
       collegeIds: [COLLEGE_ID],
       branchIds: [BRANCH_ID],
       semesterIds: [],
@@ -80,15 +78,15 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
     const prisma = {
       user: {
         findUnique: async ({ where }: { where: { id: string } }) =>
-          mockUserRow(where.id === "hod-1" ? hodPrincipal : studentPrincipal),
+          mockUserRow(where.id === "other-teacher" ? otherTeacherPrincipal : studentPrincipal),
       },
-      associationClass: {
+      classRoom: {
         findUnique: async () => ({
           id: CLASS_ID,
           name: "CSE-A",
           teacherId: TEACHER_ID,
+          teachers: [{ teacherId: TEACHER_ID }],
           crId: null,
-          association: { hodId: "hod-1" },
         }),
       },
       role: { findUniqueOrThrow: async () => ({ id: "r1" }) },
@@ -98,30 +96,106 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
     const sServer = sApp.listen(0);
     const sPort = (sServer.address() as { port: number }).port;
     try {
-      const reqCrRes = await fetch(
-        `http://127.0.0.1:${sPort}/associations/classes/${CLASS_ID}/request-cr`,
-        { method: "POST" },
-      );
+      const reqCrRes = await fetch(`http://127.0.0.1:${sPort}/classes/${CLASS_ID}/request-cr`, {
+        method: "POST",
+      });
       assert.equal(reqCrRes.status, 403);
     } finally {
       sServer.close();
     }
 
-    const hApp = buildApp(hodPrincipal, prisma);
-    const hServer = hApp.listen(0);
-    const hPort = (hServer.address() as { port: number }).port;
+    const otherApp = buildApp(otherTeacherPrincipal, prisma);
+    const otherServer = otherApp.listen(0);
+    const otherPort = (otherServer.address() as { port: number }).port;
     try {
-      const assignRes = await fetch(
-        `http://127.0.0.1:${hPort}/associations/classes/${CLASS_ID}/assign-cr`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ crId: STUDENT_ID }),
-        },
-      );
+      const assignRes = await fetch(`http://127.0.0.1:${otherPort}/classes/${CLASS_ID}/assign-cr`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ crId: STUDENT_ID }),
+      });
       assert.equal(assignRes.status, 403);
     } finally {
-      hServer.close();
+      otherServer.close();
+    }
+  });
+
+  it("rejects appointing an outside student as CR and enforces teacher-only class creation + chat permissions", async () => {
+    const teacherPrincipal: AuthPrincipal = {
+      userId: TEACHER_ID,
+      role: "teacher",
+      collegeIds: [COLLEGE_ID],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [SECTION_ID],
+      subjectIds: [SUBJECT_ID],
+    };
+    const studentPrincipal: AuthPrincipal = {
+      userId: STUDENT_ID,
+      role: "student",
+      collegeIds: [COLLEGE_ID],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [SECTION_ID],
+      subjectIds: [],
+    };
+    const prisma = {
+      user: {
+        findUnique: async ({ where }: { where: { id: string } }) =>
+          mockUserRow(where.id === TEACHER_ID ? teacherPrincipal : studentPrincipal),
+      },
+      classRoom: {
+        findUnique: async () => ({
+          id: CLASS_ID,
+          name: "CSE-A",
+          teacherId: TEACHER_ID,
+          teachers: [{ teacherId: TEACHER_ID }],
+          crId: CR_ID,
+          whoCanSendMessages: "teachers_only",
+          whoCanEditInfo: "teachers_only",
+          whoCanPostResources: "everyone",
+          memberships: [{ id: "mem-stu" }],
+        }),
+      },
+      classMembership: {
+        findFirst: async () => null, // not a member of this class
+      },
+      role: { findUniqueOrThrow: async () => ({ id: "r1" }) },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+    } as unknown as PrismaClient;
+
+    const tApp = buildApp(teacherPrincipal, prisma);
+    const tServer = tApp.listen(0);
+    const tPort = (tServer.address() as { port: number }).port;
+    try {
+      const outsideAssign = await fetch(`http://127.0.0.1:${tPort}/classes/${CLASS_ID}/assign-cr`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ crId: STUDENT_ID }),
+      });
+      assert.equal(outsideAssign.status, 403);
+    } finally {
+      tServer.close();
+    }
+
+    const sApp = buildApp(studentPrincipal, prisma);
+    const sServer = sApp.listen(0);
+    const sPort = (sServer.address() as { port: number }).port;
+    try {
+      const createClass = await fetch(`http://127.0.0.1:${sPort}/classes`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Unauthorized Class", collegeId: COLLEGE_ID }),
+      });
+      assert.equal(createClass.status, 403);
+
+      const chatPost = await fetch(`http://127.0.0.1:${sPort}/classes/${CLASS_ID}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ body: "Hello class" }),
+      });
+      assert.equal(chatPost.status, 403);
+    } finally {
+      sServer.close();
     }
   });
 
@@ -140,13 +214,13 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
     };
 
     const prisma = {
-      associationClass: {
+      classRoom: {
         findUnique: async () => ({
           id: CLASS_ID,
           name: "CSE-A",
           teacherId: TEACHER_ID,
+          teachers: [{ teacherId: TEACHER_ID }],
           crId: CR_ID,
-          association: { hodId: "hod-1" },
         }),
         update: async () => ({}),
         count: async () => 0,
@@ -178,10 +252,9 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
     const server = app.listen(0);
     const port = (server.address() as { port: number }).port;
     try {
-      const res = await fetch(
-        `http://127.0.0.1:${port}/associations/classes/${CLASS_ID}/members/${CR_ID}`,
-        { method: "DELETE" },
-      );
+      const res = await fetch(`http://127.0.0.1:${port}/classes/${CLASS_ID}/members/${CR_ID}`, {
+        method: "DELETE",
+      });
       assert.equal(res.status, 200);
       const body = (await res.json()) as {
         ok: boolean;
@@ -217,16 +290,22 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
       subjectIds: [SUBJECT_ID],
     };
     const prisma = {
-      associationClass: {
+      classRoom: {
         findUnique: async () => ({
           id: CLASS_ID,
           name: "CSE-A",
+          collegeId: COLLEGE_ID,
+          branchId: BRANCH_ID,
           teacherId: TEACHER_ID,
+          teachers: [{ teacherId: TEACHER_ID }],
           crId: CR_ID,
           inviteCode: "JOIN1234",
-          association: { hodId: "hod-1", hod: { id: "hod-1", name: "HOD One" } },
+          teacherInviteCode: "TCH-JOIN1234",
+          college: { id: COLLEGE_ID, name: "Engineering College" },
+          branch: { id: BRANCH_ID, name: "CSE" },
           teacher: { id: TEACHER_ID, name: "Prof. Rao" },
           cr: { id: CR_ID, name: "Puneeth" },
+          _count: { memberships: 1 },
         }),
       },
       user: {
@@ -252,10 +331,9 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
     const sServer = sApp.listen(0);
     const sPort = (sServer.address() as { port: number }).port;
     try {
-      const joinRes = await fetch(
-        `http://127.0.0.1:${sPort}/associations/join/JOIN1234?ref=${CR_ID}`,
-        { method: "POST" },
-      );
+      const joinRes = await fetch(`http://127.0.0.1:${sPort}/classes/join/JOIN1234?ref=${CR_ID}`, {
+        method: "POST",
+      });
       assert.equal(joinRes.status, 201);
     } finally {
       sServer.close();
@@ -265,9 +343,7 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
     const tServer = tApp.listen(0);
     const tPort = (tServer.address() as { port: number }).port;
     try {
-      const logsRes = await fetch(
-        `http://127.0.0.1:${tPort}/associations/classes/${CLASS_ID}/join-logs`,
-      );
+      const logsRes = await fetch(`http://127.0.0.1:${tPort}/classes/${CLASS_ID}/join-logs`);
       assert.equal(logsRes.status, 200);
       const body = (await logsRes.json()) as {
         ok: boolean;
@@ -281,7 +357,7 @@ describe("Phases 1-6 backend class scoping, CR controls, join logs, notes privac
 
   it("redacts note uploader identity for unrelated/student viewers and enforces strict CR event classId", async () => {
     const prisma = {
-      associationClass: {
+      classRoom: {
         findMany: async () => [{ id: CLASS_ID }],
       },
       branch: {

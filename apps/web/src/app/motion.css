@@ -211,9 +211,12 @@ html[data-theme="dark"] .sc-segmented__tab.is-active {
 .card {
   border-radius: 15px;
   box-shadow: var(--shadow-1);
-  transition:
-    transform var(--dur-med) var(--ease-out),
-    box-shadow var(--dur-med) var(--ease-out);
+  transition: transform var(--dur-med) var(--ease-out);
+}
+
+.list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
 }
 
 @media (hover: hover) {
@@ -408,6 +411,8 @@ body {
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
+  transform: translate3d(0, 0, 0);
   background:
     radial-gradient(circle at 18% 22%, rgba(20, 184, 166, 0.16), transparent 48%),
     radial-gradient(circle at 82% 26%, rgba(99, 102, 241, 0.15), transparent 50%),
@@ -632,8 +637,7 @@ html[data-perf="high"] ::view-transition-new(root) {
   }
 }
 
-/* Low-tier & reduced-motion enforcement */
-html[data-perf="low"] *,
+/* Low-tier skips heavy scroll reveals; reduced-motion disables all animations & transitions */
 html[data-motion="reduce"] * {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
@@ -641,8 +645,11 @@ html[data-motion="reduce"] * {
   scroll-behavior: auto !important;
 }
 
-html[data-perf="low"] .sc-spinner,
-html[data-perf="low"] .sc-skeleton,
+html[data-perf="low"] .sc-poster-dots,
+html[data-motion="reduce"] .sc-poster-dots {
+  animation: none !important;
+}
+
 html[data-motion="reduce"] .sc-spinner,
 html[data-motion="reduce"] .sc-skeleton {
   animation-duration: revert !important;
@@ -725,6 +732,8 @@ html[data-motion="reduce"] .sc-reveal {
   overflow-y: hidden;
   scrollbar-width: none;
   -ms-overflow-style: none;
+  contain: layout style;
+  transform: translate3d(0, 0, 0);
   padding: 8px 10px;
   border-radius: 9999px;
   background: rgba(15, 23, 28, 0.6);
@@ -762,7 +771,10 @@ html[data-motion="reduce"] .sc-reveal {
   left: 0;
   width: 20%;
   border-radius: 24px;
-  background: rgba(72, 195, 190, 0.18);
+  transform-origin: center center;
+  background:
+    radial-gradient(120px 64px at var(--gx, 50%) 18%, rgba(255, 255, 255, 0.28), transparent 68%),
+    rgba(72, 195, 190, 0.2);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.45),
     inset 0 -2px 6px rgba(0, 0, 0, 0.25),

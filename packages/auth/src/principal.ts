@@ -5,10 +5,10 @@
  * the API enforces server-side. This file only describes *who* the caller is
  * and *what* they may reach.
  *
- * The role list mirrors AGENTS.md §4 exactly.
+ * The four platform/academic roles: admin, teacher, cr, student.
  */
 
-export const ROLES = ["admin", "hod", "teacher", "cr", "student"] as const;
+export const ROLES = ["admin", "teacher", "cr", "student"] as const;
 
 export type Role = (typeof ROLES)[number];
 
@@ -17,8 +17,8 @@ export type Role = (typeof ROLES)[number];
  *
  * Scope arrays are the *only* mechanism by which a caller reaches data:
  *   - admin    → no scope restriction (platform-wide)
- *   - hod      → exactly the branches in `branchIds`
- *   - teacher  → the subjects, sections, and semesters in their scope
+ *   - teacher  → the subjects, sections, branches, and semesters in their scope
+ *   - cr       → the enrolled/represented class/section
  *   - student  → the enrolled class/section (resolved server-side)
  *
  * The arrays are always resolved from the database on the server; a client

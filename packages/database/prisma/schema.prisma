@@ -5,10 +5,8 @@
 //   - one database, one schema; every surface reads through the backend;
 //   - branch/college isolation is expressed by the foreign keys themselves,
 //     so a record can never point at a branch of another college;
-//   - HOD branch grants live in `hod_branches` (a HOD is authorized for the
-//     branches listed there and nowhere else);
 //   - teacher access lives in `teacher_assignments` (teacher + subject +
-//     section + semester);
+//     section + semester) and `class_teachers` (multi-teacher classes);
 //   - student access lives in `enrollments` (student + section);
 //   - a subject owns a stable colour slot, so the same subject renders in the
 //     same colour on every surface (AGENTS.md §8);
@@ -43,10 +41,9 @@ datasource db {
 // Enums
 // -----------------------------------------------------------------------------
 
-/// The four roles defined in AGENTS.md §4.
+/// The four platform/academic roles: admin, teacher, cr, student.
 enum RoleName {
   admin
-  hod
   teacher
   cr
   student
@@ -168,7 +165,7 @@ model College {
   sortOrder       Int              @default(100) @map("sort_order")
   branches        Branch[]
   studentProfiles StudentProfile[]
-  associations    Association[]
+  classes         ClassRoom[]
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")
 
@@ -178,25 +175,23 @@ model College {
 
 /// An academic branch (e.g. "Computer Science"). The unit of branch scoping.
 model Branch {
-  id               String           @id @default(uuid())
-  collegeId        String           @map("college_id")
-  college          College          @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  name             String
-  code             String           @unique
-  /// Branches this HOD is authorized to manage.
-  hodGrants        HodBranch[]
-  semesters        Semester[]
-  subjects         Subject[]
-  sections         Section[]
-  notes            Note[]
-  events           Event[]
+  id                String             @id @default(uuid())
+  collegeId         String             @map("college_id")
+  college           College            @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  name              String
+  code              String             @unique
+  semesters         Semester[]
+  subjects          Subject[]
+  sections          Section[]
+  notes             Note[]
+  events            Event[]
   timetableEntries  TimetableEntry[]
   timetableVersions TimetableVersion[]
   studentProfiles   StudentProfile[]
-  teacherApprovals TeacherApproval[]
-  hodRequests      HodRequest[]
-  classAssignments Assignment[]
-  createdAt        DateTime          @default(now()) @map("created_at")
+  teacherApprovals  TeacherApproval[]
+  classes           ClassRoom[]
+  classAssignments  Assignment[]
+  createdAt         DateTime           @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
 
   @@index([collegeId])
@@ -240,19 +235,17 @@ model User {
   isActive        Boolean       @default(true) @map("is_active")
   accountStatus   AccountStatus @default(active) @map("account_status")
 
-  /// Branch grants for a HOD. Empty for every other role.
-  hodBranches             HodBranch[]
   /// Class enrollments for a student.
   enrollments             Enrollment[]
   /// Teaching assignments for a teacher.
   teaching                TeacherAssignment[]
   /// Student academic profile (roll number, branch).
   studentProfile          StudentProfile?
-  /// Enrollments verified by this user (teacher/HOD/admin).
+  /// Enrollments verified by this user (teacher/admin).
   verifiedEnrollments     Enrollment[]           @relation("EnrollmentVerifier")
   /// Scoped branch approvals for a teacher.
   teacherApprovals        TeacherApproval[]      @relation("TeacherApprovalSubject")
-  /// Teacher branch approvals decided by this user (HOD/admin).
+  /// Teacher branch approvals decided by this user (admin/system).
   decidedTeacherApprovals TeacherApproval[]      @relation("TeacherApprovalDecider")
   /// Server-side opaque sessions (token hashes only).
   sessions                Session[]
@@ -276,20 +269,18 @@ model User {
   notifications          Notification[]
   notificationPreference NotificationPreference?
   auditLogs              AuditLog[]              @relation("AuditActor")
-  whatsappSessions WhatsAppSession[]
-  hodAssociations        Association[]           @relation("HodAssociations")
-  taughtClasses          AssociationClass[]      @relation("ClassTeacher")
-  crClasses              AssociationClass[]      @relation("ClassCr")
-  classTeacherRequests   ClassTeacherRequest[]
+  whatsappSessions       WhatsAppSession[]
+  taughtClasses          ClassRoom[]             @relation("ClassTeacher")
+  crClasses              ClassRoom[]             @relation("ClassCr")
+  coTaughtClasses        ClassTeacher[]
   classMemberships       ClassMembership[]
+  classMessages          ClassMessage[]          @relation("ClassMessageSender")
   sentFriendRequests     Friendship[]            @relation("FriendRequester")
   receivedFriendRequests Friendship[]            @relation("FriendAddressee")
   createdStudentGroups   StudentGroup[]          @relation("StudentGroupCreator")
   studentGroupMembers    StudentGroupMember[]
   studentGroupMessages   StudentGroupMessage[]
   scheduledReminders     ScheduledReminder[]
-  hodRequests            HodRequest[]            @relation("HodRequestSubject")
-  hodRequestDecisions    HodRequest[]            @relation("HodRequestDecider")
   createdAssignments     Assignment[]            @relation("AssignmentCreator")
   assignmentSubmissions  AssignmentSubmission[]  @relation("AssignmentStudent")
   gradedSubmissions      AssignmentSubmission[]  @relation("AssignmentGrader")
@@ -299,19 +290,6 @@ model User {
 
   @@index([roleId])
   @@map("users")
-}
-
-/// Explicit authorization: a HOD may manage exactly the branches listed here.
-model HodBranch {
-  userId    String   @map("user_id")
-  branchId  String   @map("branch_id")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  grantedAt DateTime @default(now()) @map("granted_at")
-
-  @@id([userId, branchId])
-  @@index([branchId])
-  @@map("hod_branches")
 }
 
 // -----------------------------------------------------------------------------
@@ -468,7 +446,7 @@ model StudentProfile {
   @@map("student_profiles")
 }
 
-/// Scoped teacher approval per branch, decided by an authorized HOD or Admin.
+/// Scoped teacher approval per branch, granted automatically on registration or by Admin.
 model TeacherApproval {
   id              String         @id @default(uuid())
   teacherId       String         @map("teacher_id")
@@ -476,29 +454,8 @@ model TeacherApproval {
   branchId        String         @map("branch_id")
   branch          Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
   status          ApprovalStatus @default(pending)
-  decidedById     String?            @map("decided_by_id")
-  decidedBy       User?              @relation("TeacherApprovalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
-  decidedAt       DateTime?          @map("decided_at")
-  rejectionReason String?            @map("rejection_reason")
-  createdAt       DateTime           @default(now()) @map("created_at")
-  updatedAt       DateTime           @updatedAt @map("updated_at")
-
-  @@unique([teacherId, branchId])
-  @@index([branchId, status])
-  @@map("teacher_approvals")
-}
-
-/// Teacher request to be promoted to HOD for a specific branch (decided by Admin).
-model HodRequest {
-  id              String         @id @default(uuid())
-  teacherId       String         @map("teacher_id")
-  teacher         User           @relation("HodRequestSubject", fields: [teacherId], references: [id], onDelete: Cascade)
-  branchId        String         @map("branch_id")
-  branch          Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  note            String?
-  status          ApprovalStatus @default(pending)
   decidedById     String?        @map("decided_by_id")
-  decidedBy       User?          @relation("HodRequestDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedBy       User?          @relation("TeacherApprovalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
   decidedAt       DateTime?      @map("decided_at")
   rejectionReason String?        @map("rejection_reason")
   createdAt       DateTime       @default(now()) @map("created_at")
@@ -506,7 +463,7 @@ model HodRequest {
 
   @@unique([teacherId, branchId])
   @@index([branchId, status])
-  @@map("hod_requests")
+  @@map("teacher_approvals")
 }
 
 /// Server-side session. Stores only SHA-256 token hashes — never plaintext tokens.
@@ -699,7 +656,7 @@ model File {
   semesterId      String?       @map("semester_id")
   subjectId       String?       @map("subject_id")
   classId         String?       @map("class_id")
-  class           AssociationClass? @relation(fields: [classId], references: [id], onDelete: SetNull)
+  class           ClassRoom?    @relation(fields: [classId], references: [id], onDelete: SetNull)
   moduleName      String?       @map("module_name")
   category        String?
   version         Int           @default(1)
@@ -778,7 +735,7 @@ model Event {
   sectionId    String?        @map("section_id")
   section      Section?       @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   classId      String?        @map("class_id")
-  class        AssociationClass? @relation(fields: [classId], references: [id], onDelete: SetNull)
+  class        ClassRoom?     @relation(fields: [classId], references: [id], onDelete: SetNull)
   location     String?
   organizer    String?
   isPostponed  Boolean        @default(false) @map("is_postponed")
@@ -1078,83 +1035,89 @@ model WhatsAppMessageLog {
 }
 
 // -----------------------------------------------------------------------------
-// Associations, Classes, Invites & One-Click Reminders
+// Classes, Teacher/Student Invites, Permissions, Messages & Reminders
 // -----------------------------------------------------------------------------
 
-model Association {
-  id        String             @id @default(uuid())
-  name      String
-  collegeId String             @map("college_id")
-  college   College            @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  hodId     String             @map("hod_id")
-  hod       User               @relation("HodAssociations", fields: [hodId], references: [id], onDelete: Cascade)
-  classes   AssociationClass[]
-  createdAt DateTime           @default(now()) @map("created_at")
-  updatedAt DateTime           @updatedAt @map("updated_at")
+model ClassRoom {
+  id                   String              @id @default(uuid())
+  name                 String
+  description          String?
+  logoUrl              String?             @map("logo_url")
+  collegeId            String              @map("college_id")
+  college              College             @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  branchId             String?             @map("branch_id")
+  branch               Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  semesterId           String?             @map("semester_id")
+  teacherId            String?             @map("teacher_id")
+  teacher              User?               @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
+  crId                 String?             @map("cr_id")
+  cr                   User?               @relation("ClassCr", fields: [crId], references: [id], onDelete: SetNull)
+  inviteCode           String              @unique @map("invite_code")
+  teacherInviteCode    String              @unique @map("teacher_invite_code")
+  whoCanSendMessages   String              @default("everyone") @map("who_can_send_messages")
+  whoCanEditInfo       String              @default("teachers_only") @map("who_can_edit_info")
+  whoCanPostResources  String              @default("everyone") @map("who_can_post_resources")
+  timetableJson        Json?               @map("timetable_json")
+  timetableSourceName  String?             @map("timetable_source_name")
+  timetableUpdatedAt   DateTime?           @map("timetable_updated_at")
+  teachers             ClassTeacher[]
+  memberships          ClassMembership[]
+  messages             ClassMessage[]
+  reminders            ScheduledReminder[]
+  joinLogs             ClassJoinLog[]
+  events               Event[]
+  files                File[]
+  classAssignments     Assignment[]
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
 
-  @@index([collegeId])
-  @@index([hodId])
-  @@map("associations")
-}
-
-model AssociationClass {
-  id              String                @id @default(uuid())
-  associationId   String                @map("association_id")
-  association     Association           @relation(fields: [associationId], references: [id], onDelete: Cascade)
-  name            String
-  collegeId       String                @map("college_id")
-  branchId        String?               @map("branch_id")
-  semesterId      String?               @map("semester_id")
-  teacherId       String?               @map("teacher_id")
-  teacher         User?                 @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
-  crId            String?               @map("cr_id")
-  cr              User?                 @relation("ClassCr", fields: [crId], references: [id], onDelete: SetNull)
-  inviteCode          String                @unique @map("invite_code")
-  timetableJson       Json?                 @map("timetable_json")
-  timetableSourceName String?               @map("timetable_source_name")
-  timetableUpdatedAt  DateTime?             @map("timetable_updated_at")
-  teacherRequests     ClassTeacherRequest[]
-  memberships     ClassMembership[]
-  reminders       ScheduledReminder[]
-  joinLogs        ClassJoinLog[]
-  events          Event[]
-  files           File[]
-  classAssignments Assignment[]
-  createdAt       DateTime              @default(now()) @map("created_at")
-  updatedAt       DateTime              @updatedAt @map("updated_at")
-
-  @@index([associationId])
   @@index([teacherId])
   @@index([collegeId])
-  @@map("association_classes")
+  @@index([branchId])
+  @@map("classes")
 }
 
-model ClassTeacherRequest {
-  id          String           @id @default(uuid())
-  classId     String           @map("class_id")
-  class       AssociationClass @relation(fields: [classId], references: [id], onDelete: Cascade)
-  teacherId   String           @map("teacher_id")
-  teacher     User             @relation(fields: [teacherId], references: [id], onDelete: Cascade)
-  status      ApprovalStatus   @default(pending)
-  decidedById String?          @map("decided_by_id")
-  createdAt   DateTime         @default(now()) @map("created_at")
-  updatedAt   DateTime         @updatedAt @map("updated_at")
+model ClassTeacher {
+  id        String    @id @default(uuid())
+  classId   String    @map("class_id")
+  class     ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacherId String    @map("teacher_id")
+  teacher   User      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  role      String    @default("teacher")
+  joinedAt  DateTime  @default(now()) @map("joined_at")
 
   @@unique([classId, teacherId])
-  @@index([status])
-  @@map("class_teacher_requests")
+  @@index([teacherId])
+  @@map("class_teachers")
+}
+
+model ClassMessage {
+  id               String    @id @default(uuid())
+  classId          String    @map("class_id")
+  class            ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
+  senderId         String    @map("sender_id")
+  sender           User      @relation("ClassMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  body             String
+  attachmentUrl    String?   @map("attachment_url")
+  attachmentName   String?   @map("attachment_name")
+  attachmentType   String?   @map("attachment_type")
+  linkedResourceId String?   @map("linked_resource_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([classId, createdAt])
+  @@map("class_messages")
 }
 
 model ClassMembership {
-  id        String           @id @default(uuid())
-  classId   String           @map("class_id")
-  class     AssociationClass @relation(fields: [classId], references: [id], onDelete: Cascade)
-  studentId String           @map("student_id")
-  student   User             @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  status    String           @default("pending")
-  joinedVia String           @default("request") @map("joined_via")
-  createdAt DateTime         @default(now()) @map("created_at")
-  updatedAt DateTime         @updatedAt @map("updated_at")
+  id        String    @id @default(uuid())
+  classId   String    @map("class_id")
+  class     ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
+  studentId String    @map("student_id")
+  student   User      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  status    String    @default("pending")
+  joinedVia String    @default("request") @map("joined_via")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
 
   @@unique([classId, studentId])
   @@index([studentId])
@@ -1162,33 +1125,33 @@ model ClassMembership {
 }
 
 model ClassJoinLog {
-  id              String           @id @default(uuid())
-  classId         String           @map("class_id")
-  class           AssociationClass @relation(fields: [classId], references: [id], onDelete: Cascade)
-  studentUserId   String           @map("student_user_id")
-  studentName     String           @map("student_name")
-  invitedByUserId String?          @map("invited_by_user_id")
-  invitedByName   String?          @map("invited_by_name")
-  invitedByRole   String?          @map("invited_by_role")
-  inviteCode      String           @map("invite_code")
-  joinedAt        DateTime         @default(now()) @map("joined_at")
+  id              String    @id @default(uuid())
+  classId         String    @map("class_id")
+  class           ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
+  studentUserId   String    @map("student_user_id")
+  studentName     String    @map("student_name")
+  invitedByUserId String?   @map("invited_by_user_id")
+  invitedByName   String?   @map("invited_by_name")
+  invitedByRole   String?   @map("invited_by_role")
+  inviteCode      String    @map("invite_code")
+  joinedAt        DateTime  @default(now()) @map("joined_at")
 
   @@index([classId, joinedAt])
   @@map("class_join_logs")
 }
 
 model ScheduledReminder {
-  id             String            @id @default(uuid())
-  createdById    String            @map("created_by_id")
-  createdBy      User              @relation(fields: [createdById], references: [id], onDelete: Cascade)
-  classId        String?           @map("class_id")
-  class          AssociationClass? @relation(fields: [classId], references: [id], onDelete: Cascade)
-  studentGroupId String?           @map("student_group_id")
+  id             String     @id @default(uuid())
+  createdById    String     @map("created_by_id")
+  createdBy      User       @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  classId        String?    @map("class_id")
+  class          ClassRoom? @relation(fields: [classId], references: [id], onDelete: Cascade)
+  studentGroupId String?    @map("student_group_id")
   title          String
   message        String
-  remindAt       DateTime          @default(now()) @map("remind_at")
-  dispatchedAt   DateTime?         @map("dispatched_at")
-  createdAt      DateTime          @default(now()) @map("created_at")
+  remindAt       DateTime   @default(now()) @map("remind_at")
+  dispatchedAt   DateTime?  @map("dispatched_at")
+  createdAt      DateTime   @default(now()) @map("created_at")
 
   @@index([remindAt, dispatchedAt])
   @@map("scheduled_reminders")
@@ -1274,7 +1237,7 @@ model Assignment {
   title       String
   description String?
   classId     String?                @map("class_id")
-  class       AssociationClass?      @relation(fields: [classId], references: [id], onDelete: SetNull)
+  class       ClassRoom?             @relation(fields: [classId], references: [id], onDelete: SetNull)
   branchId    String                 @map("branch_id")
   branch      Branch                 @relation(fields: [branchId], references: [id], onDelete: Cascade)
   semesterId  String?                @map("semester_id")

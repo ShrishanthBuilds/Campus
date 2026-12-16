@@ -94,7 +94,6 @@ async function hydrateResources(
     const sub = f.subjectId !== null ? subjectMap.get(f.subjectId) : undefined;
     const canSeeUploaderIdentity =
       principal.role === "admin" ||
-      principal.role === "hod" ||
       principal.userId === f.uploadedById ||
       (principal.role === "teacher" &&
         f.branchId !== null &&
@@ -386,12 +385,7 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         ownerId: file.uploadedById,
       });
 
-      if (
-        principal.role !== "teacher" &&
-        principal.role !== "cr" &&
-        principal.role !== "hod" &&
-        principal.role !== "admin"
-      ) {
+      if (principal.role !== "teacher" && principal.role !== "cr" && principal.role !== "admin") {
         throw new ForbiddenError("Only teachers or CRs can modify notes.");
       }
 
@@ -517,12 +511,8 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         if (!canDelete) {
           throw new ForbiddenError("Not authorized to delete this resource.");
         }
-      } else if (principal.role === "hod") {
-        if (file.branchId === null || !principal.branchIds.includes(file.branchId)) {
-          throw new ForbiddenError("HOD can only delete resources within authorized branches.");
-        }
       } else if (principal.role !== "admin") {
-        throw new ForbiddenError("Only teachers, CRs, HODs, or admins can delete resources.");
+        throw new ForbiddenError("Only teachers, CRs, or admins can delete resources.");
       }
 
       if (options.storage) {

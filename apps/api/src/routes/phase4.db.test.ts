@@ -261,9 +261,9 @@ describeWithDatabase("Phase 4 file intelligence pipeline (database)", () => {
     assert.equal(crossRead.status, 403);
   });
 
-  it("queues low-confidence uploads for HOD review and promotes only after explicit acceptance", async () => {
+  it("queues low-confidence uploads for Admin review and promotes only after explicit acceptance", async () => {
     const teacherToken = await bearerFor(fixture.teacherId);
-    const hodToken = await bearerFor(fixture.hodId);
+    const adminToken = await bearerFor(fixture.adminId);
 
     analyzer.nextResult = {
       isAcademicRelevant: true,
@@ -308,15 +308,15 @@ describeWithDatabase("Phase 4 file intelligence pipeline (database)", () => {
     });
     assert.equal(teacherDecide.status, 403);
 
-    // HOD sees it in review queue and promotes it
+    // Admin sees it in review queue and promotes it
     const queueRes = await fetch(`${baseUrl}/files/review-queue`, {
-      headers: { Authorization: `Bearer ${hodToken}` },
+      headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert.equal(queueRes.status, 200);
 
     const decideRes = await fetch(`${baseUrl}/files/${uploadBody.data.file.id}/decide`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${hodToken}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         decision: "accept",
         subjectId: fixture.subjectAssignedId,

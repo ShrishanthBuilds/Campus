@@ -6,18 +6,15 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   AcademicCatalogPayload,
   AuthenticatedUser,
-  HodRequestStatusItem,
   StudentRegistrationPayload,
   TeacherAccessStatusPayload,
 } from "@smartcampus/contracts";
 import {
   createCustomInstitution,
   fetchCurrentUser,
-  fetchMyHodRequests,
   fetchOnboardingCatalog,
   fetchStudentRegistrationStatus,
   fetchTeacherAccessStatus,
-  submitHodRequest,
   submitStudentRegistration,
   submitTeacherAccessRequest,
 } from "../../lib/api";
@@ -32,10 +29,6 @@ export default function OnboardingPage() {
   const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
   const [studentReg, setStudentReg] = useState<StudentRegistrationPayload | null>(null);
   const [teacherStatus, setTeacherStatus] = useState<TeacherAccessStatusPayload | null>(null);
-  const [hodRequests, setHodRequests] = useState<readonly HodRequestStatusItem[]>([]);
-  const [hodBranchId, setHodBranchId] = useState("");
-  const [hodNote, setHodNote] = useState("");
-  const [hodSubmitting, setHodSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,11 +66,10 @@ export default function OnboardingPage() {
       setRoleChoice("teacher");
     }
 
-    const [catRes, stuRes, teaRes, hodRes] = await Promise.all([
+    const [catRes, stuRes, teaRes] = await Promise.all([
       fetchOnboardingCatalog(),
       fetchStudentRegistrationStatus(),
       fetchTeacherAccessStatus(),
-      fetchMyHodRequests(),
     ]);
     if (catRes.ok) {
       setCatalog(catRes.data);
@@ -88,19 +80,16 @@ export default function OnboardingPage() {
         const matchingBranch = catRes.data.branches.find((b) => b.collegeId === firstCollege.id);
         if (matchingBranch) {
           setBranchId((prev) => prev || matchingBranch.id);
-          setHodBranchId((prev) => prev || matchingBranch.id);
         }
       } else {
         const firstBranch = catRes.data.branches[0];
         if (firstBranch) {
           setBranchId((prev) => prev || firstBranch.id);
-          setHodBranchId((prev) => prev || firstBranch.id);
         }
       }
     }
     if (stuRes.ok) setStudentReg(stuRes.data);
     if (teaRes.ok) setTeacherStatus(teaRes.data);
-    if (hodRes.ok) setHodRequests(hodRes.data.requests);
     setLoading(false);
   }
 
@@ -263,7 +252,7 @@ export default function OnboardingPage() {
         setError(res.error.message);
         return;
       }
-      setMessage("Teacher access request submitted to your branch HOD.");
+      setMessage("Teacher registration completed! Your Teacher workspace and classes are ready.");
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("sc-auth-changed"));
       }
@@ -301,31 +290,7 @@ export default function OnboardingPage() {
     setStudentReg(res.data);
     sessionStorage.removeItem("sc_pending_teacher_choice");
     window.dispatchEvent(new Event("sc-auth-changed"));
-    setMessage("Registration submitted. Status: Pending Teacher Verification.");
-  }
-
-  async function handleSubmitHodRequest(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setMessage(null);
-    if (!hodBranchId) {
-      setError("Please select a department/branch to request HOD promotion.");
-      return;
-    }
-    setHodSubmitting(true);
-    const res = await submitHodRequest({
-      branchId: hodBranchId,
-      note: hodNote.trim() || undefined,
-    });
-    setHodSubmitting(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    setHodNote("");
-    const hodRes = await fetchMyHodRequests();
-    if (hodRes.ok) setHodRequests(hodRes.data.requests);
-    setMessage("HOD promotion request sent to Admin for approval.");
+    setMessage("Student registration completed.");
   }
 
   if (loading) {
@@ -410,116 +375,22 @@ export default function OnboardingPage() {
                     }}
                   >
                     <span>
-                      {a.status === "approved"
-                        ? `Approved by HOD of ${deptName} of ${colName}.`
-                        : `Request has been sent to HOD of ${deptName} of ${colName}.`}
+                      Approved for {deptName} of {colName}.
                     </span>
-                    <span className="badge badge--pending">{a.status}</span>
+                    <span className="badge badge--ok">{a.status}</span>
                   </div>
                 );
               })}
             </div>
           )}
           <div className="row">
-            <Link className="btn sc-btn-primary" href="/">
+            <Link className="btn sc-btn-primary" href="/classes">
+              Go to Classes
+            </Link>
+            <Link className="btn btn--secondary" href="/">
               Go to Home Dashboard
             </Link>
           </div>
-        </section>
-      )}
-
-      {user.role === "teacher" && (
-        <section id="hod-request" className="card stack sc-enter">
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <h2 className="card__title" style={{ margin: 0 }}>
-                Request HOD Promotion
-              </h2>
-              <p className="muted" style={{ margin: "4px 0 0", fontSize: "0.86rem" }}>
-                Teachers can request Head of Department (HOD) access for a department. An Admin will
-                review and approve your request.
-              </p>
-            </div>
-            <span className="badge badge--pending">Admin Approval</span>
-          </div>
-
-          {error && <div className="sc-alert sc-alert--error">{error}</div>}
-          {message && <div className="sc-alert sc-alert--success">{message}</div>}
-
-          <form className="stack" onSubmit={handleSubmitHodRequest}>
-            <label className="sc-field">
-              <span className="sc-field__label">Department / Branch</span>
-              <select
-                className="select sc-input"
-                value={hodBranchId}
-                onChange={(e) => setHodBranchId(e.target.value)}
-                required
-              >
-                <option value="">Select department…</option>
-                {(filteredBranches.length > 0
-                  ? filteredBranches
-                  : (catalog?.branches ?? []).filter(
-                      (b, idx, arr) =>
-                        arr.findIndex(
-                          (x) => x.name.trim().toLowerCase() === b.name.trim().toLowerCase(),
-                        ) === idx,
-                    )
-                ).map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="sc-field">
-              <span className="sc-field__label">Justification / Note (optional)</span>
-              <input
-                className="input sc-input"
-                maxLength={500}
-                placeholder="e.g. Department Coordinator for CSE"
-                value={hodNote}
-                onChange={(e) => setHodNote(e.target.value)}
-              />
-            </label>
-            <div className="row">
-              <button type="submit" className="btn sc-btn-primary" disabled={hodSubmitting}>
-                {hodSubmitting ? "Sending…" : "Send HOD Request to Admin"}
-              </button>
-            </div>
-          </form>
-
-          {hodRequests.length > 0 && (
-            <div className="stack" style={{ gap: "0.4rem" }}>
-              <strong style={{ fontSize: "0.9rem" }}>Your HOD Requests</strong>
-              {hodRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="list-item row"
-                  style={{ justifyContent: "space-between", alignItems: "center" }}
-                >
-                  <div>
-                    <strong>{req.branchName}</strong>
-                    <div className="muted" style={{ fontSize: "0.8rem" }}>
-                      {req.collegeName}
-                      {req.note ? ` · "${req.note}"` : ""}
-                      {req.rejectionReason ? ` · Reason: ${req.rejectionReason}` : ""}
-                    </div>
-                  </div>
-                  <span
-                    className={`badge ${
-                      req.status === "approved"
-                        ? "badge--ok"
-                        : req.status === "rejected"
-                          ? "badge--error"
-                          : "badge--pending"
-                    }`}
-                  >
-                    {req.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
         </section>
       )}
 

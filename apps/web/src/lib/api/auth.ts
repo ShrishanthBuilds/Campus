@@ -14,7 +14,6 @@ import type {
   StudentRegistrationPayload,
   StudentRegistrationRequest,
   TeacherAccessStatusPayload,
-  TeacherHodRequestsPayload,
   UserProfileDetailPayload,
   WhatsAppLinkRequestResponse,
   WhatsAppLinkVerifyResponse,
@@ -22,7 +21,7 @@ import type {
 } from "@smartcampus/contracts";
 import { apiBaseUrl, apiRequest } from "./client";
 
-export type PreviewRole = "admin" | "hod" | "teacher" | "cr" | "student";
+export type PreviewRole = "admin" | "teacher" | "cr" | "student";
 
 const PREVIEW_ROLE_KEY = "sc_preview_role";
 const PROFILE_OVERRIDE_PREFIX = "sc_profile_override_";
@@ -88,17 +87,6 @@ const PREVIEW_USERS: Record<PreviewRole, AuthenticatedUser> = {
     branchIds: ["cs-branch-1"],
     whatsappAccount: null,
   },
-  hod: {
-    id: "preview-hod-1",
-    email: "hod.cse@smartcampus.local",
-    name: "Dr. Meera Iyer (HOD)",
-    photoUrl: null,
-    role: "hod",
-    accountStatus: "active",
-    emailVerified: true,
-    branchIds: ["cs-branch-1"],
-    whatsappAccount: null,
-  },
   teacher: {
     id: "preview-teacher-1",
     email: "ananya.rao@smartcampus.local",
@@ -138,7 +126,7 @@ const PREVIEW_USERS: Record<PreviewRole, AuthenticatedUser> = {
 export function getPreviewRole(): PreviewRole | null {
   if (typeof window === "undefined") return null;
   const raw = sessionStorage.getItem(PREVIEW_ROLE_KEY);
-  if (raw === "admin" || raw === "hod" || raw === "teacher" || raw === "cr" || raw === "student") {
+  if (raw === "admin" || raw === "teacher" || raw === "cr" || raw === "student") {
     return raw;
   }
   return null;
@@ -188,7 +176,7 @@ export async function prepareGoogleSignInSafe(): Promise<GoogleSignInPrepResult>
     return {
       ok: false,
       message:
-        "Google Sign-In is unavailable in frontend-only mode. Use a Frontend Preview role below to test Admin, HOD, Teacher, or Student.",
+        "Google Sign-In is unavailable in frontend-only mode. Use a Frontend Preview role below to test Admin, Teacher, CR, or Student.",
     };
   }
 }
@@ -314,20 +302,6 @@ export function submitTeacherAccessRequest(branchId: string): Promise<ApiResult<
   return apiRequest<unknown>("/teachers/request-access", {
     method: "POST",
     body: JSON.stringify({ branchId }),
-  });
-}
-
-export function fetchMyHodRequests(): Promise<ApiResult<TeacherHodRequestsPayload>> {
-  return apiRequest<TeacherHodRequestsPayload>("/teachers/hod-requests");
-}
-
-export function submitHodRequest(input: {
-  readonly branchId: string;
-  readonly note?: string;
-}): Promise<ApiResult<unknown>> {
-  return apiRequest<unknown>("/teachers/request-hod", {
-    method: "POST",
-    body: JSON.stringify(input),
   });
 }
 

@@ -36,7 +36,7 @@ import { createAdminRouter } from "./routes/admin.js";
 import { createApprovalsRouter } from "./routes/approvals.js";
 import { createAssignmentsRouter } from "./routes/assignments.js";
 import { createAssistantRouter } from "./routes/assistant.js";
-import { createAssociationsRouter } from "./routes/associations.js";
+import { createClassesRouter } from "./routes/classes.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createEventsRouter } from "./routes/events.js";
 import { createFilesRouter } from "./routes/files.js";
@@ -233,7 +233,7 @@ function main(): void {
     webOrigin: config.api.webOrigin,
     pushAdapter,
   });
-  const associationsRouter = createAssociationsRouter({
+  const classesRouter = createClassesRouter({
     prisma,
     webOrigin: config.api.webOrigin,
     pushAdapter,
@@ -298,7 +298,7 @@ function main(): void {
       libraryRouter,
       eventsRouter,
       notificationsRouter,
-      associationsRouter,
+      classesRouter,
       friendsRouter,
       assistantRouter,
       whatsappLinkRouter,

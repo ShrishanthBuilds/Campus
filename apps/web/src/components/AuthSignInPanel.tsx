@@ -24,6 +24,7 @@ function getSafeNextPath(raw: string | null): string | null {
 export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: string | null }) {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>("login");
+  const [signupRole, setSignupRole] = useState<"student" | "teacher">("student");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -71,7 +72,7 @@ export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: strin
     }
 
     if (mode === "signup") {
-      const res = await registerWithPasswordApi({ name, email, password });
+      const res = await registerWithPasswordApi({ name, email, password, role: signupRole });
       setSubmitting(false);
       if (!res.ok) {
         setError(res.error.message);
@@ -140,20 +141,43 @@ export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: strin
 
       <form className="stack sc-step-enter sc-credentials-box" key={mode} onSubmit={handleSubmit}>
         {mode === "signup" && (
-          <label className="sc-field">
-            <span className="sc-field__label">Full name</span>
-            <input
-              className="input sc-input sc-input--lg"
-              type="text"
-              required
-              minLength={2}
-              maxLength={120}
-              autoComplete="name"
-              placeholder="Enter your full name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
+          <>
+            <label className="sc-field">
+              <span className="sc-field__label">Full name</span>
+              <input
+                className="input sc-input sc-input--lg"
+                type="text"
+                required
+                minLength={2}
+                maxLength={120}
+                autoComplete="name"
+                placeholder="Enter your full name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <div className="sc-field">
+              <span className="sc-field__label">Account role (Student by default)</span>
+              <div className="row" style={{ gap: "0.45rem" }}>
+                {(
+                  [
+                    { value: "student", label: "Student (Default)" },
+                    { value: "teacher", label: "Teacher" },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`btn ${signupRole === option.value ? "sc-btn-primary" : "btn--secondary"}`}
+                    style={{ flex: 1 }}
+                    onClick={() => setSignupRole(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
         )}
 
         <label className="sc-field">
@@ -261,7 +285,7 @@ export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: strin
             gap: "0.45rem",
           }}
         >
-          {(["admin", "hod", "teacher", "cr", "student"] as const).map((role) => (
+          {(["admin", "teacher", "cr", "student"] as const).map((role) => (
             <button
               key={role}
               type="button"
@@ -269,7 +293,7 @@ export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: strin
               style={{ textTransform: "capitalize" }}
               onClick={() => handlePreviewRole(role)}
             >
-              Preview {role === "hod" ? "HOD" : role === "cr" ? "CR" : role}
+              Preview {role === "cr" ? "CR" : role}
             </button>
           ))}
         </div>

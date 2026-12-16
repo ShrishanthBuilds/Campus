@@ -95,30 +95,23 @@ describeWithDatabase(
 
     it("enforces event lifecycle, postponement notifications, and backend-owned expiry", async () => {
       const teacherToken = await bearerFor(fixture.teacherId);
-      const hodToken = await bearerFor(fixture.hodId);
+      const adminToken = await bearerFor(fixture.adminId);
       const studentToken = await bearerFor(fixture.studentId);
 
-      const assoc = await prisma.association.create({
+      const classRoom = await prisma.classRoom.create({
         data: {
-          name: "Phase 6-8 Association",
-          collegeId: fixture.collegeId,
-          hodId: fixture.hodId,
-        },
-      });
-      const assocClass = await prisma.associationClass.create({
-        data: {
-          associationId: assoc.id,
           name: "CSE-A",
           collegeId: fixture.collegeId,
           branchId: fixture.branchAlphaId,
           semesterId: fixture.semesterAlphaId,
           teacherId: fixture.teacherId,
           inviteCode: `P68${Date.now().toString().slice(-5)}`,
+          teacherInviteCode: `TCH-P68${Date.now().toString().slice(-5)}`,
         },
       });
       await prisma.classMembership.create({
         data: {
-          classId: assocClass.id,
+          classId: classRoom.id,
           studentId: fixture.studentId,
           status: "active",
           joinedVia: "invite_link",
@@ -140,7 +133,7 @@ describeWithDatabase(
           semesterId: fixture.semesterAlphaId,
           subjectId: fixture.subjectAssignedId,
           sectionId: fixture.sectionAlphaId,
-          classId: assocClass.id,
+          classId: classRoom.id,
           location: "Main Auditorium",
           organizer: "CSE Club",
           startsAt: "2026-12-11T04:00:00.000Z",
@@ -169,10 +162,10 @@ describeWithDatabase(
         false,
       );
 
-      // HOD approves the event -> published & notifies student
+      // Admin approves the event -> published & notifies student
       const approveRes = await fetch(`${baseUrl}/events/${eventId}/approve`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${hodToken}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
       assert.equal(approveRes.status, 200);
 
@@ -187,11 +180,11 @@ describeWithDatabase(
       };
       assert(calJson.data.byDate["2026-12-11"]?.some((e) => e.id === eventId));
 
-      // Create an already-expired event -> excluded from /events, visible in /events/history for HOD
+      // Create an already-expired event -> excluded from /events, visible in /events/history for Admin
       const expiredCreate = await fetch(`${baseUrl}/events`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${hodToken}`,
+          Authorization: `Bearer ${adminToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -224,9 +217,9 @@ describeWithDatabase(
       });
       assert.equal(studentForbidden.status, 403);
 
-      // HOD sees expired event in /events/history
+      // Admin sees expired event in /events/history
       const historyRes = await fetch(`${baseUrl}/events/history`, {
-        headers: { Authorization: `Bearer ${hodToken}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
       assert.equal(historyRes.status, 200);
       const historyJson = (await historyRes.json()) as {
@@ -260,11 +253,11 @@ describeWithDatabase(
     });
 
     it("supports timetable versioning & draft extraction without room numbers", async () => {
-      const hodToken = await bearerFor(fixture.hodId);
+      const adminToken = await bearerFor(fixture.adminId);
       const verRes = await fetch(`${baseUrl}/timetable/versions`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${hodToken}`,
+          Authorization: `Bearer ${adminToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -278,7 +271,7 @@ describeWithDatabase(
       const extractRes = await fetch(`${baseUrl}/timetable/extract-draft`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${hodToken}`,
+          Authorization: `Bearer ${adminToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -516,12 +509,12 @@ describeWithDatabase(
       assert.equal(teacherSelfPublishRes.status, 403);
 
       // Calendar groups events by Asia/Kolkata date boundary (2026-12-04T20:00:00Z = 2026-12-05T01:30+05:30)
-      const hodToken = await bearerFor(fixture.hodId);
+      const adminToken = await bearerFor(fixture.adminId);
       const istBoundaryRes = await fetch(`${baseUrl}/events`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${hodToken}`,
+          Authorization: `Bearer ${adminToken}`,
         },
         body: JSON.stringify({
           title: "Late Night IST Boundary Event",
@@ -534,7 +527,7 @@ describeWithDatabase(
       assert.equal(istBoundaryRes.status, 201);
       const calRes = await fetch(
         `${baseUrl}/events/calendar?from=2026-12-04T00:00:00.000Z&to=2026-12-05T23:59:59.000Z`,
-        { headers: { Authorization: `Bearer ${hodToken}` } },
+        { headers: { Authorization: `Bearer ${adminToken}` } },
       );
       assert.equal(calRes.status, 200);
       const calJson = (await calRes.json()) as {

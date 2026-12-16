@@ -27,8 +27,8 @@ export function detectHardwareTier(): PerfTier {
   const saveData = Boolean(nav.connection?.saveData);
   const reduce = isReducedMotion();
 
-  if (reduce || saveData || mem <= 1 || cores <= 2) return "low";
-  if (mem <= 2 || cores === 3) return "mid";
+  if (reduce || saveData || mem <= 0.5 || cores <= 1) return "low";
+  if (mem <= 2 || cores <= 3) return "mid";
   return "high";
 }
 

@@ -370,10 +370,10 @@ export async function handleIncomingWhatsAppMessage(
     return { handled: true, verified: true, replyText, action: "events" };
   }
 
-  // 4. Teacher / HOD / Admin named-student instruction (explicit or natural language)
+  // 4. Teacher / Admin named-student instruction (explicit or natural language)
   if (
     intent.kind === "notify_student" &&
-    (principal.role === "teacher" || principal.role === "hod" || principal.role === "admin")
+    (principal.role === "teacher" || principal.role === "admin")
   ) {
     const query = intent.query;
     const message = intent.message;
@@ -426,10 +426,10 @@ export async function handleIncomingWhatsAppMessage(
     return { handled: true, verified: true, replyText, action: "student_notified" };
   }
 
-  // 5. Teacher / HOD / Admin semester announcement (explicit or natural language)
+  // 5. Teacher / Admin semester announcement (explicit or natural language)
   if (
     intent.kind === "announce_semester" &&
-    (principal.role === "teacher" || principal.role === "hod" || principal.role === "admin")
+    (principal.role === "teacher" || principal.role === "admin")
   ) {
     const semQuery = intent.semesterQuery;
     const message = intent.message;
@@ -465,10 +465,10 @@ export async function handleIncomingWhatsAppMessage(
     return { handled: true, verified: true, replyText, action: "semester_notified" };
   }
 
-  // 6. Natural-language event creation for faculty/HOD/Admin
+  // 6. Natural-language event creation for faculty/Admin
   if (
     intent.kind === "schedule_event" &&
-    (principal.role === "teacher" || principal.role === "hod" || principal.role === "admin")
+    (principal.role === "teacher" || principal.role === "admin")
   ) {
     const branchId = principal.branchIds[0];
     if (!branchId) {
@@ -493,7 +493,7 @@ export async function handleIncomingWhatsAppMessage(
     const replyText =
       created.status === "published"
         ? `Published event "${created.title}" for ${intent.dateIso.slice(0, 10)}.`
-        : `Created event "${created.title}" (pending HOD approval).`;
+        : `Created event "${created.title}" (pending admin approval).`;
     await outbound.sendText(replyTarget, replyText);
     return { handled: true, verified: true, replyText, action: "event_created" };
   }
