@@ -55,6 +55,7 @@ set "NEEDS_BUILD=0"
 if /i "%REBUILD_FLAG%"=="--rebuild" set "NEEDS_BUILD=1"
 if not exist "apps\api\dist\index.js" set "NEEDS_BUILD=1"
 if not exist "apps\api\dist\routes\assignments.js" set "NEEDS_BUILD=1"
+if not exist "apps\api\dist\routes\classes.js" set "NEEDS_BUILD=1"
 if not exist "apps\web\.next\BUILD_ID" set "NEEDS_BUILD=1"
 if "%NEEDS_BUILD%"=="0" (
     powershell -NoProfile -Command "$apiDist=(Get-Item 'apps\api\dist\index.js').LastWriteTimeUtc; $webBuild=(Get-Item 'apps\web\.next\BUILD_ID').LastWriteTimeUtc; $cut=[DateTime]::new([Math]::Min($apiDist.Ticks,$webBuild.Ticks)); $newer=Get-ChildItem -Recurse -File apps\api\src,apps\web\src,packages\contracts\src,packages\database\src,packages\storage\src,packages\config\src -Include *.ts,*.tsx,*.css -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTimeUtc -gt $cut } | Select-Object -First 1; if ($newer) { exit 0 } else { exit 1 }" >nul 2>&1
@@ -77,6 +78,11 @@ if errorlevel 1 (
     if exist "services\ai\.venv\Scripts\python.exe" (
         powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath '%~dp0services\ai\.venv\Scripts\python.exe' -ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8010' -WorkingDirectory '%~dp0services\ai' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\ai.log' -RedirectStandardError '%~dp0var\logs\ai.err.log'"
     ) else (
+        python -c "import docx, openpyxl, pypdf, pptx" >nul 2>&1
+        if errorlevel 1 (
+            echo [4/6] Installing Python AI dependencies... >> "%LOG_FILE%"
+            python -m pip install -q -e "%~dp0services\ai" >> "%LOG_FILE%" 2>&1
+        )
         powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'python' -ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8010' -WorkingDirectory '%~dp0services\ai' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\ai.log' -RedirectStandardError '%~dp0var\logs\ai.err.log'"
     )
 ) else (

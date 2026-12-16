@@ -201,9 +201,15 @@
           hitRadius: 56,
         };
 
-        // Water splash droplets & foam mist
+        // Water splash droplets, expanding surface rings & foam mist
         var droplets = [];
         var mists = [];
+        var ripples = [];
+
+        function spawnRipple(x, y, maxR) {
+          if (ripples.length > 18) return;
+          ripples.push({ x: x, y: y, r: 6, maxR: maxR || 44, life: 1 });
+        }
 
         function spawnSplash(x, y, count, power) {
           for (var i = 0; i < count; i++) {
@@ -622,6 +628,21 @@
             0.55,
           );
 
+          // Subtle sun shimmer reflections across the ocean surface
+          ctx.save();
+          var sunX = width * 0.34;
+          for (var sr = 0; sr < 9; sr++) {
+            var ry = seaBaseY + 14 + sr * 18;
+            if (ry > height) break;
+            var rw = 36 + sr * 14 + Math.sin(t * 2.4 + sr) * 12;
+            var rx = sunX + Math.sin(t * 1.6 + sr * 0.8) * 14;
+            ctx.fillStyle = "rgba(255, 248, 225, " + (0.24 - sr * 0.022).toFixed(3) + ")";
+            ctx.beginPath();
+            ctx.ellipse(rx, ry, rw * 0.5, 2.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+
           // 5. Boat physics: bob & tilt naturally with wave, or fall & splash when released
           if (!boat.dragging) {
             var surfaceY = seaBaseY + waveHeight(boat.x, t, 1, ampScale);
@@ -640,16 +661,20 @@
             } else {
               // Just splashed back into the sea!
               if (!boat.inWater && boat.vy > 2.2) {
-                spawnSplash(boat.x, surfaceY, 18, Math.min(2.2, boat.vy * 0.22));
+                spawnSplash(boat.x, surfaceY, 22, Math.min(2.4, boat.vy * 0.24));
+                spawnRipple(boat.x, surfaceY + 4, 62);
               }
               boat.inWater = true;
-              // Gentle buoyancy dipping in and out with the waves
+              // Gentle buoyancy dipping in and out + calm forward drift
               var springF = (surfaceY - boat.y) * 0.14;
               boat.vy = (boat.vy + springF) * 0.8;
               boat.y += boat.vy;
-              boat.x += boat.vx;
+              boat.x += boat.vx + Math.sin(t * 0.45) * 0.12;
               boat.vx *= 0.94;
               boat.angle += (targetAngle - boat.angle) * 0.12;
+              if (Math.random() < 0.04) {
+                spawnRipple(boat.x - 10, surfaceY + 3, 26);
+              }
             }
 
             // Keep boat comfortably within viewport (left of waterfall)
@@ -669,6 +694,22 @@
             "rgba(12, 74, 110, 0.84)",
             0.78,
           );
+
+          // Expanding surface ripples (from waterfall impact & boat splashdown)
+          for (var rp = ripples.length - 1; rp >= 0; rp--) {
+            var rip = ripples[rp];
+            rip.r += (rip.maxR - rip.r) * 0.07;
+            rip.life -= 0.025;
+            if (rip.life <= 0) {
+              ripples.splice(rp, 1);
+              continue;
+            }
+            ctx.beginPath();
+            ctx.ellipse(rip.x, rip.y, rip.r, rip.r * 0.24, 0, 0, Math.PI * 2);
+            ctx.strokeStyle = "rgba(240, 249, 255, " + (rip.life * 0.62).toFixed(2) + ")";
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
 
           // 7. Rising waterfall mist puffs
           for (var m = mists.length - 1; m >= 0; m--) {
