@@ -591,39 +591,12 @@ body {
   }
 }
 
-/* View Transitions API */
-::view-transition-old(root) {
-  animation: scVtOut 220ms var(--ease-out) both;
-}
-
+/* View Transitions API — keep previous snapshot solid behind theme reveal */
+::view-transition-old(root),
 ::view-transition-new(root) {
-  animation: scVtIn 240ms var(--ease-out) both;
-}
-
-@keyframes scVtOut {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-}
-
-@keyframes scVtIn {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-html[data-perf="high"] ::view-transition-new(root) {
-  animation: scVtIn3D 260ms var(--ease-out) both;
+  animation: none;
+  mix-blend-mode: normal;
+  opacity: 1;
 }
 
 @keyframes scVtIn3D {
@@ -727,22 +700,20 @@ html[data-motion="reduce"] .sc-reveal {
 
 .sc-liquid-nav {
   pointer-events: auto;
-  width: min(1020px, 100%);
+  width: min(980px, 100%);
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: visible;
   scrollbar-width: none;
   -ms-overflow-style: none;
   contain: layout style;
   transform: translate3d(0, 0, 0);
-  padding: 8px 10px;
+  padding: 6px 12px;
   border-radius: 9999px;
-  background: rgba(15, 23, 28, 0.6);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(15, 23, 28, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 18px 40px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
 }
 
 .sc-liquid-nav::-webkit-scrollbar {
@@ -756,31 +727,13 @@ html[data-motion="reduce"] .sc-reveal {
   min-width: 0;
   width: 100%;
   align-items: center;
+  gap: 2px;
 }
 
 @media (max-width: 767px) {
   .sc-liquid-nav__track {
     min-width: max-content;
   }
-}
-
-.sc-liquid-nav__droplet {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 20%;
-  border-radius: 24px;
-  transform-origin: center center;
-  background:
-    radial-gradient(120px 64px at var(--gx, 50%) 18%, rgba(255, 255, 255, 0.28), transparent 68%),
-    rgba(72, 195, 190, 0.2);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.45),
-    inset 0 -2px 6px rgba(0, 0, 0, 0.25),
-    0 6px 20px rgba(72, 195, 190, 0.25);
-  will-change: transform;
-  pointer-events: none;
 }
 
 .sc-liquid-nav__item {
@@ -791,11 +744,27 @@ html[data-motion="reduce"] .sc-reveal {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 10px 12px;
+  padding: 9px 10px;
+  border-radius: 9999px;
   color: #94b8b8;
   text-decoration: none !important;
   white-space: nowrap;
-  transition: none;
+  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: center bottom;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms ease,
+    background-color 180ms ease;
+  will-change: transform;
+}
+
+.sc-liquid-nav__item:hover:not(.is-active) {
+  transform: translate3d(0, -1px, 0) scale(1.06);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sc-liquid-nav__item:active {
+  transform: translate3d(0, 0, 0) scale(0.98);
 }
 
 .sc-liquid-nav__badge {
@@ -819,9 +788,9 @@ html[data-motion="reduce"] .sc-reveal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 220ms ease;
+  transform: scale(1);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 
 .sc-liquid-nav__icon svg {
@@ -830,17 +799,29 @@ html[data-motion="reduce"] .sc-reveal {
 }
 
 .sc-liquid-nav__label {
-  font-size: 0.74rem;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 500;
   letter-spacing: 0.01em;
   line-height: 1;
+  transition:
+    font-weight 160ms ease,
+    opacity 180ms ease;
+  opacity: 0.82;
 }
 
 .sc-liquid-nav__item.is-active {
+  z-index: 2;
   color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  transform: translate3d(0, -3px, 0) scale(1.13);
 }
 
 .sc-liquid-nav__item.is-active .sc-liquid-nav__icon {
-  transform: scale(1.05);
-  filter: drop-shadow(0 0 8px rgba(100, 220, 215, 0.75));
+  transform: scale(1.16);
+  filter: none;
+}
+
+.sc-liquid-nav__item.is-active .sc-liquid-nav__label {
+  font-weight: 700;
+  opacity: 1;
 }

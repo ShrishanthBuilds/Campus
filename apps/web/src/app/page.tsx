@@ -64,6 +64,18 @@ export default function HomePage() {
                   <div className="muted" style={{ fontSize: "0.85rem" }}>
                     AI-Powered Collaboration · Live Timetable, Notes &amp; Events
                   </div>
+                  <div
+                    style={{
+                      marginTop: "0.4rem",
+                      fontSize: "0.76rem",
+                      fontWeight: 400,
+                      letterSpacing: "0.14em",
+                      textTransform: "uppercase",
+                      opacity: 0.78,
+                    }}
+                  >
+                    THE BEST WAY TO PREDICT THE FUTURE IS TO INVENT IT
+                  </div>
                 </div>
               </div>
             </div>

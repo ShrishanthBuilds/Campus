@@ -282,8 +282,23 @@ export function RoleHeroBanner({
     <section className="sc-role-hero sc-enter">
       <div className="sc-role-hero__content">
         <h1 className="sc-role-hero__title">Welcome back, {cleanName || config.roleTitle}</h1>
-        <p className="sc-role-hero__line" style={{ marginTop: "0.35rem", opacity: 0.94 }}>
-          {config.tagline}
+        <p
+          className="sc-role-hero__quote"
+          style={{
+            marginTop: "1.4rem",
+            marginBottom: "0.75rem",
+            fontSize: "0.94rem",
+            fontWeight: 400,
+            letterSpacing: "0.18em",
+            textTransform: "uppercase",
+            opacity: 0.84,
+            lineHeight: 1.7,
+            maxWidth: "40rem",
+            marginLeft: "auto",
+            marginRight: "auto",
+          }}
+        >
+          THE BEST WAY TO PREDICT THE FUTURE IS TO INVENT IT
         </p>
 
         {showClassCard && slotReady ? (

@@ -2,15 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { shouldSkipMotion } from "../lib/flip";
-import {
-  createVelocityTracker,
-  pushVelocitySample,
-  resetVelocityTracker,
-  rubberBandClamp,
-  solveSpringStep,
-} from "../lib/motion-algorithms";
+import { useEffect, useRef } from "react";
 
 export interface LiquidNavItem {
   readonly href: string;
@@ -29,12 +21,12 @@ const DEFAULT_TABS: readonly LiquidNavItem[] = [
 
 function NavIcon({ href }: { readonly href: string }) {
   const props = {
-    width: 19,
-    height: 19,
+    width: 20,
+    height: 20,
     viewBox: "0 0 24 24",
     fill: "none",
     stroke: "currentColor",
-    strokeWidth: 1.5,
+    strokeWidth: 1.75,
     strokeLinecap: "round" as const,
     strokeLinejoin: "round" as const,
     "aria-hidden": true as const,
@@ -163,11 +155,9 @@ function resolveTabIndex(items: readonly LiquidNavItem[], pathname: string): num
 }
 
 /**
- * Interactive "Liquid Glass" bottom dock powered by:
- * - Closed-form analytical spring physics (position + velocity-coupled elastic stretch)
- * - Cached ResizeObserver geometry for O(1) zero-reflow pointer tracking
- * - EWMA pointer momentum tracking + hyperbolic rubber-band edge clamping
- * - Intent-aware Next.js route prefetching on hover/focus
+ * Clean, lag-free bottom navigation dock with GPU-composited active-icon zoom.
+ * The currently active route icon smoothly scales up relative to sibling icons
+ * with zero sliding droplet filter or layout thrashing.
  */
 export function LiquidGlassBottomNav({
   items = DEFAULT_TABS,
@@ -178,279 +168,36 @@ export function LiquidGlassBottomNav({
   const router = useRouter();
   const safeItems = items.length > 0 ? items : DEFAULT_TABS;
   const activeRouteIndex = resolveTabIndex(safeItems, pathname);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const targetIndex =
-    hoveredIndex !== null && hoveredIndex < safeItems.length ? hoveredIndex : activeRouteIndex;
-
-  const trackRef = useRef<HTMLDivElement>(null);
-  const dropletRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLAnchorElement>(null);
-
-  const trackMetricsRef = useRef<{ left: number; width: number }>({ left: 0, width: 0 });
-  const prefetchedHrefsRef = useRef<Set<string>>(new Set());
-  const springPosRef = useRef<number | null>(null);
-  const springVelRef = useRef(0);
-  const springTargetRef = useRef(0);
-  const lastFrameMsRef = useRef<number | null>(null);
-  const springRafRef = useRef(0);
-  const pointerActiveRef = useRef(false);
-  const lastPointerEventMsRef = useRef(0);
-  const velocityTrackerRef = useRef(createVelocityTracker(44));
-
-  const measureTrack = useCallback(() => {
-    const track = trackRef.current;
-    if (!track) return;
-    const rect = track.getBoundingClientRect();
-    trackMetricsRef.current = { left: rect.left, width: rect.width };
-  }, []);
-
-  const applyDropletTransform = useCallback(
-    (xPx: number, velocityPxSec: number) => {
-      const droplet = dropletRef.current;
-      if (!droplet) return;
-      const metrics = trackMetricsRef.current;
-      const speedNorm = Math.min(1, Math.abs(velocityPxSec) / 1400);
-      const scaleX = 1 + speedNorm * 0.13;
-      const scaleY = 1 - speedNorm * 0.06;
-      const pct =
-        metrics.width > 0
-          ? ((xPx + metrics.width / (2 * safeItems.length)) / metrics.width) * 100
-          : 50;
-
-      droplet.style.setProperty("--gx", `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`);
-      droplet.style.transform = `translate3d(${xPx.toFixed(2)}px, 0, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
-    },
-    [safeItems.length],
-  );
-
-  const stopSpringLoop = useCallback(() => {
-    if (springRafRef.current) {
-      window.cancelAnimationFrame(springRafRef.current);
-      springRafRef.current = 0;
-    }
-    lastFrameMsRef.current = null;
-  }, []);
-
-  const startSpringTo = useCallback(
-    (targetPx: number) => {
-      springTargetRef.current = targetPx;
-      if (shouldSkipMotion()) {
-        stopSpringLoop();
-        springPosRef.current = targetPx;
-        springVelRef.current = 0;
-        applyDropletTransform(targetPx, 0);
-        return;
-      }
-
-      if (springPosRef.current === null) {
-        springPosRef.current = targetPx;
-        springVelRef.current = 0;
-        applyDropletTransform(targetPx, 0);
-        return;
-      }
-
-      if (springRafRef.current) return;
-
-      const tick = (nowMs: number) => {
-        const lastMs = lastFrameMsRef.current ?? nowMs - 16.67;
-        lastFrameMsRef.current = nowMs;
-        const dt = (nowMs - lastMs) / 1000;
-
-        const next = solveSpringStep(
-          springPosRef.current ?? springTargetRef.current,
-          springTargetRef.current,
-          springVelRef.current,
-          dt,
-          { stiffness: 410, dampingRatio: 0.82 },
-        );
-
-        springPosRef.current = next.position;
-        springVelRef.current = next.velocity;
-        applyDropletTransform(next.position, next.velocity);
-
-        if (next.settled) {
-          springRafRef.current = 0;
-          lastFrameMsRef.current = null;
-        } else {
-          springRafRef.current = window.requestAnimationFrame(tick);
-        }
-      };
-
-      springRafRef.current = window.requestAnimationFrame(tick);
-    },
-    [applyDropletTransform, stopSpringLoop],
-  );
-
-  useEffect(() => {
-    measureTrack();
-    const track = trackRef.current;
-    if (!track || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      measureTrack();
-      if (!pointerActiveRef.current && trackMetricsRef.current.width > 0) {
-        const slotW = trackMetricsRef.current.width / safeItems.length;
-        const targetPx = activeRouteIndex * slotW;
-        springPosRef.current = targetPx;
-        applyDropletTransform(targetPx, 0);
-      }
-    });
-    ro.observe(track);
-    window.addEventListener("resize", measureTrack, { passive: true });
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", measureTrack);
-    };
-  }, [activeRouteIndex, applyDropletTransform, measureTrack, safeItems.length]);
 
   useEffect(() => {
     const el = activeItemRef.current;
     if (el && typeof el.scrollIntoView === "function") {
-      el.scrollIntoView({ behavior: "auto", inline: "center", block: "nearest" });
+      el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
     }
   }, [activeRouteIndex]);
 
-  useEffect(() => {
-    return () => {
-      stopSpringLoop();
-    };
-  }, [stopSpringLoop]);
-
-  useEffect(() => {
-    if (pointerActiveRef.current) return;
-    measureTrack();
-    const width = trackMetricsRef.current.width;
-    if (width > 0) {
-      const slotW = width / safeItems.length;
-      startSpringTo(activeRouteIndex * slotW);
-    } else if (dropletRef.current) {
-      dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
-    }
-  }, [activeRouteIndex, measureTrack, safeItems.length, startSpringTo]);
-
-  function prefetchRoute(href: string) {
-    if (prefetchedHrefsRef.current.has(href)) return;
-    prefetchedHrefsRef.current.add(href);
-    router.prefetch?.(href);
-  }
-
-  function handlePointerEnter(e: React.PointerEvent<HTMLDivElement>) {
-    lastPointerEventMsRef.current = performance.now();
-    measureTrack();
-    pointerActiveRef.current = true;
-    resetVelocityTracker(velocityTrackerRef.current);
-    pushVelocitySample(velocityTrackerRef.current, e.clientX, lastPointerEventMsRef.current);
-  }
-
-  function handleMouseEnter(e: React.MouseEvent<HTMLDivElement>) {
-    const now = performance.now();
-    if (now - lastPointerEventMsRef.current < 80) return;
-    measureTrack();
-    pointerActiveRef.current = true;
-    resetVelocityTracker(velocityTrackerRef.current);
-    pushVelocitySample(velocityTrackerRef.current, e.clientX, now);
-  }
-
-  function moveDropletToPointer(clientX: number) {
-    pointerActiveRef.current = true;
-    if (trackMetricsRef.current.width <= 0) {
-      measureTrack();
-    }
-    const { left, width } = trackMetricsRef.current;
-    if (width <= 0) return;
-
-    const slotW = width / safeItems.length;
-    const rawX = clientX - left - slotW * 0.5;
-    const targetPx = rubberBandClamp(rawX, 0, width - slotW, 12, 0.45);
-    const vel = pushVelocitySample(velocityTrackerRef.current, clientX, performance.now());
-
-    // Blend critically fast directly to pointer with micro velocity elastic stretch
-    stopSpringLoop();
-    springPosRef.current = targetPx;
-    springVelRef.current = vel * 0.35;
-    applyDropletTransform(targetPx, vel);
-
-    const idx = Math.min(safeItems.length - 1, Math.max(0, Math.floor((clientX - left) / slotW)));
-    setHoveredIndex((prev) => (prev === idx ? prev : idx));
-    const tab = safeItems[idx];
-    if (tab) prefetchRoute(tab.href);
-  }
-
-  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    lastPointerEventMsRef.current = performance.now();
-    moveDropletToPointer(e.clientX);
-  }
-
-  function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
-    if (performance.now() - lastPointerEventMsRef.current < 80) return;
-    moveDropletToPointer(e.clientX);
-  }
-
-  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    lastPointerEventMsRef.current = performance.now();
-    measureTrack();
-    moveDropletToPointer(e.clientX);
-  }
-
-  function handlePointerLeave() {
-    lastPointerEventMsRef.current = performance.now();
-    pointerActiveRef.current = false;
-    setHoveredIndex(null);
-    resetVelocityTracker(velocityTrackerRef.current);
-    const width = trackMetricsRef.current.width;
-    if (width > 0) {
-      const slotW = width / safeItems.length;
-      startSpringTo(activeRouteIndex * slotW);
-    } else if (dropletRef.current) {
-      dropletRef.current.style.transform = `translate3d(${activeRouteIndex * 100}%, 0, 0)`;
-    }
-  }
-
-  function handleMouseLeave() {
-    if (performance.now() - lastPointerEventMsRef.current < 80) return;
-    handlePointerLeave();
-  }
-
   return (
     <nav className="sc-liquid-nav-wrap" aria-label="Primary Navigation">
-      <div
-        className="sc-liquid-nav"
-        onPointerLeave={handlePointerLeave}
-        onMouseLeave={handleMouseLeave}
-      >
+      <div className="sc-liquid-nav">
         <div
-          ref={trackRef}
           className="sc-liquid-nav__track"
-          onPointerEnter={handlePointerEnter}
-          onMouseEnter={handleMouseEnter}
-          onPointerMove={handlePointerMove}
-          onMouseMove={handleMouseMove}
-          onPointerDown={handlePointerDown}
           style={{
             gridTemplateColumns: `repeat(${safeItems.length}, minmax(0, 1fr))`,
           }}
         >
-          <div
-            ref={dropletRef}
-            className="sc-liquid-nav__droplet"
-            style={{
-              width: `${100 / safeItems.length}%`,
-            }}
-            aria-hidden="true"
-          />
           {safeItems.map((tab, idx) => {
-            const isActive = idx === targetIndex;
+            const isActive = idx === activeRouteIndex;
             return (
               <Link
                 key={tab.href}
-                ref={idx === activeRouteIndex ? activeItemRef : undefined}
+                ref={isActive ? activeItemRef : undefined}
                 href={tab.href}
+                prefetch
+                aria-current={isActive ? "page" : undefined}
                 className={`sc-liquid-nav__item ${isActive ? "is-active" : ""}`}
-                onFocus={() => prefetchRoute(tab.href)}
-                onPointerEnter={() => prefetchRoute(tab.href)}
-                onClick={() => {
-                  pointerActiveRef.current = false;
-                  setHoveredIndex(idx);
-                }}
+                onMouseEnter={() => router.prefetch(tab.href)}
+                onFocus={() => router.prefetch(tab.href)}
               >
                 <span className="sc-liquid-nav__icon">
                   <NavIcon href={tab.href} />

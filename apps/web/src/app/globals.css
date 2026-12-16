@@ -1018,7 +1018,7 @@ html {
 
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation: none;
+  animation: none !important;
   mix-blend-mode: normal;
   opacity: 1 !important;
 }
