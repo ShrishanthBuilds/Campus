@@ -12,7 +12,7 @@ export interface LiquidNavItem {
 
 const DEFAULT_TABS: readonly LiquidNavItem[] = [
   { href: "/", label: "Home" },
-  { href: "/notes", label: "Notes" },
+  { href: "/classes", label: "Classes" },
   { href: "/timetable", label: "Timetable" },
   { href: "/profile", label: "Profile" },
   { href: "/settings", label: "Settings" },

@@ -182,7 +182,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navItems: NavItem[] = !user
     ? [
         { href: "/", label: "Home" },
-        { href: "/notes", label: "Notes" },
+        { href: "/classes", label: "Classes" },
         { href: "/timetable", label: "Timetable" },
       ]
     : user.role === "admin"

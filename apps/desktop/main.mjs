@@ -22,10 +22,8 @@ function buildAppMenu() {
       label: "SmartCampus",
       submenu: [
         { label: "Home", accelerator: "CmdOrCtrl+1", click: () => navigateTo("/") },
-        { label: "Notes", accelerator: "CmdOrCtrl+2", click: () => navigateTo("/notes") },
+        { label: "Classes", accelerator: "CmdOrCtrl+2", click: () => navigateTo("/classes") },
         { label: "Timetable", accelerator: "CmdOrCtrl+3", click: () => navigateTo("/timetable") },
-        { label: "Events", accelerator: "CmdOrCtrl+4", click: () => navigateTo("/events") },
-        { label: "AI Bot", accelerator: "CmdOrCtrl+5", click: () => navigateTo("/assistant") },
         { label: "Admin Users", click: () => navigateTo("/admin/users") },
         { type: "separator" },
         { role: "quit" },

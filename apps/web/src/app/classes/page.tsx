@@ -32,6 +32,7 @@ import {
   uploadClassTimetableFile,
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
+import { NotesWorkspace } from "../../components/NotesWorkspace";
 import { SignInButton } from "../../components/SignInButton";
 import { ClassCreateModal } from "../../components/classes/ClassCreateModal";
 import { ClassInviteQrModal } from "../../components/classes/ClassInviteQrModal";
@@ -898,9 +899,6 @@ function ClassesWorkspaceContent() {
                 <h2 className="card__title" style={{ margin: 0 }}>
                   Class Notes — {selectedClass.name}
                 </h2>
-                <Link className="btn sc-btn-primary" href="/notes">
-                  Open Full Notes Library
-                </Link>
               </div>
               {classNotes.length === 0 ? (
                 <p className="muted">No notes linked to this class yet.</p>
@@ -919,13 +917,11 @@ function ClassesWorkspaceContent() {
                           {n.moduleName ? ` · ${n.moduleName}` : ""}
                         </div>
                       </div>
-                      <Link className="btn btn--secondary" href="/notes">
-                        View
-                      </Link>
                     </div>
                   ))}
                 </div>
               )}
+              <NotesWorkspace initialBranchId={selectedClass.branchId ?? undefined} />
             </div>
           ) : activeTab === "timetable" ? (
             <div className="stack">

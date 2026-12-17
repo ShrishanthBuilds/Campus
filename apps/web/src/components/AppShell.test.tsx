@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchCurrentUser } from "../lib/api";
 import { AppShell } from "./AppShell";
 
 vi.mock("next/navigation", () => ({
@@ -34,6 +35,10 @@ vi.mock("../lib/api", () => ({
 }));
 
 describe("AppShell", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it("renders top-right Approvals, Notifications, and Profile dropdown while keeping bottom dock clean", async () => {
     render(
       <AppShell>
@@ -58,5 +63,23 @@ describe("AppShell", () => {
     expect(screen.getByRole("menuitem", { name: "Sign Out" })).toBeInTheDocument();
     expect(screen.queryByText("Registration")).not.toBeInTheDocument();
     expect(screen.getByText("Dashboard Child")).toBeInTheDocument();
+  });
+
+  it("renders Classes instead of Notes in the bottom dock for guest users", async () => {
+    vi.mocked(fetchCurrentUser).mockResolvedValueOnce({
+      ok: false,
+      error: { code: "UNAUTHORIZED", message: "Authentication required" },
+    });
+
+    render(
+      <AppShell>
+        <div>Guest Child</div>
+      </AppShell>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Classes" })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("link", { name: "Notes" })).not.toBeInTheDocument();
   });
 });

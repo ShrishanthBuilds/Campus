@@ -109,10 +109,10 @@ export default function HomePage() {
           <TiltCard className="card stack sc-hover-lift">
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <h2 className="card__title" style={{ margin: 0 }}>
-                Demo Notes &amp; Events
+                Demo Classes &amp; Events
               </h2>
-              <Link className="sc-text-btn" href="/notes">
-                Notes →
+              <Link className="sc-text-btn" href="/classes">
+                Classes →
               </Link>
             </div>
             {DEMO_NOTES.slice(0, 1).map((n) => (
