@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, ChevronDown } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -17,6 +18,7 @@ import { EnsureQueryProvider, queryKeys } from "../lib/query-client";
 import { resolveNotificationHref } from "../lib/notification-nav";
 import { CosmicDotCanvas } from "./CosmicDotCanvas";
 import { LiquidGlassBottomNav } from "./LiquidGlassBottomNav";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { RouteTransitionStage } from "./RouteTransitionStage";
 import { SplashIntro } from "./SplashIntro";
 import { ThemeWaveTransition } from "./ThemeWaveTransition";
@@ -71,8 +73,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
-  const notifMenuRef = useRef<HTMLDivElement>(null);
-  const profileMenuRef = useRef<HTMLDivElement>(null);
+  const appLayoutRef = useRef<HTMLDivElement>(null);
   const prevRoleRef = useRef<string | null>(null);
   const lastPointerWaveMsRef = useRef(0);
 
@@ -168,29 +169,24 @@ function AppShellInner({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   useEffect(() => {
-    if (!profileMenuOpen && !notifMenuOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
-        setProfileMenuOpen(false);
-      }
-      if (notifMenuRef.current && !notifMenuRef.current.contains(target)) {
-        setNotifMenuOpen(false);
-      }
+    const el = appLayoutRef.current;
+    if (!el) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      lastPointerWaveMsRef.current = performance.now();
+      triggerControlWave(e.target, e.clientX, e.clientY);
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setProfileMenuOpen(false);
-        setNotifMenuOpen(false);
-      }
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0 || performance.now() - lastPointerWaveMsRef.current < 80) return;
+      triggerControlWave(e.target, e.clientX, e.clientY);
     };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKeyDown);
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("mousedown", onMouseDown);
     return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKeyDown);
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("mousedown", onMouseDown);
     };
-  }, [profileMenuOpen, notifMenuOpen]);
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -257,15 +253,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
   }, [queryClient]);
-
-  function toggleNotifMenu() {
-    const nextOpen = !notifMenuOpen;
-    setProfileMenuOpen(false);
-    setNotifMenuOpen(nextOpen);
-    if (nextOpen && user && !user.id.startsWith("preview-")) {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications(false, 100) });
-    }
-  }
 
   async function handleNotificationClick(n: NotificationDto) {
     setNotifMenuOpen(false);
@@ -335,20 +322,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
       <span
         aria-label="Verified teacher"
         title="Verified Teacher"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: "16px",
-          height: "16px",
-          borderRadius: "999px",
-          background: "#1d9bf0",
-          color: "#ffffff",
-          fontSize: "10px",
-          fontWeight: 800,
-          marginLeft: "5px",
-          verticalAlign: "middle",
-        }}
+        className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#1d9bf0] align-middle text-[10px] font-extrabold text-white"
       >
         ✓
       </span>
@@ -364,47 +338,21 @@ function AppShellInner({ children }: { children: ReactNode }) {
     }
   }
 
-  function handleLayoutPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.button !== 0) return;
-    lastPointerWaveMsRef.current = performance.now();
-    triggerControlWave(e.target, e.clientX, e.clientY);
-  }
-
-  function handleLayoutMouseDown(e: React.MouseEvent<HTMLDivElement>) {
-    if (e.button !== 0 || performance.now() - lastPointerWaveMsRef.current < 80) return;
-    triggerControlWave(e.target, e.clientX, e.clientY);
-  }
-
   return (
-    <div
-      className="app-layout"
-      onPointerDown={handleLayoutPointerDown}
-      onMouseDown={handleLayoutMouseDown}
-    >
+    <div ref={appLayoutRef} className="app-layout">
       <div className="sc-global-cosmic-bg" aria-hidden="true">
         <CosmicDotCanvas count={260} className="sc-global-cosmic-bg__scene" />
       </div>
       <SplashIntro />
       <ThemeWaveTransition />
 
-      <main className="app-main sc-stage" style={{ width: "100%" }}>
+      <main className="app-main sc-stage w-full">
         <header className="sc-topbar sc-glass">
-          <div
-            className="sc-topbar__title"
-            style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}
-          >
+          <div className="sc-topbar__title flex items-center gap-3">
             <Link
               href="/"
               title="Campus — AI-Powered Collaboration"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.55rem",
-                textDecoration: "none",
-                color: "inherit",
-                fontWeight: 700,
-                fontSize: "1.02rem",
-              }}
+              className="inline-flex items-center gap-2 text-[1.02rem] font-bold text-inherit no-underline"
             >
               <Image
                 src="/images/logo-mark.png"
@@ -412,7 +360,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
                 width={30}
                 height={30}
                 priority
-                style={{ objectFit: "cover", borderRadius: "8px", flexShrink: 0 }}
+                className="shrink-0 rounded-lg object-cover"
               />
               <span>Campus</span>
             </Link>
@@ -427,333 +375,167 @@ function AppShellInner({ children }: { children: ReactNode }) {
               )
             ) : null}
           </div>
-          <div
-            className="sc-topbar__actions"
-            style={{ flexDirection: "column", alignItems: "flex-end", gap: "0.35rem" }}
-          >
+          <div className="sc-topbar__actions flex-col items-end gap-1.5">
             {user ? (
               <>
-                <div
-                  className="row"
-                  style={{ alignItems: "center", gap: "0.5rem", position: "relative" }}
-                >
+                <div className="row relative items-center gap-2">
                   {(user.role === "teacher" || user.role === "admin") && (
                     <Link
                       href="/approvals"
-                      className="btn btn--secondary"
-                      style={{
-                        minHeight: "34px",
-                        padding: "0.3rem 0.75rem",
-                        fontSize: "0.82rem",
-                      }}
+                      className="btn btn--secondary min-h-[34px] px-3 py-1 text-[0.82rem]"
                     >
                       Approvals
                     </Link>
                   )}
 
-                  <div ref={notifMenuRef} style={{ position: "relative" }}>
-                    <button
-                      type="button"
-                      aria-label="Notifications"
-                      aria-haspopup="dialog"
-                      aria-expanded={notifMenuOpen}
-                      onClick={() => void toggleNotifMenu()}
-                      className="btn btn--secondary"
-                      style={{
-                        minHeight: "34px",
-                        padding: "0.3rem 0.65rem",
-                        fontSize: "0.82rem",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.35rem",
-                      }}
-                    >
-                      <svg
-                        width={16}
-                        height={16}
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={1.8}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-                        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                      </svg>
-                      {unreadCount > 0 ? (
-                        <span
-                          className="badge badge--ok"
-                          style={{
-                            minHeight: "18px",
-                            padding: "0 6px",
-                            fontSize: "0.7rem",
-                            borderRadius: "999px",
-                          }}
-                        >
-                          {unreadCount}
-                        </span>
-                      ) : null}
-                    </button>
-
-                    {notifMenuOpen && (
-                      <div
-                        role="dialog"
+                  <Popover
+                    open={notifMenuOpen}
+                    onOpenChange={(nextOpen) => {
+                      setProfileMenuOpen(false);
+                      setNotifMenuOpen(nextOpen);
+                      if (nextOpen && user && !user.id.startsWith("preview-")) {
+                        void queryClient.invalidateQueries({
+                          queryKey: queryKeys.notifications(false, 100),
+                        });
+                      }
+                    }}
+                  >
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
                         aria-label="Notifications"
-                        className="card stack sc-enter"
-                        style={{
-                          position: "absolute",
-                          right: 0,
-                          top: "calc(100% + 8px)",
-                          width: "min(360px, calc(100vw - 1.5rem))",
-                          maxHeight: "420px",
-                          padding: "0.75rem",
-                          gap: "0.55rem",
-                          zIndex: 80,
-                          backdropFilter: "blur(18px)",
-                          transformOrigin: "top right",
-                          boxShadow: "0 18px 42px rgba(2, 6, 23, 0.22)",
-                        }}
+                        className="btn btn--secondary inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1 text-xs"
                       >
-                        <div
-                          className="row"
-                          style={{
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: "0.4rem",
-                            paddingBottom: "0.35rem",
-                            borderBottom: "1px solid var(--border)",
-                          }}
-                        >
-                          <strong style={{ fontSize: "0.88rem" }}>
-                            Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
-                          </strong>
-                          <span className="muted" style={{ fontSize: "0.72rem" }}>
-                            Click to open
+                        <Bell className="h-4 w-4" aria-hidden="true" />
+                        {unreadCount > 0 ? (
+                          <span className="badge badge--ok min-h-[18px] rounded-full px-1.5 text-[0.7rem]">
+                            {unreadCount}
                           </span>
-                        </div>
-
-                        <div
-                          className="stack"
-                          style={{
-                            gap: "0.4rem",
-                            overflowY: "auto",
-                            maxHeight: "330px",
-                            paddingRight: "0.15rem",
-                          }}
-                        >
-                          {notifLoading ? (
-                            <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
-                              Loading notifications...
-                            </p>
-                          ) : recentNotifications.length === 0 ? (
-                            <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
-                              No notifications right now.
-                            </p>
-                          ) : (
-                            recentNotifications.map((n) => (
-                              <button
-                                key={n.id}
-                                type="button"
-                                className="list-item"
-                                onClick={() => void handleNotificationClick(n)}
-                                style={{
-                                  width: "100%",
-                                  textAlign: "left",
-                                  cursor: "pointer",
-                                  padding: "0.52rem 0.62rem",
-                                  gap: "0.22rem",
-                                  fontSize: "0.78rem",
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  borderColor:
-                                    n.readAt === null
-                                      ? "rgba(20, 184, 166, 0.45)"
-                                      : "var(--border)",
-                                  background:
-                                    n.readAt === null ? "rgba(20, 184, 166, 0.08)" : undefined,
-                                }}
-                              >
-                                <div
-                                  className="row"
-                                  style={{
-                                    justifyContent: "space-between",
-                                    alignItems: "center",
-                                    gap: "0.4rem",
-                                    width: "100%",
-                                  }}
-                                >
-                                  <strong
-                                    style={{
-                                      fontSize: "0.8rem",
-                                      overflow: "hidden",
-                                      textOverflow: "ellipsis",
-                                      whiteSpace: "nowrap",
-                                    }}
-                                  >
-                                    {n.title}
-                                  </strong>
-                                  {n.readAt === null ? (
-                                    <span
-                                      aria-label="Unread"
-                                      style={{
-                                        width: "8px",
-                                        height: "8px",
-                                        borderRadius: "999px",
-                                        background: "#14b8a6",
-                                        flexShrink: 0,
-                                      }}
-                                    />
-                                  ) : null}
-                                </div>
-                                <div
-                                  className="muted"
-                                  style={{
-                                    fontSize: "0.74rem",
-                                    lineHeight: 1.35,
-                                    display: "-webkit-box",
-                                    WebkitLineClamp: 2,
-                                    WebkitBoxOrient: "vertical",
-                                    overflow: "hidden",
-                                  }}
-                                >
-                                  {n.body}
-                                </div>
-                                <span
-                                  className="muted"
-                                  style={{ fontSize: "0.68rem", opacity: 0.78 }}
-                                >
-                                  {new Date(n.createdAt).toLocaleString()}
-                                </span>
-                              </button>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div ref={profileMenuRef} style={{ position: "relative" }}>
-                    <button
-                      type="button"
-                      aria-haspopup="menu"
-                      aria-expanded={profileMenuOpen}
-                      onClick={() => {
-                        setNotifMenuOpen(false);
-                        setProfileMenuOpen((v) => !v);
-                      }}
-                      className="btn btn--secondary"
-                      style={{
-                        minHeight: "34px",
-                        padding: "0.25rem 0.6rem 0.25rem 0.35rem",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.45rem",
-                        borderRadius: "999px",
-                      }}
+                        ) : null}
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      role="dialog"
+                      aria-label="Notifications"
+                      className="w-[min(360px,calc(100vw-1.5rem))] max-h-[420px] p-3 gap-2"
                     >
-                      {user.photoUrl ? (
-                        <Image
-                          src={user.photoUrl}
-                          alt={user.name}
-                          width={26}
-                          height={26}
-                          unoptimized
-                          referrerPolicy="no-referrer"
-                          style={{
-                            borderRadius: "999px",
-                            objectFit: "cover",
-                            border: "1px solid var(--border)",
-                          }}
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          style={{
-                            width: "26px",
-                            height: "26px",
-                            borderRadius: "999px",
-                            background: "linear-gradient(135deg, #4f46e5, #0ea5e9)",
-                            color: "#fff",
-                            fontSize: "0.76rem",
-                            fontWeight: 700,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                        >
-                          {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
-                      <span style={{ fontSize: "0.84rem", fontWeight: 600 }}>
-                        {user.name || user.email}
-                      </span>
-                      <span aria-hidden="true" style={{ fontSize: "0.75rem", opacity: 0.85 }}>
-                        ▾
-                      </span>
-                    </button>
-
-                    {profileMenuOpen && (
-                      <div
-                        role="menu"
-                        className="card stack sc-enter"
-                        style={{
-                          position: "absolute",
-                          right: 0,
-                          top: "calc(100% + 8px)",
-                          minWidth: "190px",
-                          padding: "0.45rem",
-                          gap: "0.25rem",
-                          zIndex: 80,
-                          backdropFilter: "blur(16px)",
-                          transformOrigin: "top right",
-                        }}
-                      >
-                        <Link
-                          role="menuitem"
-                          href="/profile"
-                          className="btn btn--ghost"
-                          style={{ justifyContent: "flex-start", width: "100%" }}
-                          onClick={() => setProfileMenuOpen(false)}
-                        >
-                          Profile
-                        </Link>
-                        <Link
-                          role="menuitem"
-                          href="/settings"
-                          className="btn btn--ghost"
-                          style={{ justifyContent: "flex-start", width: "100%" }}
-                          onClick={() => setProfileMenuOpen(false)}
-                        >
-                          Settings
-                        </Link>
-                        <hr
-                          style={{
-                            border: "none",
-                            borderTop: "1px solid var(--border)",
-                            margin: "0.2rem 0",
-                          }}
-                        />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="btn btn--danger"
-                          style={{ justifyContent: "flex-start", width: "100%" }}
-                          onClick={handleSignOut}
-                        >
-                          Sign Out
-                        </button>
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--border)]">
+                        <strong className="text-sm">
+                          Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
+                        </strong>
+                        <span className="muted text-xs">Click to open</span>
                       </div>
-                    )}
-                  </div>
+
+                      <div className="stack gap-1.5 overflow-y-auto max-h-[330px] pr-0.5">
+                        {notifLoading ? (
+                          <p className="muted m-0 text-xs">Loading notifications...</p>
+                        ) : recentNotifications.length === 0 ? (
+                          <p className="muted m-0 text-xs">No notifications right now.</p>
+                        ) : (
+                          recentNotifications.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              className={`list-item flex flex-col w-full text-left cursor-pointer px-2.5 py-2 gap-1 text-xs ${
+                                n.readAt === null
+                                  ? "border-teal-500/45 bg-teal-500/10"
+                                  : "border-[var(--border)]"
+                              }`}
+                              onClick={() => void handleNotificationClick(n)}
+                            >
+                              <div className="flex items-center justify-between gap-1.5 w-full">
+                                <strong className="text-xs truncate">{n.title}</strong>
+                                {n.readAt === null ? (
+                                  <span
+                                    aria-label="Unread"
+                                    className="h-2 w-2 rounded-full bg-teal-500 shrink-0"
+                                  />
+                                ) : null}
+                              </div>
+                              <div className="muted text-[0.74rem] leading-snug line-clamp-2">
+                                {n.body}
+                              </div>
+                              <span className="muted text-[0.68rem] opacity-80">
+                                {new Date(n.createdAt).toLocaleString()}
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+
+                  <Popover
+                    open={profileMenuOpen}
+                    onOpenChange={(nextOpen) => {
+                      setNotifMenuOpen(false);
+                      setProfileMenuOpen(nextOpen);
+                    }}
+                  >
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-haspopup="menu"
+                        className="btn btn--secondary inline-flex min-h-9 items-center gap-2 rounded-full py-1 pl-1.5 pr-2.5"
+                      >
+                        {user.photoUrl ? (
+                          <Image
+                            src={user.photoUrl}
+                            alt={user.name}
+                            width={26}
+                            height={26}
+                            unoptimized
+                            referrerPolicy="no-referrer"
+                            className="rounded-full object-cover border border-[var(--border)]"
+                          />
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="sc-avatar-fallback inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-xs font-bold"
+                          >
+                            {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="text-[0.84rem] font-semibold">
+                          {user.name || user.email}
+                        </span>
+                        <ChevronDown className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent role="menu" className="w-[196px] p-2 gap-1">
+                      <Link
+                        role="menuitem"
+                        href="/profile"
+                        className="btn btn--ghost justify-start w-full"
+                        onClick={() => setProfileMenuOpen(false)}
+                      >
+                        Profile
+                      </Link>
+                      <Link
+                        role="menuitem"
+                        href="/settings"
+                        className="btn btn--ghost justify-start w-full"
+                        onClick={() => setProfileMenuOpen(false)}
+                      >
+                        Settings
+                      </Link>
+                      <hr className="my-1 border-0 border-t border-[var(--border)]" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="btn btn--danger justify-start w-full"
+                        onClick={handleSignOut}
+                      >
+                        Sign Out
+                      </button>
+                    </PopoverContent>
+                  </Popover>
                 </div>
               </>
             ) : (
               <Link
                 href="/signin"
-                className="btn sc-btn-primary"
-                style={{ minHeight: "36px", padding: "0.35rem 1rem", fontSize: "0.86rem" }}
+                className="btn sc-btn-primary min-h-9 px-4 py-1.5 text-[0.86rem]"
               >
                 Sign In
               </Link>
@@ -763,24 +545,14 @@ function AppShellInner({ children }: { children: ReactNode }) {
         {updateAvailable && (
           <div
             role="status"
-            className="card row"
-            style={{
-              margin: "0.75rem auto 0",
-              maxWidth: "min(960px, calc(100% - 1.5rem))",
-              padding: "0.55rem 0.9rem",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "0.75rem",
-              borderColor: "rgba(45, 212, 191, 0.45)",
-            }}
+            className="card row mx-auto mt-3 max-w-[min(960px,calc(100%-1.5rem))] items-center justify-between gap-3 border-teal-400/45 px-3.5 py-2"
           >
-            <span style={{ fontSize: "0.84rem" }}>
+            <span className="text-[0.84rem]">
               A new Campus update was deployed. Reload to load the latest assets.
             </span>
             <button
               type="button"
-              className="btn sc-btn-primary"
-              style={{ minHeight: "32px", padding: "0.25rem 0.75rem", fontSize: "0.8rem" }}
+              className="btn sc-btn-primary min-h-8 px-3 py-1 text-[0.8rem]"
               onClick={() => window.location.reload()}
             >
               Reload now

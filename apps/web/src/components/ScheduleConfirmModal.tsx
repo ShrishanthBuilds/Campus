@@ -1,6 +1,6 @@
 "use client";
 
-import { createPortal } from "react-dom";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 
 export interface ScheduleConfirmItem {
   readonly day: string;
@@ -32,82 +32,58 @@ export function ScheduleConfirmModal({
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 }) {
-  const modal = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(5, 8, 22, 0.82)",
-        backdropFilter: "blur(8px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-        zIndex: 10000,
-      }}
-    >
-      <div
-        className="card stack sc-enter"
-        style={{ width: "min(540px, 100%)", maxHeight: "86vh", overflowY: "auto", gap: "12px" }}
-      >
-        <div
-          className="row"
-          style={{ justifyContent: "space-between", alignItems: "center", gap: "8px" }}
-        >
-          <div className="row" style={{ alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            <h2 className="card__title" style={{ margin: 0 }}>
-              {title}
-            </h2>
+  return (
+    <Dialog open onOpenChange={(open) => (!open && !busy ? onCancel() : undefined)}>
+      <DialogContent aria-label={title}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <DialogTitle className="card__title m-0">{title}</DialogTitle>
             {aiPowered ? <span className="badge badge--ok">{aiBadgeLabel}</span> : null}
           </div>
-          <button type="button" className="btn btn--secondary" disabled={busy} onClick={onCancel}>
+          <button
+            type="button"
+            className="btn btn--secondary min-h-10"
+            disabled={busy}
+            onClick={onCancel}
+          >
             Close
           </button>
         </div>
 
-        <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
-          {summary}
-        </p>
+        <DialogDescription className="muted m-0 text-sm">{summary}</DialogDescription>
 
         {conflicts.length > 0 && (
-          <div className="list-item stack" style={{ borderColor: "rgba(245, 158, 11, 0.45)" }}>
-            <strong style={{ fontSize: "0.82rem" }}>
-              Skipped overlapping slots ({conflicts.length})
-            </strong>
-            <div className="muted" style={{ fontSize: "0.78rem" }}>
-              {conflicts.slice(0, 5).join(" · ")}
-            </div>
+          <div className="list-item stack border-amber-500/45">
+            <strong className="text-xs">Skipped overlapping slots ({conflicts.length})</strong>
+            <div className="muted text-xs">{conflicts.slice(0, 5).join(" · ")}</div>
           </div>
         )}
 
-        <div className="stack" style={{ gap: "6px", maxHeight: "260px", overflowY: "auto" }}>
+        <div className="stack max-h-[260px] gap-1.5 overflow-y-auto">
           {items.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>
+            <p className="muted m-0">
               No period entries detected. Try a clearer photo or add periods manually.
             </p>
           ) : (
             items.map((item, idx) => (
               <div
                 key={`${item.day}-${item.timeSlot}-${idx}`}
-                className="list-item row"
-                style={{ justifyContent: "space-between", alignItems: "center", gap: "8px" }}
+                className="list-item flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 text-xs"
               >
                 <div>
-                  <strong style={{ fontSize: "0.86rem" }}>{item.title}</strong>
-                  <div className="muted" style={{ fontSize: "0.78rem" }}>
+                  <strong>{item.title}</strong>
+                  <div className="muted text-[0.76rem]">
                     {item.day} · {item.timeSlot}
                     {item.subtitle ? ` · ${item.subtitle}` : ""}
                   </div>
                 </div>
+                <span className="badge badge--pending">Ready</span>
               </div>
             ))
           )}
         </div>
 
-        <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+        <div className="mt-1 flex justify-end gap-2">
           <button type="button" className="btn btn--secondary" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
@@ -120,9 +96,7 @@ export function ScheduleConfirmModal({
             {busy ? "Applying…" : confirmLabel}
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
-
-  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }

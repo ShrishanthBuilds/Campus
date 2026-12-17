@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { createPortal } from "react-dom";
 import type {
   AcademicCatalogPayload,
   ClassJoinLogDto,
@@ -17,6 +16,7 @@ import {
   removeClassMember,
   updateClassRoom,
 } from "../../lib/api";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { resizeLogoToDataUrl } from "./ClassCreateModal";
 
 export function ClassSettingsModal({
@@ -157,31 +157,23 @@ export function ClassSettingsModal({
     await onDeleted();
   }
 
-  const modal = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Class Settings and Members"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(5, 8, 22, 0.84)",
-        backdropFilter: "blur(8px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-        zIndex: 10000,
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
     >
-      <div
-        className="card stack sc-enter"
-        style={{ width: "min(680px, 100%)", maxHeight: "90vh", overflowY: "auto" }}
-      >
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <h2 className="card__title" style={{ margin: 0 }}>
-            Class Info, Permissions &amp; Members
-          </h2>
+      <DialogContent className="max-w-[680px] max-h-[90vh]">
+        <div className="row items-center justify-between">
+          <div>
+            <DialogTitle className="card__title m-0">
+              Class Info, Permissions &amp; Members
+            </DialogTitle>
+            <DialogDescription className="muted m-0 mt-0.5 text-xs">
+              Manage {cls.name} details, roles, permissions, and join history.
+            </DialogDescription>
+          </div>
           <button type="button" className="btn btn--secondary" onClick={onClose}>
             Close
           </button>
@@ -192,44 +184,27 @@ export function ClassSettingsModal({
 
         {canEditInfo && (
           <form className="stack" onSubmit={(e) => void handleSaveSettings(e)}>
-            <div className="row" style={{ gap: "12px", alignItems: "center" }}>
+            <div className="row items-center gap-3">
               {logoUrl ? (
                 <img
                   src={logoUrl}
                   alt={name}
                   width={56}
                   height={56}
-                  style={{
-                    borderRadius: "14px",
-                    objectFit: "cover",
-                    border: "1px solid var(--border)",
-                  }}
+                  className="h-14 w-14 rounded-[14px] border border-[var(--border)] object-cover"
                 />
               ) : (
-                <div
-                  style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: "14px",
-                    background: "linear-gradient(135deg, #0ea5e9, #6366f1)",
-                    color: "#fff",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 700,
-                    fontSize: "1.1rem",
-                  }}
-                >
+                <div className="sc-avatar-fallback inline-flex h-14 w-14 items-center justify-center rounded-[14px] text-[1.1rem] font-bold">
                   {name.slice(0, 2).toUpperCase()}
                 </div>
               )}
-              <div className="row" style={{ gap: "8px" }}>
-                <label className="btn btn--secondary" style={{ cursor: "pointer" }}>
+              <div className="row gap-2">
+                <label className="btn btn--secondary cursor-pointer">
                   Change Logo
                   <input
                     type="file"
                     accept="image/*"
-                    style={{ display: "none" }}
+                    className="hidden"
                     onChange={(e) => void handleLogoChange(e)}
                   />
                 </label>
@@ -299,7 +274,7 @@ export function ClassSettingsModal({
             )}
 
             {isTeacher && (
-              <div className="list-item stack" style={{ gap: "8px" }}>
+              <div className="list-item stack gap-2">
                 <strong>Group Permissions</strong>
                 <div className="grid-2">
                   <label className="sc-field">
@@ -342,7 +317,7 @@ export function ClassSettingsModal({
               </div>
             )}
 
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <div className="row items-center justify-between">
               {isTeacher ? (
                 <button
                   type="button"
@@ -363,12 +338,12 @@ export function ClassSettingsModal({
         )}
 
         {confirmDeleteClass && (
-          <div className="list-item stack" style={{ borderColor: "rgba(239,68,68,0.5)" }}>
+          <div className="list-item stack border-red-500/50">
             <strong>Delete &ldquo;{cls.name}&rdquo; permanently?</strong>
-            <p className="muted" style={{ margin: 0, fontSize: "0.82rem" }}>
+            <p className="muted m-0 text-[0.82rem]">
               This deletes the class group, invite codes, chat messages, and memberships.
             </p>
-            <div className="row" style={{ gap: "8px", justifyContent: "flex-end" }}>
+            <div className="row justify-end gap-2">
               <button
                 type="button"
                 className="btn btn--secondary"
@@ -389,19 +364,13 @@ export function ClassSettingsModal({
           </div>
         )}
 
-        <div className="stack" style={{ gap: "8px" }}>
+        <div className="stack gap-2">
           <strong>Teachers ({cls.teachers.length})</strong>
           {cls.teachers.map((t) => (
-            <div
-              key={t.id}
-              className="list-item row"
-              style={{ justifyContent: "space-between", alignItems: "center" }}
-            >
+            <div key={t.id} className="list-item row items-center justify-between">
               <div>
                 <strong>{t.displayName}</strong>
-                <div className="muted" style={{ fontSize: "0.78rem" }}>
-                  {t.email}
-                </div>
+                <div className="muted text-[0.78rem]">{t.email}</div>
               </div>
               <span className="badge badge--ok">{t.isOwner ? "Creator" : "Co-Teacher"}</span>
             </div>
@@ -409,37 +378,29 @@ export function ClassSettingsModal({
         </div>
 
         {isTeacher && (
-          <div className="stack" style={{ gap: "8px" }}>
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <div className="stack gap-2">
+            <div className="row items-center justify-between">
               <strong>Students in Class ({cls.classMembers.length})</strong>
-              <span className="muted" style={{ fontSize: "0.78rem" }}>
+              <span className="muted text-[0.78rem]">
                 Only a teacher can appoint an enrolled student as CR
               </span>
             </div>
             {cls.classMembers.length === 0 ? (
-              <p className="muted" style={{ margin: 0 }}>
+              <p className="muted m-0">
                 No students have joined yet. Share the Student Invite Link or QR code!
               </p>
             ) : (
               cls.classMembers.map((m) => (
                 <div
                   key={m.id}
-                  className="list-item row"
-                  style={{
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "8px",
-                    flexWrap: "wrap",
-                  }}
+                  className="list-item row flex-wrap items-center justify-between gap-2"
                 >
                   <div>
                     <strong>{m.name}</strong>{" "}
                     {m.isCr ? <span className="badge badge--ok">CR</span> : null}
-                    <div className="muted" style={{ fontSize: "0.78rem" }}>
-                      {m.email}
-                    </div>
+                    <div className="muted text-[0.78rem]">{m.email}</div>
                   </div>
-                  <div className="row" style={{ gap: "6px" }}>
+                  <div className="row gap-1.5">
                     {m.isCr ? (
                       <button
                         type="button"
@@ -475,12 +436,12 @@ export function ClassSettingsModal({
         )}
 
         {isTeacher && joinLogs.length > 0 && (
-          <div className="stack" style={{ gap: "6px" }}>
+          <div className="stack gap-1.5">
             <strong>Recent Join Logs</strong>
             {joinLogs.slice(0, 15).map((log) => (
-              <div key={log.id} className="list-item" style={{ fontSize: "0.84rem" }}>
+              <div key={log.id} className="list-item text-[0.84rem]">
                 <div>{log.summary}</div>
-                <div className="muted" style={{ fontSize: "0.74rem" }}>
+                <div className="muted text-[0.74rem]">
                   {new Date(log.joinedAt).toLocaleString()}
                 </div>
               </div>
@@ -489,13 +450,13 @@ export function ClassSettingsModal({
         )}
 
         {confirmRemove && (
-          <div className="list-item stack" style={{ borderColor: "rgba(239,68,68,0.45)" }}>
+          <div className="list-item stack border-red-500/45">
             <strong>Remove {confirmRemove.name} from this class?</strong>
-            <p className="muted" style={{ margin: 0, fontSize: "0.82rem" }}>
+            <p className="muted m-0 text-[0.82rem]">
               Only their membership in &ldquo;{cls.name}&rdquo; will be removed. Their user account
               stays active.
             </p>
-            <div className="row" style={{ gap: "8px", justifyContent: "flex-end" }}>
+            <div className="row justify-end gap-2">
               <button
                 type="button"
                 className="btn btn--secondary"
@@ -513,9 +474,7 @@ export function ClassSettingsModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
-
-  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }

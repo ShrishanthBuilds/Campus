@@ -7,6 +7,7 @@
  * and the Flutter app (apps/mobile) with `flutter analyze`.
  */
 import js from "@eslint/js";
+import jsxA11y from "eslint-plugin-jsx-a11y";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -42,6 +43,21 @@ export default tseslint.config(
       ],
       eqeqeq: ["error", "always"],
       "no-console": "off",
+    },
+  },
+  {
+    files: ["apps/web/src/**/*.tsx"],
+    plugins: {
+      "jsx-a11y": jsxA11y,
+    },
+    rules: {
+      "jsx-a11y/alt-text": "error",
+      "jsx-a11y/aria-props": "error",
+      "jsx-a11y/aria-role": "error",
+      "jsx-a11y/role-has-required-aria-props": "error",
+      "jsx-a11y/no-redundant-roles": "warn",
+      "jsx-a11y/click-events-have-key-events": "warn",
+      "jsx-a11y/no-static-element-interactions": "warn",
     },
   },
   {

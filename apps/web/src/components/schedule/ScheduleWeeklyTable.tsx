@@ -95,39 +95,34 @@ export function ScheduleWeeklyTable({
                       }}
                     >
                       {cell ? (
-                        <div
+                        <button
+                          type="button"
                           onClick={() => onSelectSlot(day, slot)}
-                          className={isAnimating ? "sc-cell-apply-enter" : undefined}
+                          className={`w-full text-left rounded-lg px-2.5 py-2 transition-opacity ${canEdit ? "cursor-pointer hover:opacity-95" : "cursor-default"} ${isAnimating ? "sc-cell-apply-enter" : ""}`}
                           style={{
-                            padding: "0.45rem 0.55rem",
-                            borderRadius: "8px",
                             background: getSubjectTint(cell.subject).bg,
                             border: `1px solid ${getSubjectTint(cell.subject).border}`,
-                            cursor: canEdit ? "pointer" : "default",
+                            color: "inherit",
                           }}
                         >
                           {isTeacher ? (
                             <>
-                              <div style={{ fontWeight: 700 }}>{cell.teacher}</div>
-                              <div style={{ fontSize: "0.8rem", marginTop: "2px" }}>
-                                {cell.subject}
-                              </div>
+                              <div className="font-bold">{cell.teacher}</div>
+                              <div className="mt-0.5 text-xs">{cell.subject}</div>
                               {cell.room ? (
-                                <div className="muted" style={{ fontSize: "0.74rem" }}>
-                                  {cell.room}
-                                </div>
+                                <div className="muted text-[0.74rem]">{cell.room}</div>
                               ) : null}
                             </>
                           ) : (
                             <>
-                              <div style={{ fontWeight: 600 }}>{cell.subject}</div>
-                              <div className="muted" style={{ fontSize: "0.76rem" }}>
+                              <div className="font-semibold">{cell.subject}</div>
+                              <div className="muted text-xs">
                                 {cell.teacher}
                                 {cell.room ? ` · ${cell.room}` : ""}
                               </div>
                             </>
                           )}
-                        </div>
+                        </button>
                       ) : canEdit ? (
                         <button
                           type="button"

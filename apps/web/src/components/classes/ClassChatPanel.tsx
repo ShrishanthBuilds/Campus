@@ -1,8 +1,10 @@
 "use client";
 
 import Image from "next/image";
+import { Paperclip } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { ClassMessageDto, ClassRoomDto } from "@smartcampus/contracts";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 
 export interface ChatAttachmentDraft {
   readonly name: string;
@@ -85,21 +87,14 @@ export function ClassChatPanel({
     <>
       <div
         ref={messagesScrollRef}
-        className="stack"
-        style={{
-          flex: 1,
-          overflowY: "auto",
-          maxHeight: "52vh",
-          gap: "10px",
-          paddingRight: "4px",
-        }}
+        className="stack max-h-[52vh] flex-1 gap-2.5 overflow-y-auto pr-1"
       >
         {loadingMessages ? (
           <p className="muted">Loading class messages…</p>
         ) : messages.length === 0 ? (
-          <div className="list-item" style={{ textAlign: "center", padding: "32px 16px" }}>
+          <div className="list-item px-4 py-8 text-center">
             <strong>Welcome to {selectedClass.name}</strong>
-            <p className="muted" style={{ margin: "6px 0 0", fontSize: "0.86rem" }}>
+            <p className="muted m-0 mt-1.5 text-[0.86rem]">
               {selectedClass.description ||
                 "Send announcements, notes, and class discussions right here."}
             </p>
@@ -110,24 +105,15 @@ export function ClassChatPanel({
             return (
               <div
                 key={msg.id}
-                style={{
-                  alignSelf: isMine ? "flex-end" : "flex-start",
-                  maxWidth: "78%",
-                  padding: "10px 13px",
-                  borderRadius: isMine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
-                  background: isMine ? "rgba(14, 165, 233, 0.22)" : "rgba(255, 255, 255, 0.06)",
-                  border: "1px solid var(--border)",
-                }}
+                className={`max-w-[78%] border border-[var(--border)] px-3.5 py-2.5 ${
+                  isMine
+                    ? "self-end rounded-[14px_14px_4px_14px] bg-sky-500/20"
+                    : "self-start rounded-[14px_14px_14px_4px] bg-white/5"
+                }`}
               >
-                <div
-                  className="row"
-                  style={{ gap: "6px", alignItems: "center", marginBottom: "4px" }}
-                >
-                  <strong style={{ fontSize: "0.8rem" }}>{isMine ? "You" : msg.senderName}</strong>
-                  <span
-                    className="badge badge--pending"
-                    style={{ fontSize: "0.68rem", minHeight: "18px", padding: "0 6px" }}
-                  >
+                <div className="row mb-1 items-center gap-1.5">
+                  <strong className="text-[0.8rem]">{isMine ? "You" : msg.senderName}</strong>
+                  <span className="badge badge--pending min-h-[18px] px-1.5 text-[0.68rem]">
                     {msg.senderRole.toUpperCase()}
                   </span>
                 </div>
@@ -139,32 +125,20 @@ export function ClassChatPanel({
                       width={240}
                       height={180}
                       unoptimized
-                      style={{
-                        maxWidth: "240px",
-                        maxHeight: "180px",
-                        width: "auto",
-                        height: "auto",
-                        borderRadius: "10px",
-                        marginBottom: "6px",
-                        display: "block",
-                      }}
+                      className="mb-1.5 block max-h-[180px] w-auto max-w-[240px] rounded-[10px]"
                     />
                   ) : (
                     <a
                       href={msg.attachmentUrl}
                       download={msg.attachmentName ?? "attachment"}
-                      className="badge badge--ok"
-                      style={{ marginBottom: "6px", display: "inline-block" }}
+                      className="badge badge--ok mb-1.5 inline-block"
                     >
                       📎 {msg.attachmentName ?? "Download file"}
                     </a>
                   )
                 ) : null}
-                <div style={{ whiteSpace: "pre-wrap", fontSize: "0.92rem" }}>{msg.body}</div>
-                <div
-                  className="muted"
-                  style={{ fontSize: "0.7rem", textAlign: "right", marginTop: "4px" }}
-                >
+                <div className="whitespace-pre-wrap text-[0.92rem]">{msg.body}</div>
+                <div className="muted mt-1 text-right text-[0.7rem]">
                   {new Date(msg.createdAt).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -176,25 +150,10 @@ export function ClassChatPanel({
         )}
       </div>
 
-      <div
-        className="stack"
-        style={{
-          gap: "6px",
-          paddingTop: "10px",
-          borderTop: "1px solid var(--border)",
-          position: "relative",
-        }}
-      >
+      <div className="stack relative gap-1.5 border-t border-[var(--border)] pt-2.5">
         {pendingAttachment && (
-          <div
-            className="list-item row"
-            style={{
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: "6px 10px",
-            }}
-          >
-            <span style={{ fontSize: "0.84rem" }}>📎 Ready: {pendingAttachment.name}</span>
+          <div className="list-item row items-center justify-between px-2.5 py-1.5">
+            <span className="text-[0.84rem]">📎 Ready: {pendingAttachment.name}</span>
             <button
               type="button"
               className="btn btn--ghost"
@@ -205,80 +164,44 @@ export function ClassChatPanel({
           </div>
         )}
 
-        {showComposerMenu && (
-          <div
-            className="card stack"
-            style={{
-              position: "absolute",
-              right: 0,
-              bottom: "100%",
-              marginBottom: "8px",
-              minWidth: "230px",
-              zIndex: 40,
-              padding: "10px",
-              gap: "6px",
-            }}
-          >
-            <label
-              className="btn btn--secondary"
-              style={{ cursor: "pointer", justifyContent: "flex-start" }}
-            >
-              📎 Attach Image / File
-              <input
-                type="file"
-                accept="image/*,.pdf,.doc,.docx,.txt"
-                style={{ display: "none" }}
-                onChange={(e) => void handleAttachFile(e)}
-              />
-            </label>
-          </div>
-        )}
-
         {!canSendMessages ? (
-          <div
-            className="muted"
-            style={{ fontSize: "0.86rem", textAlign: "center", padding: "8px" }}
-          >
+          <div className="muted p-2 text-center text-[0.86rem]">
             {selectedClass.permissions.whoCanSendMessages === "teachers_only"
               ? "Only teachers can send messages in this class."
               : "Only teachers and the Class CR can send messages in this class."}
           </div>
         ) : (
-          <form
-            className="row"
-            style={{ gap: "8px", alignItems: "center" }}
-            onSubmit={(e) => void handleSubmit(e)}
-          >
+          <form className="row items-center gap-2" onSubmit={(e) => void handleSubmit(e)}>
             <input
-              className="input sc-input"
-              style={{ flex: 1 }}
+              className="input sc-input flex-1"
               placeholder={`Message ${selectedClass.name}…`}
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
             />
             {canAttachInChat && (
-              <button
-                type="button"
-                aria-label="Class attachment and quick actions"
-                title="Attach file or quick action"
-                className="btn btn--secondary"
-                style={{ padding: "0 12px", minWidth: "42px" }}
-                onClick={() => setShowComposerMenu((v) => !v)}
-              >
-                <svg
-                  width={18}
-                  height={18}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                </svg>
-              </button>
+              <Popover open={showComposerMenu} onOpenChange={setShowComposerMenu}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Class attachment and quick actions"
+                    title="Attach file or quick action"
+                    className="btn btn--secondary min-w-[44px] px-3"
+                  >
+                    <Paperclip className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="end" className="w-[230px] p-2.5">
+                  <label className="btn btn--secondary w-full cursor-pointer justify-start">
+                    📎 Attach Image / File
+                    <input
+                      type="file"
+                      accept="image/*,.pdf,.doc,.docx,.txt"
+                      className="hidden"
+                      onChange={(e) => void handleAttachFile(e)}
+                    />
+                  </label>
+                </PopoverContent>
+              </Popover>
             )}
             <button
               type="submit"

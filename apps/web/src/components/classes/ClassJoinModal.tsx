@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { createPortal } from "react-dom";
 import { joinClassByCode } from "../../lib/api";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 
 interface BarcodeDetectorLike {
   detect(source: ImageBitmapSource): Promise<Array<{ rawValue?: string }>>;
@@ -150,45 +150,31 @@ export function ClassJoinModal({
     }
   }
 
-  const modal = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Join Class"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(5, 8, 22, 0.84)",
-        backdropFilter: "blur(8px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-        zIndex: 10000,
+  function handleClose() {
+    stopCamera();
+    onClose();
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) handleClose();
       }}
     >
-      <div className="card stack sc-enter" style={{ width: "min(480px, 100%)" }}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <h2 className="card__title" style={{ margin: 0 }}>
-            Join a Class
-          </h2>
-          <button
-            type="button"
-            className="btn btn--secondary"
-            onClick={() => {
-              stopCamera();
-              onClose();
-            }}
-          >
+      <DialogContent className="max-w-[480px]">
+        <div className="row items-center justify-between">
+          <DialogTitle className="card__title m-0">Join a Class</DialogTitle>
+          <button type="button" className="btn btn--secondary" onClick={handleClose}>
             Close
           </button>
         </div>
 
-        <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
+        <DialogDescription className="muted m-0 text-[0.86rem]">
           {userRole === "teacher"
             ? "Enter a Teacher Invite Code (TCH-...) or scan a Teacher QR code to co-teach a class."
             : "Enter a Class Invite Code, paste an invite link, or scan/upload the class QR code."}
-        </p>
+        </DialogDescription>
 
         {error ? <div className="sc-alert sc-alert--error">{error}</div> : null}
         {hint ? <div className="sc-alert sc-alert--success">{hint}</div> : null}
@@ -217,24 +203,20 @@ export function ClassJoinModal({
           <span>or scan QR code</span>
         </div>
 
-        <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
+        <div className="row flex-wrap gap-2">
           <button
             type="button"
-            className="btn btn--secondary"
-            style={{ flex: 1 }}
+            className="btn btn--secondary flex-1"
             onClick={() => (scanningCamera ? stopCamera() : void startCameraScan())}
           >
             {scanningCamera ? "Stop Camera" : "Scan with Camera"}
           </button>
-          <label
-            className="btn btn--secondary"
-            style={{ flex: 1, cursor: "pointer", textAlign: "center" }}
-          >
+          <label className="btn btn--secondary flex-1 cursor-pointer text-center">
             Upload QR Image
             <input
               type="file"
               accept="image/*"
-              style={{ display: "none" }}
+              className="hidden"
               onChange={(e) => void handleQrImageUpload(e)}
             />
           </label>
@@ -245,18 +227,10 @@ export function ClassJoinModal({
             ref={videoRef}
             muted
             playsInline
-            style={{
-              width: "100%",
-              maxHeight: "240px",
-              borderRadius: "12px",
-              border: "1px solid var(--border)",
-              background: "#000",
-            }}
+            className="w-full max-h-60 rounded-xl border border-[var(--border)] bg-black"
           />
         ) : null}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
-
-  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }

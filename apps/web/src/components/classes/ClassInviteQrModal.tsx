@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import type { ClassQrPayload } from "@smartcampus/contracts";
 import { fetchClassQr } from "../../lib/api";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 
 export function ClassInviteQrModal({
   classId,
@@ -41,35 +41,20 @@ export function ClassInviteQrModal({
     window.setTimeout(() => setCopiedMsg(null), 2200);
   }
 
-  const modal = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Class Invites and QR Codes"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(5, 8, 22, 0.84)",
-        backdropFilter: "blur(8px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-        zIndex: 10000,
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
     >
-      <div
-        className="card stack sc-enter"
-        style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto" }}
-      >
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+      <DialogContent className="max-w-[560px] max-h-[90vh]">
+        <div className="row items-center justify-between">
           <div>
-            <h2 className="card__title" style={{ margin: 0 }}>
-              Invite Links &amp; QR Codes
-            </h2>
-            <p className="muted" style={{ margin: "2px 0 0", fontSize: "0.84rem" }}>
+            <DialogTitle className="card__title m-0">Invite Links &amp; QR Codes</DialogTitle>
+            <DialogDescription className="muted m-0 mt-0.5 text-[0.84rem]">
               {className}
-            </p>
+            </DialogDescription>
           </div>
           <button type="button" className="btn btn--secondary" onClick={onClose}>
             Close
@@ -82,94 +67,74 @@ export function ClassInviteQrModal({
         {loading ? (
           <p className="muted">Generating invite QR codes…</p>
         ) : qrData ? (
-          <div className="stack" style={{ gap: "14px" }}>
-            <div className="list-item stack" style={{ gap: "8px" }}>
-              <div
-                className="row"
-                style={{ justifyContent: "space-between", alignItems: "center" }}
-              >
+          <div className="stack gap-3.5">
+            <div className="list-item stack gap-2">
+              <div className="row items-center justify-between">
                 <strong>Student Invite</strong>
-                <code style={{ fontWeight: 700 }}>{qrData.studentInviteCode}</code>
+                <code className="font-bold">{qrData.studentInviteCode}</code>
               </div>
-              <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
+              <div className="row flex-wrap gap-2">
                 <button
                   type="button"
-                  className="btn sc-btn-primary"
-                  style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
+                  className="btn sc-btn-primary whitespace-nowrap leading-tight"
                   onClick={() => copyLink(qrData.studentInvitePath, "Student Invite")}
                 >
                   Copy Student Link
                 </button>
                 <button
                   type="button"
-                  className="btn btn--secondary"
-                  style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
+                  className="btn btn--secondary whitespace-nowrap leading-tight"
                   onClick={() => setShowStudentQr((v) => !v)}
                 >
                   {showStudentQr ? "Hide QR Code" : "Show QR Code"}
                 </button>
               </div>
               {showStudentQr && (
-                <div style={{ textAlign: "center", paddingTop: "6px" }}>
+                <div className="pt-1.5 text-center">
                   <img
                     src={qrData.studentQrDataUrl}
                     alt="Student invite QR code"
                     width={210}
                     height={210}
-                    style={{
-                      borderRadius: "12px",
-                      background: "#ffffff",
-                      padding: "8px",
-                      border: "1px solid var(--border)",
-                    }}
+                    className="mx-auto rounded-xl border border-[var(--border)] bg-white p-2"
                   />
                 </div>
               )}
             </div>
 
             {qrData.teacherInviteCode && qrData.teacherInvitePath && qrData.teacherQrDataUrl ? (
-              <div className="list-item stack" style={{ gap: "8px" }}>
-                <div
-                  className="row"
-                  style={{ justifyContent: "space-between", alignItems: "center" }}
-                >
+              <div className="list-item stack gap-2">
+                <div className="row items-center justify-between">
                   <strong>Teacher Invite (Co-Teacher)</strong>
-                  <code style={{ fontWeight: 700 }}>{qrData.teacherInviteCode}</code>
+                  <code className="font-bold">{qrData.teacherInviteCode}</code>
                 </div>
-                <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
+                <p className="muted m-0 text-[0.8rem]">
                   Share ONLY with fellow faculty so they can co-teach this class.
                 </p>
-                <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
+                <div className="row flex-wrap gap-2">
                   <button
                     type="button"
-                    className="btn sc-btn-primary"
-                    style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
+                    className="btn sc-btn-primary whitespace-nowrap leading-tight"
                     onClick={() => copyLink(qrData.teacherInvitePath!, "Teacher Invite")}
                   >
                     Copy Teacher Link
                   </button>
                   <button
                     type="button"
-                    className="btn btn--secondary"
-                    style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
+                    className="btn btn--secondary whitespace-nowrap leading-tight"
                     onClick={() => setShowTeacherQr((v) => !v)}
                   >
                     {showTeacherQr ? "Hide QR Code" : "Show QR Code"}
                   </button>
                 </div>
                 {showTeacherQr && (
-                  <div style={{ textAlign: "center", paddingTop: "6px" }}>
+                  <div className="pt-1.5 text-center">
                     <img
                       src={qrData.teacherQrDataUrl}
                       alt="Teacher invite QR code"
                       width={210}
                       height={210}
-                      style={{
-                        borderRadius: "12px",
-                        background: "#ffffff",
-                        padding: "8px",
-                        border: "1px solid var(--border)",
-                      }}
+                      className="mx-auto rounded-xl border border-[var(--border)] bg-white p-2"
                     />
                   </div>
                 )}
@@ -177,9 +142,7 @@ export function ClassInviteQrModal({
             ) : null}
           </div>
         ) : null}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
-
-  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }

@@ -403,33 +403,43 @@ export function ClassScheduleGrid({
                         }}
                       >
                         {item ? (
-                          <div
-                            role={canModify ? "button" : undefined}
-                            tabIndex={canModify ? 0 : undefined}
-                            onClick={() => openEditCell(item)}
-                            onKeyDown={(e) => {
-                              if (canModify && (e.key === "Enter" || e.key === " ")) {
-                                e.preventDefault();
-                                openEditCell(item);
-                              }
-                            }}
-                            style={{
-                              padding: "0.45rem 0.55rem",
-                              borderRadius: "8px",
-                              background: getSubjectTint(item.entry.subject).bg,
-                              border: `1px solid ${getSubjectTint(item.entry.subject).border}`,
-                              cursor: canModify ? "pointer" : "default",
-                            }}
-                          >
-                            <div style={{ fontWeight: 600 }}>{item.entry.subject}</div>
-                            {(item.entry.teacherName || item.entry.room) && (
-                              <div className="muted" style={{ fontSize: "0.75rem" }}>
-                                {item.entry.teacherName ?? ""}
-                                {item.entry.teacherName && item.entry.room ? " · " : ""}
-                                {item.entry.room ?? ""}
-                              </div>
-                            )}
-                          </div>
+                          canModify ? (
+                            <button
+                              type="button"
+                              onClick={() => openEditCell(item)}
+                              className="w-full text-left cursor-pointer rounded-lg px-2 py-1.5 transition-transform active:scale-[0.99]"
+                              style={{
+                                background: getSubjectTint(item.entry.subject).bg,
+                                border: `1px solid ${getSubjectTint(item.entry.subject).border}`,
+                              }}
+                            >
+                              <div className="font-semibold">{item.entry.subject}</div>
+                              {(item.entry.teacherName || item.entry.room) && (
+                                <div className="muted text-xs">
+                                  {item.entry.teacherName ?? ""}
+                                  {item.entry.teacherName && item.entry.room ? " · " : ""}
+                                  {item.entry.room ?? ""}
+                                </div>
+                              )}
+                            </button>
+                          ) : (
+                            <div
+                              className="rounded-lg px-2 py-1.5"
+                              style={{
+                                background: getSubjectTint(item.entry.subject).bg,
+                                border: `1px solid ${getSubjectTint(item.entry.subject).border}`,
+                              }}
+                            >
+                              <div className="font-semibold">{item.entry.subject}</div>
+                              {(item.entry.teacherName || item.entry.room) && (
+                                <div className="muted text-xs">
+                                  {item.entry.teacherName ?? ""}
+                                  {item.entry.teacherName && item.entry.room ? " · " : ""}
+                                  {item.entry.room ?? ""}
+                                </div>
+                              )}
+                            </div>
+                          )
                         ) : canModify ? (
                           <button
                             type="button"

@@ -59,23 +59,15 @@ export function ScheduleHeaderControls({
 
   return (
     <section className="card stack sc-enter">
-      <div
-        className="row"
-        style={{
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "0.75rem",
-        }}
-      >
+      <div className="row flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="card__title" style={{ margin: 0 }}>
+          <h1 className="card__title m-0">
             {isTeacher
               ? "My Teaching Schedule (Monday – Saturday)"
               : "Class Schedule (Monday – Saturday)"}
           </h1>
           {!isTeacher && (
-            <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
+            <p className="muted m-0 mt-0.5 text-[0.86rem]">
               {isCr
                 ? crClass
                   ? `CR Schedule Editor for ${crClass.name}. Upload a schedule photo or click any slot to edit manually.`
@@ -87,7 +79,7 @@ export function ScheduleHeaderControls({
           )}
         </div>
         {!isTeacher && (
-          <div className="row" style={{ gap: "0.45rem", flexWrap: "wrap" }}>
+          <div className="row flex-wrap gap-2">
             <select
               className="input sc-input"
               aria-label="Department"
@@ -128,10 +120,9 @@ export function ScheduleHeaderControls({
                 min={1}
                 max={99}
                 step={1}
-                className="input sc-input"
+                className="input sc-input w-[92px]"
                 aria-label="Custom semester number"
                 placeholder="Sem #"
-                style={{ width: "92px" }}
                 value={customSemInput}
                 onChange={(e) => {
                   onChangeCustomSemInput(e.target.value);
@@ -160,15 +151,9 @@ export function ScheduleHeaderControls({
 
       {aiThinkingLabel && (
         <div
-          className="list-item row"
+          className="list-item row items-center gap-2.5 border-teal-400/45 bg-teal-500/10"
           role="status"
           aria-live="polite"
-          style={{
-            alignItems: "center",
-            gap: "0.65rem",
-            borderColor: "rgba(45, 212, 191, 0.45)",
-            background: "rgba(20, 184, 166, 0.12)",
-          }}
         >
           <span className="sc-btn-spinner" aria-hidden="true" />
           <strong>{aiThinkingLabel}</strong>
@@ -178,23 +163,13 @@ export function ScheduleHeaderControls({
       {matchError && <div className="sc-alert sc-alert--error">{matchError}</div>}
 
       {canEdit && (
-        <div
-          className="row"
-          style={{
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "0.75rem",
-            paddingTop: "0.5rem",
-            borderTop: "1px solid var(--border)",
-          }}
-        >
-          <div className="row" style={{ alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+        <div className="row flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-2">
+          <div className="row flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
               type="file"
               accept=".txt,.csv,.md,.pdf,.doc,.docx,image/*"
-              style={{ display: "none" }}
+              className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0] ?? null;
                 e.target.value = "";
@@ -209,14 +184,14 @@ export function ScheduleHeaderControls({
             >
               Upload Schedule Photo / File
             </button>
-            <span className="muted" style={{ fontSize: "0.82rem" }}>
+            <span className="muted text-[0.82rem]">
               {uploadedFileName
                 ? `Last uploaded: ${uploadedFileName}`
                 : "Upload photo/PDF/CSV or click any slot below to enter manually"}
             </span>
           </div>
           {isTeacher && (
-            <div className="row" style={{ alignItems: "center", gap: "0.45rem" }}>
+            <div className="row items-center gap-2">
               <button
                 type="button"
                 className="btn sc-btn-primary"
@@ -231,19 +206,7 @@ export function ScheduleHeaderControls({
                 aria-expanded={showScheduleHelp}
                 title="How teaching schedule works"
                 onClick={onToggleHelp}
-                className="btn btn--secondary"
-                style={{
-                  width: "34px",
-                  height: "34px",
-                  minHeight: "34px",
-                  padding: 0,
-                  borderRadius: "999px",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 700,
-                  fontSize: "0.9rem",
-                }}
+                className="btn btn--secondary inline-flex h-[34px] min-h-[34px] w-[34px] items-center justify-center rounded-full p-0 text-[0.9rem] font-bold"
               >
                 ?
               </button>
@@ -254,13 +217,8 @@ export function ScheduleHeaderControls({
 
       {isTeacher && showScheduleHelp && (
         <div
-          className="list-item sc-enter"
+          className="list-item sc-enter border-sky-400/35 bg-sky-400/10 text-[0.84rem]"
           role="note"
-          style={{
-            fontSize: "0.84rem",
-            borderColor: "rgba(56, 189, 248, 0.35)",
-            background: "rgba(56, 189, 248, 0.08)",
-          }}
         >
           Your combined teaching schedule across all your classes (Class on top, Subject below). Add
           periods manually or upload a file, then press Auto arrange classes to compare and sync
@@ -269,10 +227,8 @@ export function ScheduleHeaderControls({
       )}
 
       {isTeacher && matchedClasses.length > 0 && (
-        <div className="row" style={{ alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
-          <span className="muted" style={{ fontSize: "0.82rem", fontWeight: 600 }}>
-            Arranged Classes:
-          </span>
+        <div className="row flex-wrap items-center gap-2">
+          <span className="muted text-[0.82rem] font-semibold">Arranged Classes:</span>
           {matchedClasses.map((cls) => (
             <span key={cls} className="badge badge--ok">
               {cls}

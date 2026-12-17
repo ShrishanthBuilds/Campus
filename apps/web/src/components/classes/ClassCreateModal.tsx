@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { createPortal } from "react-dom";
 import type {
   AcademicCatalogPayload,
   WhoCanEditInfo,
@@ -10,6 +9,7 @@ import type {
 } from "@smartcampus/contracts";
 import { createClassRoom } from "../../lib/api";
 import { parseSemesterNumber } from "../../lib/semester";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 
 export function resizeLogoToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -125,31 +125,21 @@ export function ClassCreateModal({
     onCreated(res.data.id);
   }
 
-  const modal = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Create Class"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(5, 8, 22, 0.84)",
-        backdropFilter: "blur(8px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-        zIndex: 10000,
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
     >
-      <div
-        className="card stack sc-enter"
-        style={{ width: "min(620px, 100%)", maxHeight: "90vh", overflowY: "auto" }}
-      >
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <h2 className="card__title" style={{ margin: 0 }}>
-            Create New Class
-          </h2>
+      <DialogContent className="max-w-[620px] max-h-[90vh]">
+        <div className="row items-center justify-between">
+          <div>
+            <DialogTitle className="card__title m-0">Create New Class</DialogTitle>
+            <DialogDescription className="muted m-0 mt-0.5 text-xs">
+              Configure group details, semester, and class permissions.
+            </DialogDescription>
+          </div>
           <button type="button" className="btn btn--secondary" onClick={onClose}>
             Close
           </button>
@@ -158,47 +148,29 @@ export function ClassCreateModal({
         {error ? <div className="sc-alert sc-alert--error">{error}</div> : null}
 
         <form className="stack" onSubmit={(e) => void handleSubmit(e)}>
-          <div className="row" style={{ gap: "14px", alignItems: "center" }}>
+          <div className="row items-center gap-3.5">
             {logoUrl ? (
               <img
                 src={logoUrl}
                 alt="Class logo preview"
                 width={64}
                 height={64}
-                style={{
-                  borderRadius: "16px",
-                  objectFit: "cover",
-                  border: "1px solid var(--border)",
-                }}
+                className="h-16 w-16 rounded-2xl border border-[var(--border)] object-cover"
               />
             ) : (
-              <div
-                style={{
-                  width: 64,
-                  height: 64,
-                  borderRadius: "16px",
-                  background: "linear-gradient(135deg, #0ea5e9, #6366f1)",
-                  color: "#fff",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 700,
-                  fontSize: "1.3rem",
-                  flexShrink: 0,
-                }}
-              >
+              <div className="sc-avatar-fallback inline-flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl text-[1.3rem] font-bold">
                 {(name.trim() || "CL").slice(0, 2).toUpperCase()}
               </div>
             )}
-            <div className="stack" style={{ flex: 1, gap: "6px" }}>
+            <div className="stack flex-1 gap-1.5">
               <label className="sc-field__label">Class Logo (upload image or URL)</label>
-              <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
-                <label className="btn btn--secondary" style={{ cursor: "pointer" }}>
+              <div className="row flex-wrap gap-2">
+                <label className="btn btn--secondary cursor-pointer">
                   Upload Logo
                   <input
                     type="file"
                     accept="image/*"
-                    style={{ display: "none" }}
+                    className="hidden"
                     onChange={(e) => void handleLogoFile(e)}
                   />
                 </label>
@@ -325,8 +297,8 @@ export function ClassCreateModal({
             </label>
           )}
 
-          <div className="list-item stack" style={{ gap: "10px" }}>
-            <strong style={{ fontSize: "0.92rem" }}>Group Permissions (WhatsApp-style)</strong>
+          <div className="list-item stack gap-2.5">
+            <strong className="text-[0.92rem]">Group Permissions (WhatsApp-style)</strong>
             <div className="grid-2">
               <label className="sc-field">
                 <span className="sc-field__label">Who can send messages</span>
@@ -367,7 +339,7 @@ export function ClassCreateModal({
             </label>
           </div>
 
-          <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+          <div className="row justify-end gap-2">
             <button type="button" className="btn btn--secondary" onClick={onClose}>
               Cancel
             </button>
@@ -376,9 +348,7 @@ export function ClassCreateModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
-
-  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }

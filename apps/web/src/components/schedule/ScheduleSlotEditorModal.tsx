@@ -38,7 +38,7 @@ export function ScheduleSlotEditorModal({
 }) {
   return (
     <section className="card stack sc-enter">
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+      <div className="row items-center justify-between">
         <strong>
           {isTeacher ? "Edit Teaching Slot" : `Edit ${crClass?.name ?? `${dept} (${sem})`}`} ·{" "}
           {editingKey.replace("|", " · ")}
@@ -88,19 +88,15 @@ export function ScheduleSlotEditorModal({
             </>
           )}
         </div>
-        <div
-          className="row"
-          style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
-        >
+        <div className="row flex-wrap items-center justify-between">
           <input
             type="text"
-            className="input sc-input"
-            style={{ maxWidth: "240px" }}
+            className="input sc-input max-w-[240px]"
             placeholder="Room / Lab (optional)"
             value={editRoom}
             onChange={(e) => onChangeRoom(e.target.value)}
           />
-          <div className="row" style={{ gap: "0.5rem" }}>
+          <div className="row gap-2">
             {hasExistingCell && (
               <button type="button" className="btn btn--secondary" onClick={onRemove}>
                 Remove Class
