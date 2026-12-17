@@ -25,6 +25,34 @@ interface NavItem {
   readonly badge?: number;
 }
 
+function safeSessionGet(key: string): string | null {
+  try {
+    return typeof window !== "undefined" ? window.sessionStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionSet(key: string, value: string): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage access errors in strict browser privacy modes
+  }
+}
+
+function safeSessionRemove(key: string): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors in strict browser privacy modes
+  }
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -87,17 +115,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           (res.data.user.role !== "student" ||
             res.data.user.teacherVerificationStatus === "rejected")
         ) {
-          sessionStorage.removeItem("sc_pending_teacher_choice");
+          safeSessionRemove("sc_pending_teacher_choice");
         }
         if (typeof window !== "undefined") {
-          const postLoginNext = sessionStorage.getItem("sc_post_login_next");
+          const postLoginNext = safeSessionGet("sc_post_login_next");
           if (
             postLoginNext &&
             postLoginNext.startsWith("/") &&
             !postLoginNext.startsWith("//") &&
             pathname === "/"
           ) {
-            sessionStorage.removeItem("sc_post_login_next");
+            safeSessionRemove("sc_post_login_next");
             router.replace(postLoginNext);
           }
         }
@@ -109,12 +137,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       } else if (res.error.code === "UNAUTHORIZED") {
         setUser(null);
         setUnreadCount(0);
-        if (
-          !isFullPageAuth &&
-          typeof window !== "undefined" &&
-          !sessionStorage.getItem("sc_guest_ping")
-        ) {
-          sessionStorage.setItem("sc_guest_ping", "1");
+        if (!isFullPageAuth && typeof window !== "undefined" && !safeSessionGet("sc_guest_ping")) {
+          safeSessionSet("sc_guest_ping", "1");
           recordGuestVisit();
         }
       }
@@ -184,9 +208,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     setProfileMenuOpen(false);
     await logoutSession();
     if (typeof window !== "undefined") {
-      sessionStorage.removeItem("sc_pending_teacher_choice");
-      sessionStorage.removeItem("sc_onboarding_deferred");
-      sessionStorage.removeItem("sc_guest_demo");
+      safeSessionRemove("sc_pending_teacher_choice");
+      safeSessionRemove("sc_onboarding_deferred");
+      safeSessionRemove("sc_guest_demo");
       window.dispatchEvent(new CustomEvent("sc-auth-changed"));
     }
     router.replace("/signin");

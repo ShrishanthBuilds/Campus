@@ -20,6 +20,7 @@
     "apps/web"
   ],
   "scripts": {
+    "prebuild": "node scripts/prebuild-stop-local.mjs",
     "build": "npm run build:solution && npm run build --workspace @smartcampus/web",
     "build:solution": "npm run db:generate && tsc -b tsconfig.json",
     "clean": "rimraf --glob \"packages/*/dist\" \"packages/database/generated\" \"apps/api/dist\" \"apps/web/.next\" \"*.tsbuildinfo\"",

@@ -4,7 +4,7 @@
   "private": true,
   "description": "SmartCampus AI web client",
   "scripts": {
-    "prebuild": "npm run build --workspace @smartcampus/contracts",
+    "prebuild": "node ../../scripts/prebuild-stop-local.mjs && npm run build --workspace @smartcampus/contracts",
     "build": "next build",
     "predev": "npm run build --workspace @smartcampus/contracts",
     "dev": "next dev --port 3010",

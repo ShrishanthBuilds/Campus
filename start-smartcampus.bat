@@ -143,7 +143,7 @@ if errorlevel 1 (
 if "%WEB_NEEDS_START%"=="1" (
     echo [6/6] Starting Next.js Web App on localhost:3010... >> "%LOG_FILE%"
     if exist "apps\web\.next\BUILD_ID" copy /Y "apps\web\.next\BUILD_ID" "var\logs\web.build_id" >nul 2>&1
-    powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','npx next start -p 3010' -WorkingDirectory '%~dp0apps\web' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\web.log' -RedirectStandardError '%~dp0var\logs\web.err.log'"
+    powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList '%~dp0node_modules\next\dist\bin\next','start','-p','3010' -WorkingDirectory '%~dp0apps\web' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\web.log' -RedirectStandardError '%~dp0var\logs\web.err.log'"
 ) else (
     echo [6/6] Next.js Web App already healthy on 3010. >> "%LOG_FILE%"
 )
