@@ -30,6 +30,8 @@ vi.mock("../lib/api", () => ({
     ok: true,
     data: { notifications: [], unreadCount: 0 },
   }),
+  markNotificationRead: vi.fn().mockResolvedValue({ ok: true, data: { notification: {} } }),
+  markAllNotificationsRead: vi.fn().mockResolvedValue({ ok: true, data: { updatedCount: 0 } }),
   logoutSession: vi.fn().mockResolvedValue({ ok: true, data: { revokedCount: 1 } }),
   recordGuestVisit: vi.fn(),
 }));
@@ -49,7 +51,14 @@ describe("AppShell", () => {
     await waitFor(() => {
       expect(screen.getByText("Approvals")).toBeInTheDocument();
     });
-    expect(screen.getByLabelText("Notifications")).toBeInTheDocument();
+    const notifBtn = screen.getByLabelText("Notifications");
+    expect(notifBtn).toBeInTheDocument();
+    fireEvent.click(notifBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("menu", { name: "Notifications menu" })).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Remind")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Reminder hours before event")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Classes" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Notes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Events" })).not.toBeInTheDocument();

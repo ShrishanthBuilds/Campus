@@ -166,28 +166,6 @@ html[data-theme="dark"] textarea:focus {
   color: #ffffff !important;
 }
 
-/* Compact top-right Reminder Preferences widget on Notifications tab */
-.sc-reminder-mini {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.28rem 0.55rem;
-  border-radius: 9999px;
-  background: rgba(13, 38, 40, 0.62);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(100, 220, 215, 0.22);
-  font-size: 0.74rem;
-}
-
-.sc-reminder-mini input[type="number"] {
-  width: 48px !important;
-  min-height: 1.55rem !important;
-  padding: 0.12rem 0.35rem !important;
-  font-size: 0.74rem !important;
-  border-radius: 8px !important;
-  text-align: center;
-}
-
 html[data-theme="dark"] .list-item {
   background: rgba(15, 23, 42, 0.72);
   border-color: var(--border);

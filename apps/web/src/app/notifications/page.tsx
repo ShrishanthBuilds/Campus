@@ -148,27 +148,29 @@ export default function NotificationsPage() {
   }
 
   return (
-    <div className="stack">
-      <section className="card stack">
+    <div className="stack" style={{ maxWidth: "480px", margin: "0 auto", gap: "0.55rem" }}>
+      <section className="card stack" style={{ padding: "0.75rem 0.9rem", gap: "0.45rem" }}>
         <div
           className="row"
           style={{
             justifyContent: "space-between",
             alignItems: "center",
             flexWrap: "wrap",
-            gap: "0.75rem",
+            gap: "0.5rem",
           }}
         >
           <div>
-            <h1 className="card__title" style={{ margin: 0 }}>
+            <h1 className="card__title" style={{ margin: 0, fontSize: "1.02rem" }}>
               Notifications ({unreadCount} unread)
             </h1>
-            <p className="muted" style={{ margin: 0 }}>
-              Event reminders, timetable updates, and faculty instructions.
-            </p>
           </div>
           {unreadCount > 0 && (
-            <button type="button" className="btn btn--secondary" onClick={handleMarkAllRead}>
+            <button
+              type="button"
+              className="btn btn--secondary"
+              style={{ minHeight: "28px", padding: "0.2rem 0.6rem", fontSize: "0.78rem" }}
+              onClick={handleMarkAllRead}
+            >
               Mark all read
             </button>
           )}
@@ -181,23 +183,23 @@ export default function NotificationsPage() {
         )}
       </section>
 
-      <section className="stack">
+      <section className="stack" style={{ gap: "0.45rem" }}>
         {notifications.length === 0 ? (
-          <div className="card">
-            <p className="muted" style={{ margin: 0 }}>
+          <div className="card" style={{ padding: "0.75rem 0.9rem" }}>
+            <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
               You&apos;re all caught up — no notifications right now.
             </p>
           </div>
         ) : (
           notifications.map((n) => (
-            <div key={n.id} className="card">
+            <div key={n.id} className="card" style={{ padding: "0.7rem 0.9rem" }}>
               <div
                 className="row"
-                style={{ justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}
+                style={{ justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}
               >
                 <div>
-                  <strong>{n.title}</strong>
-                  <div className="muted" style={{ fontSize: "0.85rem" }}>
+                  <strong style={{ fontSize: "0.9rem" }}>{n.title}</strong>
+                  <div className="muted" style={{ fontSize: "0.76rem" }}>
                     {n.type} · {new Date(n.createdAt).toLocaleString()}
                   </div>
                 </div>
@@ -206,16 +208,19 @@ export default function NotificationsPage() {
                     <button
                       type="button"
                       className="btn btn--secondary"
+                      style={{ minHeight: "26px", padding: "0.18rem 0.5rem", fontSize: "0.74rem" }}
                       onClick={() => handleMarkRead(n.id)}
                     >
                       Mark read
                     </button>
                   ) : (
-                    <span className="badge badge--ok">Read</span>
+                    <span className="badge badge--ok" style={{ fontSize: "0.7rem" }}>
+                      Read
+                    </span>
                   )}
                 </div>
               </div>
-              <p style={{ marginTop: "0.5rem", marginBottom: 0 }}>{n.body}</p>
+              <p style={{ marginTop: "0.35rem", marginBottom: 0, fontSize: "0.84rem" }}>{n.body}</p>
             </div>
           ))
         )}

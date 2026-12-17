@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { AuthenticatedUser } from "@smartcampus/contracts";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { AuthenticatedUser, NotificationDto } from "@smartcampus/contracts";
 import {
   fetchCurrentUser,
-  fetchNotificationPreferences,
   fetchNotifications,
   logoutSession,
+  markAllNotificationsRead,
+  markNotificationRead,
   recordGuestVisit,
-  updateNotificationPreferences,
 } from "../lib/api";
 import { CosmicDotCanvas } from "./CosmicDotCanvas";
 import { LiquidGlassBottomNav } from "./LiquidGlassBottomNav";
@@ -30,29 +30,37 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [reminderHours, setReminderHours] = useState(24);
-  const [pushEnabled, setPushEnabled] = useState(true);
-  const [prefsSaved, setPrefsSaved] = useState(false);
+  const [notifMenuOpen, setNotifMenuOpen] = useState(false);
+  const [recentNotifications, setRecentNotifications] = useState<NotificationDto[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const notifMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const lastPointerWaveMsRef = useRef(0);
 
   const isFullPageAuth = pathname === "/signin" || pathname === "/reset-password";
-  const isNotificationsTab = pathname.startsWith("/notifications");
 
   useEffect(() => {
     setProfileMenuOpen(false);
+    setNotifMenuOpen(false);
   }, [pathname]);
 
   useEffect(() => {
-    if (!profileMenuOpen) return;
+    if (!profileMenuOpen && !notifMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
         setProfileMenuOpen(false);
+      }
+      if (notifMenuRef.current && !notifMenuRef.current.contains(target)) {
+        setNotifMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setProfileMenuOpen(false);
+      if (e.key === "Escape") {
+        setProfileMenuOpen(false);
+        setNotifMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", onDocClick);
     document.addEventListener("keydown", onKeyDown);
@@ -60,7 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       document.removeEventListener("mousedown", onDocClick);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [profileMenuOpen]);
+  }, [profileMenuOpen, notifMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -98,14 +106,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             setUnreadCount(nRes.data.unreadCount);
           }
         });
-        if (pathname.startsWith("/notifications")) {
-          void fetchNotificationPreferences().then((pRes) => {
-            if (active && pRes.ok) {
-              setReminderHours(pRes.data.preferences.eventReminderHours);
-              setPushEnabled(pRes.data.preferences.pushEnabled);
-            }
-          });
-        }
       } else if (res.error.code === "UNAUTHORIZED") {
         setUser(null);
         setUnreadCount(0);
@@ -150,16 +150,40 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [pathname, isFullPageAuth]);
 
-  async function handleSaveTopbarPrefs(e: FormEvent) {
-    e.preventDefault();
-    setPrefsSaved(false);
-    const res = await updateNotificationPreferences({
-      eventReminderHours: reminderHours,
-      pushEnabled,
-    });
-    if (res.ok) {
-      setPrefsSaved(true);
-      window.setTimeout(() => setPrefsSaved(false), 2000);
+  async function toggleNotifMenu() {
+    const nextOpen = !notifMenuOpen;
+    setProfileMenuOpen(false);
+    setNotifMenuOpen(nextOpen);
+    if (!nextOpen || !user || user.id.startsWith("preview-")) return;
+    setNotifLoading(true);
+    const nRes = await fetchNotifications(false, 6);
+    setNotifLoading(false);
+    if (nRes.ok) {
+      setRecentNotifications(nRes.data.notifications);
+      setUnreadCount(nRes.data.unreadCount);
+    }
+  }
+
+  async function handleQuickMarkRead(id: string) {
+    const res = await markNotificationRead(id);
+    if (!res.ok) return;
+    setRecentNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, readAt: res.data.notification.readAt } : n)),
+    );
+    setUnreadCount((c) => Math.max(0, c - 1));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("sc-notifications-changed"));
+    }
+  }
+
+  async function handleQuickMarkAllRead() {
+    const res = await markAllNotificationsRead();
+    if (!res.ok) return;
+    const nowIso = new Date().toISOString();
+    setRecentNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })));
+    setUnreadCount(0);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("sc-notifications-changed"));
     }
   }
 
@@ -325,54 +349,197 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </Link>
                   )}
 
-                  <Link
-                    href="/notifications"
-                    aria-label="Notifications"
-                    className="btn btn--secondary"
-                    style={{
-                      minHeight: "34px",
-                      padding: "0.3rem 0.65rem",
-                      fontSize: "0.82rem",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.35rem",
-                    }}
-                  >
-                    <svg
-                      width={16}
-                      height={16}
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={1.8}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+                  <div ref={notifMenuRef} style={{ position: "relative" }}>
+                    <button
+                      type="button"
+                      aria-label="Notifications"
+                      aria-haspopup="menu"
+                      aria-expanded={notifMenuOpen}
+                      onClick={() => void toggleNotifMenu()}
+                      className="btn btn--secondary"
+                      style={{
+                        minHeight: "34px",
+                        padding: "0.3rem 0.65rem",
+                        fontSize: "0.82rem",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.35rem",
+                      }}
                     >
-                      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                    </svg>
-                    {unreadCount > 0 ? (
-                      <span
-                        className="badge badge--ok"
+                      <svg
+                        width={16}
+                        height={16}
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.8}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                      </svg>
+                      {unreadCount > 0 ? (
+                        <span
+                          className="badge badge--ok"
+                          style={{
+                            minHeight: "18px",
+                            padding: "0 6px",
+                            fontSize: "0.7rem",
+                            borderRadius: "999px",
+                          }}
+                        >
+                          {unreadCount}
+                        </span>
+                      ) : null}
+                    </button>
+
+                    {notifMenuOpen && (
+                      <div
+                        role="menu"
+                        aria-label="Notifications menu"
+                        className="card stack sc-enter"
                         style={{
-                          minHeight: "18px",
-                          padding: "0 6px",
-                          fontSize: "0.7rem",
-                          borderRadius: "999px",
+                          position: "absolute",
+                          right: 0,
+                          top: "calc(100% + 8px)",
+                          width: "min(280px, calc(100vw - 2rem))",
+                          maxHeight: "310px",
+                          padding: "0.55rem",
+                          gap: "0.4rem",
+                          zIndex: 80,
+                          backdropFilter: "blur(16px)",
+                          transformOrigin: "top right",
                         }}
                       >
-                        {unreadCount}
-                      </span>
-                    ) : null}
-                  </Link>
+                        <div
+                          className="row"
+                          style={{
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "0.4rem",
+                          }}
+                        >
+                          <strong style={{ fontSize: "0.82rem" }}>
+                            Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
+                          </strong>
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              className="sc-text-btn"
+                              style={{ fontSize: "0.72rem" }}
+                              onClick={() => void handleQuickMarkAllRead()}
+                            >
+                              Mark all read
+                            </button>
+                          )}
+                        </div>
+
+                        <div
+                          className="stack"
+                          style={{
+                            gap: "0.35rem",
+                            overflowY: "auto",
+                            maxHeight: "205px",
+                            paddingRight: "0.1rem",
+                          }}
+                        >
+                          {notifLoading ? (
+                            <p className="muted" style={{ margin: 0, fontSize: "0.76rem" }}>
+                              Loading...
+                            </p>
+                          ) : recentNotifications.length === 0 ? (
+                            <p className="muted" style={{ margin: 0, fontSize: "0.76rem" }}>
+                              No notifications right now.
+                            </p>
+                          ) : (
+                            recentNotifications.map((n) => (
+                              <div
+                                key={n.id}
+                                className="list-item"
+                                style={{
+                                  padding: "0.4rem 0.5rem",
+                                  gap: "0.2rem",
+                                  fontSize: "0.76rem",
+                                }}
+                              >
+                                <div
+                                  className="row"
+                                  style={{
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    gap: "0.35rem",
+                                  }}
+                                >
+                                  <strong
+                                    style={{
+                                      fontSize: "0.77rem",
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                    }}
+                                  >
+                                    {n.title}
+                                  </strong>
+                                  {n.readAt === null && (
+                                    <button
+                                      type="button"
+                                      className="sc-text-btn"
+                                      style={{ fontSize: "0.68rem", flexShrink: 0 }}
+                                      onClick={() => void handleQuickMarkRead(n.id)}
+                                    >
+                                      Read
+                                    </button>
+                                  )}
+                                </div>
+                                <div
+                                  className="muted"
+                                  style={{
+                                    fontSize: "0.72rem",
+                                    display: "-webkit-box",
+                                    WebkitLineClamp: 2,
+                                    WebkitBoxOrient: "vertical",
+                                    overflow: "hidden",
+                                  }}
+                                >
+                                  {n.body}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+
+                        <div
+                          style={{
+                            borderTop: "1px solid var(--border)",
+                            paddingTop: "0.35rem",
+                            textAlign: "right",
+                          }}
+                        >
+                          <Link
+                            role="menuitem"
+                            href="/notifications"
+                            className="sc-text-btn"
+                            style={{ fontSize: "0.74rem" }}
+                            onClick={() => setNotifMenuOpen(false)}
+                          >
+                            View all notifications →
+                          </Link>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   <div ref={profileMenuRef} style={{ position: "relative" }}>
                     <button
                       type="button"
                       aria-haspopup="menu"
                       aria-expanded={profileMenuOpen}
-                      onClick={() => setProfileMenuOpen((v) => !v)}
+                      onClick={() => {
+                        setNotifMenuOpen(false);
+                        setProfileMenuOpen((v) => !v);
+                      }}
                       className="btn btn--secondary"
                       style={{
                         minHeight: "34px",
@@ -486,42 +653,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                     )}
                   </div>
                 </div>
-                {isNotificationsTab ? (
-                  <form className="sc-reminder-mini" onSubmit={handleSaveTopbarPrefs}>
-                    <span className="muted">Remind</span>
-                    <input
-                      type="number"
-                      aria-label="Reminder hours before event"
-                      min={1}
-                      max={168}
-                      value={reminderHours}
-                      onChange={(e) => setReminderHours(Number(e.target.value))}
-                    />
-                    <span className="muted">h</span>
-                    <label
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.25rem",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={pushEnabled}
-                        onChange={(e) => setPushEnabled(e.target.checked)}
-                      />
-                      <span>Push</span>
-                    </label>
-                    <button
-                      type="submit"
-                      className="btn sc-btn-primary"
-                      style={{ padding: "0.22rem 0.6rem", fontSize: "0.72rem", minHeight: "auto" }}
-                    >
-                      {prefsSaved ? "Saved" : "Save"}
-                    </button>
-                  </form>
-                ) : null}
               </>
             ) : (
               <Link
