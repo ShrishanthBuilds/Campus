@@ -1155,6 +1155,18 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         }),
         loadTeacherAssignments(options.prisma, principal.userId),
         options.prisma.classRoom.findMany({
+          where: {
+            OR: [
+              { teacherId: principal.userId },
+              { teachers: { some: { teacherId: principal.userId } } },
+              { crId: principal.userId },
+              {
+                memberships: {
+                  some: { studentId: principal.userId, status: { in: ["active", "approved"] } },
+                },
+              },
+            ],
+          },
           orderBy: { createdAt: "desc" },
           take: 40,
           select: {
@@ -1169,6 +1181,22 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           },
         }),
       ]);
+
+      if (classrooms.length === 0) {
+        res.status(200).json(
+          success({
+            arranged: false,
+            aiPowered: false,
+            matchedCount: 0,
+            matchedClasses: [],
+            conflictedSkipped: [],
+            entries: [],
+            summary: "Join at least one class with an uploaded schedule before auto-arranging.",
+            previewOnly: body.previewOnly,
+          }),
+        );
+        return;
+      }
 
       const semIds = [
         ...new Set(

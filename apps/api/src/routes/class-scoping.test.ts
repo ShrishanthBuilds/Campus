@@ -618,4 +618,112 @@ describe("Backend class scoping, CR controls, join logs, notes privacy, teacher 
       server.close();
     }
   });
+
+  it("restricts teacher auto-arrange classes to only classes the user created or joined", async () => {
+    const teacherPrincipal: AuthPrincipal = {
+      userId: TEACHER_ID,
+      role: "teacher",
+      collegeIds: [COLLEGE_ID],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+
+    const dbClasses = [
+      {
+        id: CLASS_ID,
+        name: "Joined AIML A",
+        branchId: BRANCH_ID,
+        semesterId: null,
+        teacherId: TEACHER_ID,
+        crId: null,
+        teachers: [{ teacherId: TEACHER_ID }],
+        memberships: [],
+        branch: { code: "AIML" },
+        timetableJson: [
+          {
+            day: "Monday",
+            timeSlot: "09:00-10:00",
+            subject: "Neural Networks",
+            teacherName: "Prof. Rao",
+          },
+        ],
+      },
+      {
+        id: OTHER_CLASS_ID,
+        name: "Unjoined CSE B",
+        branchId: BRANCH_ID,
+        semesterId: null,
+        teacherId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        crId: null,
+        teachers: [{ teacherId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }],
+        memberships: [],
+        branch: { code: "CSE" },
+        timetableJson: [
+          {
+            day: "Tuesday",
+            timeSlot: "10:00-11:00",
+            subject: "Operating Systems",
+            teacherName: "Prof. Rao",
+          },
+        ],
+      },
+    ];
+
+    let capturedWhere: Record<string, unknown> | undefined;
+    const prisma = {
+      user: {
+        findUnique: async () => ({
+          ...mockUserRow(teacherPrincipal),
+          id: TEACHER_ID,
+          name: "Prof. Rao",
+        }),
+      },
+      teacherAssignment: { findMany: async () => [] },
+      semester: { findMany: async () => [] },
+      classRoom: {
+        findMany: async (args: { where?: Record<string, unknown> }) => {
+          capturedWhere = args.where;
+          // Simulate Prisma evaluating the caller's membership/ownership filter
+          const or = args.where?.["OR"] as Array<Record<string, unknown>> | undefined;
+          if (!Array.isArray(or)) return dbClasses;
+          return dbClasses.filter(
+            (c) =>
+              c.teacherId === TEACHER_ID ||
+              c.crId === TEACHER_ID ||
+              c.teachers.some((t) => t.teacherId === TEACHER_ID) ||
+              c.memberships.some((m: { studentId?: string }) => m.studentId === TEACHER_ID),
+          );
+        },
+      },
+    } as unknown as PrismaClient;
+
+    const app = buildApp(teacherPrincipal, prisma);
+    const server = app.listen(0);
+    const port = (server.address() as { port: number }).port;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/timetable/teacher/auto-arrange`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ previewOnly: true }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data: {
+          arranged: boolean;
+          matchedClasses: string[];
+          entries: Array<{ classLabel: string; subject: string }>;
+        };
+      };
+      assert.equal(res.status, 200);
+      assert.equal(json.ok, true);
+      assert.ok(Array.isArray(capturedWhere?.["OR"]));
+      assert.deepEqual(json.data.matchedClasses, ["Joined AIML A"]);
+      assert.equal(json.data.entries.length, 1);
+      assert.equal(json.data.entries[0]?.classLabel, "Joined AIML A");
+    } finally {
+      server.close();
+    }
+  });
 });
