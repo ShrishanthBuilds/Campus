@@ -2,12 +2,11 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
-import { shouldSkipMotion } from "../lib/flip";
+import { shouldSkipHeavyEffects } from "../lib/flip";
 
 /**
- * Smooth GPU-composited route transition stage.
- * Uses WAAPI with transform+opacity only and clears transforms after completion
- * so fixed modals or sticky headers never get trapped in a temporary stacking context.
+ * Smooth GPU-composited route transition stage gated to high-tier devices (< 200ms).
+ * Clears transforms after completion so fixed modals or sticky headers never get trapped.
  */
 export function RouteTransitionStage({ children }: { readonly children: ReactNode }) {
   const pathname = usePathname();
@@ -21,15 +20,15 @@ export function RouteTransitionStage({ children }: { readonly children: ReactNod
     }
 
     const el = containerRef.current;
-    if (!el || shouldSkipMotion() || typeof el.animate !== "function") return;
+    if (!el || shouldSkipHeavyEffects() || typeof el.animate !== "function") return;
 
     const anim = el.animate(
       [
-        { opacity: 0.42, transform: "translate3d(0, 8px, 0) scale(0.996)" },
-        { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+        { opacity: 0.55, transform: "translate3d(0, 6px, 0)" },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
       ],
       {
-        duration: 210,
+        duration: 175,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         fill: "none",
       },

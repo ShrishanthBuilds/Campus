@@ -9,12 +9,23 @@
 export function shouldSkipMotion(): boolean {
   if (typeof document === "undefined") return true;
   const root = document.documentElement;
-  if (root.dataset.motion === "reduce") return true;
+  if (root.dataset.motion === "reduce" || root.dataset.perf === "low") return true;
   return (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
+}
+
+/**
+ * Heavy multi-layer effects (cosmic particle canvas, full-screen theme wave,
+ * and route transition animations) are gated exclusively to the "high" tier so
+ * mid- and low-tier devices feel snappy and glitch-free.
+ */
+export function shouldSkipHeavyEffects(): boolean {
+  if (shouldSkipMotion()) return true;
+  if (typeof document === "undefined") return true;
+  return document.documentElement.dataset.perf !== "high";
 }
 
 /**

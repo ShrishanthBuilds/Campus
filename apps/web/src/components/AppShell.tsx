@@ -1,5 +1,7 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -11,6 +13,7 @@ import {
   markNotificationRead,
   recordGuestVisit,
 } from "../lib/api";
+import { EnsureQueryProvider, queryKeys } from "../lib/query-client";
 import { resolveNotificationHref } from "../lib/notification-nav";
 import { CosmicDotCanvas } from "./CosmicDotCanvas";
 import { LiquidGlassBottomNav } from "./LiquidGlassBottomNav";
@@ -54,23 +57,114 @@ function safeSessionRemove(key: string): void {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <EnsureQueryProvider>
+      <AppShellInner>{children}</AppShellInner>
+    </EnsureQueryProvider>
+  );
+}
+
+function AppShellInner({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const queryClient = useQueryClient();
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
-  const [recentNotifications, setRecentNotifications] = useState<NotificationDto[]>([]);
-  const [notifLoading, setNotifLoading] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
   const notifMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const prevRoleRef = useRef<string | null>(null);
   const lastPointerWaveMsRef = useRef(0);
 
   const isFullPageAuth = pathname === "/signin" || pathname === "/reset-password";
 
+  const authQuery = useQuery({
+    queryKey: queryKeys.authMe,
+    queryFn: async (): Promise<AuthenticatedUser | null> => {
+      const res = await fetchCurrentUser();
+      if (res.ok) return res.data.user;
+      if (res.error.code === "UNAUTHORIZED") return null;
+      throw new Error(res.error.message);
+    },
+    staleTime: 6_000,
+    retry: false,
+  });
+
+  const user = authQuery.data ?? null;
+
+  const unreadQuery = useQuery({
+    queryKey: queryKeys.notifications(true, 1),
+    enabled: Boolean(user && !user.id.startsWith("preview-")),
+    queryFn: async () => {
+      const res = await fetchNotifications(true, 1);
+      return res.ok ? res.data : { notifications: [] as NotificationDto[], unreadCount: 0 };
+    },
+    staleTime: 8_000,
+  });
+
+  const recentNotifsQuery = useQuery({
+    queryKey: queryKeys.notifications(false, 100),
+    enabled: notifMenuOpen && Boolean(user && !user.id.startsWith("preview-")),
+    queryFn: async () => {
+      const res = await fetchNotifications(false, 100);
+      return res.ok ? res.data : { notifications: [] as NotificationDto[], unreadCount: 0 };
+    },
+    staleTime: 5_000,
+  });
+
+  const unreadCount = unreadQuery.data?.unreadCount ?? 0;
+  const recentNotifications = recentNotifsQuery.data?.notifications ?? [];
+  const notifLoading = recentNotifsQuery.isFetching;
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => markNotificationRead(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationsAll });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("sc-notifications-changed"));
+      }
+    },
+  });
+
   useEffect(() => {
     setProfileMenuOpen(false);
     setNotifMenuOpen(false);
+  }, [pathname]);
+
+  // Clear one-shot chunk recovery guards after a clean, stable render
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      safeSessionRemove("sc_chunk_reload_attempted");
+      safeSessionRemove("sc_global_reload_attempted");
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+
+  // Deployment skew detector: compare bundled buildId against live /api/version
+  useEffect(() => {
+    const clientBuildId = process.env.NEXT_PUBLIC_BUILD_ID;
+    if (!clientBuildId || process.env.NODE_ENV !== "production") return;
+    let active = true;
+    const checkVersion = async () => {
+      try {
+        const r = await fetch("/api/version", { cache: "no-store" });
+        if (!r.ok || !active) return;
+        const data = (await r.json()) as { buildId?: string };
+        if (active && data.buildId && data.buildId !== "dev" && data.buildId !== clientBuildId) {
+          setUpdateAvailable(true);
+        }
+      } catch {
+        // Ignore transient offline errors
+      }
+    };
+    const onFocus = () => {
+      if (document.visibilityState === "visible") void checkVersion();
+    };
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onFocus);
+    };
   }, [pathname]);
 
   useEffect(() => {
@@ -99,92 +193,77 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [profileMenuOpen, notifMenuOpen]);
 
   useEffect(() => {
-    let active = true;
-    async function syncUser() {
-      const res = await fetchCurrentUser();
-      if (!active) return;
-      if (res.ok) {
-        setUser((prev) => {
-          if (prev && prev.role !== res.data.user.role && typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("sc-role-synced", { detail: res.data.user }));
-          }
-          return res.data.user;
-        });
+    if (user) {
+      if (
+        prevRoleRef.current &&
+        prevRoleRef.current !== user.role &&
+        typeof window !== "undefined"
+      ) {
+        window.dispatchEvent(new CustomEvent("sc-role-synced", { detail: user }));
+      }
+      prevRoleRef.current = user.role;
+      if (
+        typeof window !== "undefined" &&
+        (user.role !== "student" || user.teacherVerificationStatus === "rejected")
+      ) {
+        safeSessionRemove("sc_pending_teacher_choice");
+      }
+      if (typeof window !== "undefined") {
+        const postLoginNext = safeSessionGet("sc_post_login_next");
         if (
-          typeof window !== "undefined" &&
-          (res.data.user.role !== "student" ||
-            res.data.user.teacherVerificationStatus === "rejected")
+          postLoginNext &&
+          postLoginNext.startsWith("/") &&
+          !postLoginNext.startsWith("//") &&
+          pathname === "/"
         ) {
-          safeSessionRemove("sc_pending_teacher_choice");
-        }
-        if (typeof window !== "undefined") {
-          const postLoginNext = safeSessionGet("sc_post_login_next");
-          if (
-            postLoginNext &&
-            postLoginNext.startsWith("/") &&
-            !postLoginNext.startsWith("//") &&
-            pathname === "/"
-          ) {
-            safeSessionRemove("sc_post_login_next");
-            router.replace(postLoginNext);
-          }
-        }
-        void fetchNotifications(true, 1).then((nRes) => {
-          if (active && nRes.ok) {
-            setUnreadCount(nRes.data.unreadCount);
-          }
-        });
-      } else if (res.error.code === "UNAUTHORIZED") {
-        setUser(null);
-        setUnreadCount(0);
-        if (!isFullPageAuth && typeof window !== "undefined" && !safeSessionGet("sc_guest_ping")) {
-          safeSessionSet("sc_guest_ping", "1");
-          recordGuestVisit();
+          safeSessionRemove("sc_post_login_next");
+          router.replace(postLoginNext);
         }
       }
+    } else if (authQuery.isFetched && !isFullPageAuth) {
+      prevRoleRef.current = null;
+      if (typeof window !== "undefined" && !safeSessionGet("sc_guest_ping")) {
+        safeSessionSet("sc_guest_ping", "1");
+        recordGuestVisit();
+      }
     }
+  }, [user, authQuery.isFetched, pathname, isFullPageAuth, router]);
 
-    void syncUser();
+  useEffect(() => {
     let lastFocusSync = 0;
-    const onAuthChanged = () => void syncUser();
+    const onAuthChanged = () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.authMe });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationsAll });
+    };
     const onFocusOrVisible = () => {
       if (document.visibilityState && document.visibilityState !== "visible") return;
       const now = Date.now();
       if (now - lastFocusSync < 3000) return;
       lastFocusSync = now;
-      void syncUser();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.authMe });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications(true, 1) });
     };
     const onNotificationsChanged = () => {
-      void fetchNotifications(true, 1).then((nRes) => {
-        if (active && nRes.ok) {
-          setUnreadCount(nRes.data.unreadCount);
-        }
-      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationsAll });
     };
     window.addEventListener("sc-auth-changed", onAuthChanged);
     window.addEventListener("sc-notifications-changed", onNotificationsChanged);
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
-      active = false;
       window.removeEventListener("sc-auth-changed", onAuthChanged);
       window.removeEventListener("sc-notifications-changed", onNotificationsChanged);
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
-  }, [pathname, isFullPageAuth]);
+  }, [queryClient]);
 
-  async function toggleNotifMenu() {
+  function toggleNotifMenu() {
     const nextOpen = !notifMenuOpen;
     setProfileMenuOpen(false);
     setNotifMenuOpen(nextOpen);
-    if (!nextOpen || !user || user.id.startsWith("preview-")) return;
-    setNotifLoading(true);
-    const nRes = await fetchNotifications(false, 100);
-    setNotifLoading(false);
-    if (nRes.ok) {
-      setRecentNotifications(nRes.data.notifications);
-      setUnreadCount(nRes.data.unreadCount);
+    if (nextOpen && user && !user.id.startsWith("preview-")) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications(false, 100) });
     }
   }
 
@@ -192,14 +271,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     setNotifMenuOpen(false);
     if (n.readAt === null && user && !user.id.startsWith("preview-")) {
       const nowIso = new Date().toISOString();
-      setRecentNotifications((prev) =>
-        prev.map((item) => (item.id === n.id ? { ...item, readAt: nowIso } : item)),
+      queryClient.setQueryData(
+        queryKeys.notifications(false, 100),
+        (old: { notifications: NotificationDto[]; unreadCount: number } | undefined) =>
+          old
+            ? {
+                notifications: old.notifications.map((item) =>
+                  item.id === n.id ? { ...item, readAt: nowIso } : item,
+                ),
+                unreadCount: Math.max(0, old.unreadCount - 1),
+              }
+            : old,
       );
-      setUnreadCount((c) => Math.max(0, c - 1));
-      const res = await markNotificationRead(n.id);
-      if (res.ok && typeof window !== "undefined") {
-        window.dispatchEvent(new Event("sc-notifications-changed"));
-      }
+      queryClient.setQueryData(
+        queryKeys.notifications(true, 1),
+        (old: { notifications: NotificationDto[]; unreadCount: number } | undefined) =>
+          old ? { ...old, unreadCount: Math.max(0, old.unreadCount - 1) } : old,
+      );
+      await markReadMutation.mutateAsync(n.id);
     }
     router.push(resolveNotificationHref(n));
   }
@@ -207,6 +296,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   async function handleSignOut() {
     setProfileMenuOpen(false);
     await logoutSession();
+    queryClient.clear();
     if (typeof window !== "undefined") {
       safeSessionRemove("sc_pending_teacher_choice");
       safeSessionRemove("sc_onboarding_deferred");
@@ -316,11 +406,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 fontSize: "1.02rem",
               }}
             >
-              <img
+              <Image
                 src="/images/logo-mark.png"
                 alt="Campus logo"
                 width={30}
                 height={30}
+                priority
                 style={{ objectFit: "cover", borderRadius: "8px", flexShrink: 0 }}
               />
               <span>Campus</span>
@@ -563,11 +654,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                       }}
                     >
                       {user.photoUrl ? (
-                        <img
+                        <Image
                           src={user.photoUrl}
                           alt={user.name}
                           width={26}
                           height={26}
+                          unoptimized
                           referrerPolicy="no-referrer"
                           style={{
                             borderRadius: "999px",
@@ -668,6 +760,33 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
+        {updateAvailable && (
+          <div
+            role="status"
+            className="card row"
+            style={{
+              margin: "0.75rem auto 0",
+              maxWidth: "min(960px, calc(100% - 1.5rem))",
+              padding: "0.55rem 0.9rem",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.75rem",
+              borderColor: "rgba(45, 212, 191, 0.45)",
+            }}
+          >
+            <span style={{ fontSize: "0.84rem" }}>
+              A new Campus update was deployed. Reload to load the latest assets.
+            </span>
+            <button
+              type="button"
+              className="btn sc-btn-primary"
+              style={{ minHeight: "32px", padding: "0.25rem 0.75rem", fontSize: "0.8rem" }}
+              onClick={() => window.location.reload()}
+            >
+              Reload now
+            </button>
+          </div>
+        )}
         <RouteTransitionStage>{children}</RouteTransitionStage>
       </main>
       <LiquidGlassBottomNav items={navItems} />

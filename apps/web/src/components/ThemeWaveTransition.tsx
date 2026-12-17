@@ -1,5 +1,7 @@
 "use client";
 
+import { shouldSkipHeavyEffects } from "../lib/flip";
+
 export interface ThemeWaveDetail {
   readonly theme: "dark" | "light";
   readonly x: number;
@@ -7,10 +9,9 @@ export interface ThemeWaveDetail {
 }
 
 /**
- * Triggers an ultra-fast, unmistakable directional swipe-in View Transition
- * (220ms) when switching between Dark Mode and Light Mode.
- * - Switching to Light Mode swipes cleanly in from left -> right.
- * - Switching to Dark Mode swipes cleanly in from right -> left.
+ * Triggers an ultra-fast directional swipe-in View Transition (<= 200ms)
+ * on high-tier devices; switches theme instantaneously on mid/low tiers and
+ * when reduced motion is enabled.
  */
 export function triggerThemeWaveTransition(
   nextTheme: "dark" | "light",
@@ -18,7 +19,7 @@ export function triggerThemeWaveTransition(
   _y: number,
   onApply: () => void,
 ): void {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || shouldSkipHeavyEffects()) {
     onApply();
     return;
   }
@@ -49,7 +50,7 @@ export function triggerThemeWaveTransition(
       const anim = root.animate(
         [{ clipPath: fromClip }, { clipPath: "inset(0 0 0 0)" }] as Keyframe[],
         {
-          duration: 220,
+          duration: 180,
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           pseudoElement: "::view-transition-new(root)",
         },

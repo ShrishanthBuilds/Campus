@@ -1,11 +1,25 @@
 import type { Metadata } from "next";
+import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 import { AppShell } from "../components/AppShell";
+import { SmartCampusQueryProvider } from "../lib/query-client";
 import "./globals.css";
 import "./motion.css";
 import "./depth.css";
 import "./theme-dark.css";
 import "./theme-light.css";
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Campus — AI-Powered Collaboration",
@@ -41,8 +55,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_TIER_AND_THEME_SCRIPT }} />
       </head>
-      <body>
-        <AppShell>{children}</AppShell>
+      <body className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}>
+        <SmartCampusQueryProvider>
+          <AppShell>{children}</AppShell>
+        </SmartCampusQueryProvider>
       </body>
     </html>
   );

@@ -1,11 +1,13 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { AuthenticatedUser, NotificationDto } from "@smartcampus/contracts";
 import { fetchCurrentUser, fetchNotifications, markNotificationRead } from "../../lib/api";
 import { resolveNotificationHref } from "../../lib/notification-nav";
+import { EnsureQueryProvider, queryKeys } from "../../lib/query-client";
 
 const PREVIEW_NOTIFICATIONS: NotificationDto[] = [
   {
@@ -36,71 +38,86 @@ const PREVIEW_NOTIFICATIONS: NotificationDto[] = [
   },
 ];
 
-export default function NotificationsPage() {
+function NotificationsPageContent() {
   const router = useRouter();
-  const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [notifications, setNotifications] = useState<NotificationDto[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [previewReads, setPreviewReads] = useState<Record<string, string>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    const meRes = await fetchCurrentUser();
-    if (!meRes.ok) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
-    const u = meRes.data.user;
-    setUser(u);
+  const authQuery = useQuery({
+    queryKey: queryKeys.authMe,
+    queryFn: async (): Promise<AuthenticatedUser | null> => {
+      const meRes = await fetchCurrentUser();
+      return meRes.ok ? meRes.data.user : null;
+    },
+    staleTime: 6_000,
+    retry: false,
+  });
 
-    if (u.id.startsWith("preview-")) {
-      setNotifications(PREVIEW_NOTIFICATIONS);
-      setUnreadCount(PREVIEW_NOTIFICATIONS.filter((n) => n.readAt === null).length);
-      setLoading(false);
-      return;
-    }
+  const user = authQuery.data ?? null;
+  const isPreview = Boolean(user?.id.startsWith("preview-"));
 
-    const nRes = await fetchNotifications(false, 100);
-    if (nRes.ok) {
-      setNotifications(nRes.data.notifications);
-      setUnreadCount(nRes.data.unreadCount);
-    } else if (nRes.error.code === "UNAUTHORIZED") {
-      setNotifications([]);
-      setUnreadCount(0);
-    } else {
-      setError(nRes.error.message);
-    }
-    setLoading(false);
-  }, []);
+  const notifsQuery = useQuery({
+    queryKey: queryKeys.notifications(false, 100),
+    enabled: Boolean(user && !isPreview),
+    queryFn: async () => {
+      const nRes = await fetchNotifications(false, 100);
+      if (nRes.ok) return nRes.data;
+      if (nRes.error.code === "UNAUTHORIZED") {
+        return { notifications: [] as NotificationDto[], unreadCount: 0 };
+      }
+      throw new Error(nRes.error.message);
+    },
+  });
 
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
-
-  async function handleNotificationClick(n: NotificationDto) {
-    setError(null);
-    if (n.readAt === null && user && !user.id.startsWith("preview-")) {
-      const nowIso = new Date().toISOString();
-      setNotifications((prev) =>
-        prev.map((item) => (item.id === n.id ? { ...item, readAt: nowIso } : item)),
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
-      const res = await markNotificationRead(n.id);
-      if (res.ok && typeof window !== "undefined") {
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => markNotificationRead(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationsAll });
+      if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("sc-notifications-changed"));
       }
-    } else if (n.readAt === null && user?.id.startsWith("preview-")) {
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : "Unable to update notification.");
+    },
+  });
+
+  const notifications: NotificationDto[] = isPreview
+    ? PREVIEW_NOTIFICATIONS.map((item) => ({
+        ...item,
+        readAt: previewReads[item.id] ?? item.readAt,
+      }))
+    : (notifsQuery.data?.notifications ?? []);
+
+  const unreadCount = isPreview
+    ? notifications.filter((n) => n.readAt === null).length
+    : (notifsQuery.data?.unreadCount ?? 0);
+
+  async function handleNotificationClick(n: NotificationDto) {
+    setActionError(null);
+    if (n.readAt === null && user && !isPreview) {
       const nowIso = new Date().toISOString();
-      setNotifications((prev) =>
-        prev.map((item) => (item.id === n.id ? { ...item, readAt: nowIso } : item)),
+      queryClient.setQueryData(
+        queryKeys.notifications(false, 100),
+        (old: { notifications: NotificationDto[]; unreadCount: number } | undefined) =>
+          old
+            ? {
+                notifications: old.notifications.map((item) =>
+                  item.id === n.id ? { ...item, readAt: nowIso } : item,
+                ),
+                unreadCount: Math.max(0, old.unreadCount - 1),
+              }
+            : old,
       );
-      setUnreadCount((c) => Math.max(0, c - 1));
+      await markReadMutation.mutateAsync(n.id);
+    } else if (n.readAt === null && isPreview) {
+      setPreviewReads((prev) => ({ ...prev, [n.id]: new Date().toISOString() }));
     }
     router.push(resolveNotificationHref(n));
   }
 
-  if (loading) {
+  if (authQuery.isLoading || (user && !isPreview && notifsQuery.isLoading)) {
     return (
       <section className="card">
         <p className="muted">Loading notifications...</p>
@@ -122,84 +139,82 @@ export default function NotificationsPage() {
     );
   }
 
+  const errorMessage =
+    actionError ?? (notifsQuery.error instanceof Error ? notifsQuery.error.message : null);
+
   return (
-    <div className="stack" style={{ maxWidth: "480px", margin: "0 auto", gap: "0.55rem" }}>
-      <section className="card stack" style={{ padding: "0.75rem 0.9rem", gap: "0.45rem" }}>
+    <div className="stack">
+      <section className="card">
         <div
           className="row"
-          style={{
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "0.5rem",
-          }}
+          style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}
         >
-          <div>
-            <h1 className="card__title" style={{ margin: 0, fontSize: "1.02rem" }}>
-              Notifications ({unreadCount} unread)
+          <div className="row" style={{ alignItems: "center", gap: "0.5rem" }}>
+            <h1 className="card__title" style={{ margin: 0 }}>
+              Notifications
             </h1>
+            <span className="badge badge--ok">{unreadCount} unread</span>
           </div>
           <span className="muted" style={{ fontSize: "0.78rem" }}>
-            Click a notification to open
+            Clicking a notification automatically marks it read and opens its workspace
           </span>
         </div>
-        {error && (
-          <p className="error-text" style={{ margin: 0 }}>
-            {error}
+
+        {errorMessage && (
+          <p className="error" style={{ marginTop: "0.65rem" }}>
+            {errorMessage}
           </p>
         )}
-      </section>
 
-      <section className="stack" style={{ gap: "0.45rem", maxHeight: "70vh", overflowY: "auto" }}>
-        {notifications.length === 0 ? (
-          <div className="card" style={{ padding: "0.75rem 0.9rem" }}>
-            <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
-              You&apos;re all caught up — no notifications right now.
+        <div
+          className="stack"
+          style={{
+            marginTop: "0.85rem",
+            maxHeight: "66vh",
+            overflowY: "auto",
+            paddingRight: "0.2rem",
+          }}
+        >
+          {notifications.length === 0 ? (
+            <p className="muted" style={{ fontSize: "0.85rem" }}>
+              No notifications yet. You are completely caught up.
             </p>
-          </div>
-        ) : (
-          notifications.map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              className="card"
-              onClick={() => void handleNotificationClick(n)}
-              style={{
-                padding: "0.7rem 0.9rem",
-                textAlign: "left",
-                cursor: "pointer",
-                width: "100%",
-                borderColor: n.readAt === null ? "rgba(20, 184, 166, 0.45)" : undefined,
-              }}
-            >
-              <div
-                className="row"
-                style={{ justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}
+          ) : (
+            notifications.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                className="list-item stack"
+                onClick={() => void handleNotificationClick(n)}
+                style={{
+                  textAlign: "left",
+                  width: "100%",
+                  cursor: "pointer",
+                  padding: "0.65rem 0.85rem",
+                  borderColor: n.readAt === null ? "rgba(20, 184, 166, 0.45)" : undefined,
+                  background: n.readAt === null ? "rgba(20, 184, 166, 0.08)" : undefined,
+                }}
               >
-                <div>
+                <div className="row" style={{ justifyContent: "space-between", gap: "0.6rem" }}>
                   <strong style={{ fontSize: "0.9rem" }}>{n.title}</strong>
-                  <div className="muted" style={{ fontSize: "0.76rem" }}>
+                  <span className="muted" style={{ fontSize: "0.72rem", flexShrink: 0 }}>
                     {new Date(n.createdAt).toLocaleString()}
-                  </div>
+                  </span>
                 </div>
-                {n.readAt === null ? (
-                  <span
-                    aria-label="Unread"
-                    style={{
-                      width: "9px",
-                      height: "9px",
-                      borderRadius: "999px",
-                      background: "#14b8a6",
-                      flexShrink: 0,
-                    }}
-                  />
-                ) : null}
-              </div>
-              <p style={{ marginTop: "0.35rem", marginBottom: 0, fontSize: "0.84rem" }}>{n.body}</p>
-            </button>
-          ))
-        )}
+                <p style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>{n.body}</p>
+              </button>
+            ))
+          )}
+        </div>
       </section>
     </div>
+  );
+}
+
+export default function NotificationsPage() {
+  return (
+    <EnsureQueryProvider>
+      <NotificationsPageContent />
+    </EnsureQueryProvider>
   );
 }

@@ -23,13 +23,24 @@ function resolvePublicApiBaseUrl(): string | undefined {
 }
 
 const resolvedPublicApiBaseUrl = resolvePublicApiBaseUrl();
+const resolvedBuildId =
+  process.env.NEXT_PUBLIC_BUILD_ID?.trim() ||
+  process.env.RENDER_GIT_COMMIT?.slice(0, 12) ||
+  `build-${Date.now()}`;
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "lh3.googleusercontent.com" },
+      { protocol: "https", hostname: "*.googleusercontent.com" },
+    ],
+  },
   env: {
     ...(resolvedPublicApiBaseUrl ? { NEXT_PUBLIC_API_BASE_URL: resolvedPublicApiBaseUrl } : {}),
     NEXT_PUBLIC_ENABLE_3D: process.env.NEXT_PUBLIC_ENABLE_3D ?? "true",
+    NEXT_PUBLIC_BUILD_ID: resolvedBuildId,
   },
   async headers() {
     const baseHeaders = [

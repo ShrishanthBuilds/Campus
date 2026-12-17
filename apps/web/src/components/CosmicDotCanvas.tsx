@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { getPerfTier, onTierChange, type PerfTier } from "../lib/perf-tier";
+
 /**
- * Background canvas host kept lightweight so both Light and Dark themes
- * render the user's exact studio wallpaper images cleanly via CSS.
+ * Background canvas host gated to the "high" performance tier so mid/low devices
+ * stay completely lag-free while rendering the user's studio wallpaper images cleanly.
  */
 export function CosmicDotCanvas({
   className,
@@ -10,6 +13,17 @@ export function CosmicDotCanvas({
   readonly count?: number;
   readonly className?: string;
 }) {
+  const [tier, setTier] = useState<PerfTier>("low");
+
+  useEffect(() => {
+    setTier(getPerfTier());
+    return onTierChange((nextTier) => setTier(nextTier));
+  }, []);
+
+  if (tier !== "high") {
+    return null;
+  }
+
   return (
     <div
       aria-hidden="true"
