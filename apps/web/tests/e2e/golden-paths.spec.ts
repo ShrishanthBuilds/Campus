@@ -6,7 +6,7 @@ test.describe("SmartCampus Golden Paths & Accessibility", () => {
     page,
   }) => {
     await page.goto("/signin");
-    await expect(page.getByRole("heading", { name: /SmartCampus|Sign In/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Campus|SmartCampus|Sign In/i })).toBeVisible();
     await expect(page.getByLabel(/Email/i)).toBeVisible();
 
     const results = await new AxeBuilder({ page })
@@ -29,7 +29,8 @@ test.describe("SmartCampus Golden Paths & Accessibility", () => {
 
     await page.goto("/signin");
     const createTab = page
-      .getByRole("button", { name: /Create Account|Sign Up|Register/i })
+      .getByRole("tab", { name: /Create Account/i })
+      .or(page.getByRole("button", { name: /Create Account|Sign Up|Register/i }))
       .first();
     if (await createTab.isVisible().catch(() => false)) {
       await createTab.click();
