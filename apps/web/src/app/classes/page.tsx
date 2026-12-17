@@ -31,6 +31,10 @@ import {
   sendClassMessage,
   uploadClassTimetableFile,
 } from "../../lib/api";
+import {
+  ClassScheduleGrid,
+  type ClassScheduleEntryPayload,
+} from "../../components/ClassScheduleGrid";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { NotesWorkspace } from "../../components/NotesWorkspace";
 import { SignInButton } from "../../components/SignInButton";
@@ -175,13 +179,6 @@ function ClassesWorkspaceContent() {
     items: ScheduleConfirmItem[];
   } | null>(null);
   const [applyingTimetable, setApplyingTimetable] = useState(false);
-  const [showManualSlotForm, setShowManualSlotForm] = useState(false);
-  const [editingSlotIndex, setEditingSlotIndex] = useState<number | null>(null);
-  const [manualSlotDay, setManualSlotDay] = useState("Monday");
-  const [manualSlotTime, setManualSlotTime] = useState("09:00-10:00");
-  const [manualSlotSubject, setManualSlotSubject] = useState("");
-  const [manualSlotTeacher, setManualSlotTeacher] = useState("");
-  const [manualSlotRoom, setManualSlotRoom] = useState("");
   const [savingManualTimetable, setSavingManualTimetable] = useState(false);
 
   async function refreshAll(targetSelectId?: string | null) {
@@ -389,68 +386,22 @@ function ClassesWorkspaceContent() {
     await refreshAll(selectedClass.id);
   }
 
-  async function handleSaveManualTimetableSlot(e: FormEvent) {
-    e.preventDefault();
-    if (!selectedClass || !manualSlotSubject.trim()) return;
+  async function handleSaveClassScheduleEntries(
+    nextEntries: ClassScheduleEntryPayload[],
+    noticeMessage: string,
+  ): Promise<boolean> {
+    if (!selectedClass) return false;
     setSavingManualTimetable(true);
     setError(null);
-    const entry = {
-      day: manualSlotDay,
-      timeSlot: manualSlotTime.trim() || "09:00-10:00",
-      subject: manualSlotSubject.trim(),
-      room: manualSlotRoom.trim() || null,
-      teacherName: manualSlotTeacher.trim() || null,
-    };
-    const existing = selectedClass.timetableEntries.map((item) => ({
-      day: item.day,
-      timeSlot: item.timeSlot,
-      subject: item.subject,
-      room: item.room ?? null,
-      teacherName: item.teacherName ?? null,
-    }));
-    const nextEntries =
-      editingSlotIndex !== null && existing[editingSlotIndex]
-        ? existing.map((item, idx) => (idx === editingSlotIndex ? entry : item))
-        : [...existing, entry];
-
     const res = await saveClassTimetableEntries(selectedClass.id, { entries: nextEntries });
     setSavingManualTimetable(false);
     if (!res.ok) {
       setError(res.error.message);
-      return;
+      return false;
     }
-    setShowManualSlotForm(false);
-    setEditingSlotIndex(null);
-    setManualSlotSubject("");
-    setManualSlotTeacher("");
-    setManualSlotRoom("");
-    setNotice(`Updated schedule for ${selectedClass.name}.`);
+    setNotice(noticeMessage);
     await refreshAll(selectedClass.id);
-  }
-
-  async function handleDeleteManualTimetableSlot(index: number) {
-    if (!selectedClass) return;
-    setSavingManualTimetable(true);
-    setError(null);
-    const nextEntries = selectedClass.timetableEntries
-      .filter((_, idx) => idx !== index)
-      .map((item) => ({
-        day: item.day,
-        timeSlot: item.timeSlot,
-        subject: item.subject,
-        room: item.room ?? null,
-        teacherName: item.teacherName ?? null,
-      }));
-    const res = await saveClassTimetableEntries(selectedClass.id, { entries: nextEntries });
-    setSavingManualTimetable(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    setShowManualSlotForm(false);
-    setEditingSlotIndex(null);
-    setNotice(`Removed schedule slot from ${selectedClass.name}.`);
-    await refreshAll(selectedClass.id);
+    return true;
   }
 
   if (loading) {
@@ -1025,217 +976,17 @@ function ClassesWorkspaceContent() {
               <NotesWorkspace initialBranchId={selectedClass.branchId ?? undefined} />
             </div>
           ) : activeTab === "schedule" ? (
-            <div className="stack">
-              <div
-                className="row"
-                style={{
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "8px",
-                }}
-              >
-                <h2 className="card__title" style={{ margin: 0 }}>
-                  Class Schedule — {selectedClass.name}
-                </h2>
-                {(selectedClass.isTeacherInClass ||
-                  selectedClass.isCrInClass ||
-                  user.role === "admin") && (
-                  <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
-                    <label className="btn sc-btn-primary" style={{ cursor: "pointer" }}>
-                      {uploadingTimetable ? "AI is thinking…" : "Upload Schedule Photo / File"}
-                      <input
-                        type="file"
-                        accept=".txt,.csv,.md,.pdf,.doc,.docx,image/*"
-                        disabled={uploadingTimetable}
-                        style={{ display: "none" }}
-                        onChange={(e) => void handleTimetableUpload(e)}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      onClick={() => {
-                        setEditingSlotIndex(null);
-                        setManualSlotDay("Monday");
-                        setManualSlotTime("09:00-10:00");
-                        setManualSlotSubject("");
-                        setManualSlotTeacher("");
-                        setManualSlotRoom("");
-                        setShowManualSlotForm((v) => !v);
-                      }}
-                    >
-                      {showManualSlotForm ? "Cancel" : "+ Add Period"}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {uploadingTimetable && (
-                <div
-                  className="list-item row"
-                  role="status"
-                  aria-live="polite"
-                  style={{
-                    alignItems: "center",
-                    gap: "0.6rem",
-                    borderColor: "rgba(45, 212, 191, 0.45)",
-                    background: "rgba(20, 184, 166, 0.12)",
-                  }}
-                >
-                  <span className="sc-btn-spinner" aria-hidden="true" />
-                  <strong>AI is thinking… extracting periods from uploaded schedule</strong>
-                </div>
-              )}
-
-              {showManualSlotForm &&
-                (selectedClass.isTeacherInClass ||
-                  selectedClass.isCrInClass ||
-                  user.role === "admin") && (
-                  <form
-                    className="list-item stack"
-                    style={{ gap: "10px", padding: "14px" }}
-                    onSubmit={(e) => void handleSaveManualTimetableSlot(e)}
-                  >
-                    <strong>
-                      {editingSlotIndex !== null ? "Edit Period" : "Add Schedule Period"}
-                    </strong>
-                    <div className="grid-2">
-                      <label className="sc-field">
-                        <span className="sc-field__label">Day</span>
-                        <select
-                          className="select sc-input"
-                          value={manualSlotDay}
-                          onChange={(e) => setManualSlotDay(e.target.value)}
-                        >
-                          {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(
-                            (d) => (
-                              <option key={d} value={d}>
-                                {d}
-                              </option>
-                            ),
-                          )}
-                        </select>
-                      </label>
-                      <label className="sc-field">
-                        <span className="sc-field__label">Time Slot</span>
-                        <input
-                          type="text"
-                          className="input sc-input"
-                          placeholder="09:00-10:00"
-                          value={manualSlotTime}
-                          onChange={(e) => setManualSlotTime(e.target.value)}
-                          required
-                        />
-                      </label>
-                      <label className="sc-field">
-                        <span className="sc-field__label">Subject</span>
-                        <input
-                          type="text"
-                          className="input sc-input"
-                          placeholder="e.g. Machine Learning (AI301)"
-                          value={manualSlotSubject}
-                          onChange={(e) => setManualSlotSubject(e.target.value)}
-                          required
-                        />
-                      </label>
-                      <label className="sc-field">
-                        <span className="sc-field__label">Teacher / Room (optional)</span>
-                        <div className="row" style={{ gap: "6px" }}>
-                          <input
-                            type="text"
-                            className="input sc-input"
-                            placeholder="Teacher"
-                            value={manualSlotTeacher}
-                            onChange={(e) => setManualSlotTeacher(e.target.value)}
-                          />
-                          <input
-                            type="text"
-                            className="input sc-input"
-                            placeholder="Room"
-                            value={manualSlotRoom}
-                            onChange={(e) => setManualSlotRoom(e.target.value)}
-                          />
-                        </div>
-                      </label>
-                    </div>
-                    <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
-                      {editingSlotIndex !== null && (
-                        <button
-                          type="button"
-                          className="btn btn--danger"
-                          disabled={savingManualTimetable}
-                          onClick={() => void handleDeleteManualTimetableSlot(editingSlotIndex)}
-                        >
-                          Remove
-                        </button>
-                      )}
-                      <button
-                        type="submit"
-                        className="btn sc-btn-primary"
-                        disabled={savingManualTimetable}
-                      >
-                        {savingManualTimetable ? "Saving…" : "Save Period"}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-              {selectedClass.timetableEntries.length === 0 ? (
-                <p className="muted">No class schedule uploaded yet.</p>
-              ) : (
-                <div className="stack" style={{ gap: "8px" }}>
-                  {selectedClass.timetableEntries.map((slot, i) => {
-                    const canModify =
-                      selectedClass.isTeacherInClass ||
-                      selectedClass.isCrInClass ||
-                      user.role === "admin";
-                    return (
-                      <div
-                        key={`${slot.day}-${slot.timeSlot}-${i}`}
-                        className="list-item row"
-                        style={{ justifyContent: "space-between", alignItems: "center" }}
-                      >
-                        <div>
-                          <strong>{slot.subject}</strong>
-                          <div className="muted" style={{ fontSize: "0.82rem" }}>
-                            {slot.day} · {slot.timeSlot}
-                            {slot.teacherName ? ` · ${slot.teacherName}` : ""}
-                          </div>
-                        </div>
-                        <div className="row" style={{ gap: "6px", alignItems: "center" }}>
-                          {slot.room ? (
-                            <span className="badge badge--pending">{slot.room}</span>
-                          ) : null}
-                          {canModify && (
-                            <button
-                              type="button"
-                              className="btn btn--secondary"
-                              style={{
-                                minHeight: "28px",
-                                padding: "0.2rem 0.55rem",
-                                fontSize: "0.76rem",
-                              }}
-                              onClick={() => {
-                                setEditingSlotIndex(i);
-                                setManualSlotDay(slot.day);
-                                setManualSlotTime(slot.timeSlot);
-                                setManualSlotSubject(slot.subject);
-                                setManualSlotTeacher(slot.teacherName ?? "");
-                                setManualSlotRoom(slot.room ?? "");
-                                setShowManualSlotForm(true);
-                              }}
-                            >
-                              Edit
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <ClassScheduleGrid
+              classNameTitle={selectedClass.name}
+              entries={selectedClass.timetableEntries}
+              canModify={
+                selectedClass.isTeacherInClass || selectedClass.isCrInClass || user.role === "admin"
+              }
+              uploading={uploadingTimetable}
+              saving={savingManualTimetable}
+              onUploadFile={(e) => void handleTimetableUpload(e)}
+              onSaveEntries={handleSaveClassScheduleEntries}
+            />
           ) : activeTab === "events" ? (
             <div className="stack">
               <div
