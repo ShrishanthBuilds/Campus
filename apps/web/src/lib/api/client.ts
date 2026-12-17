@@ -67,9 +67,19 @@ function invalidateAfterMutation(path: string): void {
   apiCache.invalidatePrefix("/notifications");
 }
 
+function isLocalHostname(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+}
+
 export function apiBaseUrl(): string {
-  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
-    return process.env.NEXT_PUBLIC_API_BASE_URL;
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, "");
+
+  if (typeof window !== "undefined" && !isLocalHostname(window.location.hostname)) {
+    return "/api/backend";
+  }
+
+  if (configured && configured !== "same-origin") {
+    return configured;
   }
   if (typeof window !== "undefined" && window.location.hostname === "127.0.0.1") {
     return "http://127.0.0.1:4010";
@@ -88,7 +98,21 @@ async function rawFetchJson<T>(path: string, init?: RequestInit): Promise<ApiRes
         ...(init?.headers ?? {}),
       },
     });
-    return (await response.json()) as ApiResult<T>;
+    const text = await response.text();
+    try {
+      return JSON.parse(text) as ApiResult<T>;
+    } catch {
+      return {
+        ok: false,
+        error: {
+          code: "INTERNAL_ERROR",
+          message:
+            response.status >= 500
+              ? "SmartCampus API is currently unreachable. Please try again."
+              : "Unexpected response from the SmartCampus API",
+        },
+      };
+    }
   } catch {
     return {
       ok: false,

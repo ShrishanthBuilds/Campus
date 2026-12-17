@@ -7,25 +7,28 @@ import type { NextConfig } from "next";
  * root `.env` using Node 22's built-in `process.loadEnvFile` (handles quotes,
  * comments, `export`, and CRLF safely).
  */
-function resolvePublicApiBaseUrl(): string {
+function resolvePublicApiBaseUrl(): string | undefined {
   if (!process.env.NEXT_PUBLIC_API_BASE_URL) {
     const rootEnvPath = path.resolve(process.cwd(), "../../.env");
     if (existsSync(rootEnvPath) && typeof process.loadEnvFile === "function") {
       try {
         process.loadEnvFile(rootEnvPath);
       } catch {
-        // Ignore unreadable .env and fall back to default
+        // Ignore unreadable .env and fall back at runtime
       }
     }
   }
-  return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4010";
+  const value = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  return value && value.length > 0 ? value : undefined;
 }
+
+const resolvedPublicApiBaseUrl = resolvePublicApiBaseUrl();
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   env: {
-    NEXT_PUBLIC_API_BASE_URL: resolvePublicApiBaseUrl(),
+    ...(resolvedPublicApiBaseUrl ? { NEXT_PUBLIC_API_BASE_URL: resolvedPublicApiBaseUrl } : {}),
     NEXT_PUBLIC_ENABLE_3D: process.env.NEXT_PUBLIC_ENABLE_3D ?? "true",
   },
   async headers() {

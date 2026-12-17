@@ -12,11 +12,17 @@ describe("web api client", () => {
   afterEach(() => {
     setApiCacheEnabledForTest(false);
     clearApiCache();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   it("resolves apiBaseUrl", () => {
     expect(apiBaseUrl()).toMatch(/^https?:\/\//);
+  });
+
+  it("uses same-origin /api/backend proxy when served from a remote hostname", () => {
+    vi.stubGlobal("window", { location: { hostname: "smartcampus-web-c25i.onrender.com" } });
+    expect(apiBaseUrl()).toBe("/api/backend");
   });
 
   it("returns parsed ApiResult on fetchCurrentUser success", async () => {

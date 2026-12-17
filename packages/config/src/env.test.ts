@@ -16,6 +16,16 @@ describe("loadEnv", () => {
     assert.equal(env.MAX_UPLOAD_BYTES, 1024);
   });
 
+  it("uses Render PORT and binds 0.0.0.0 in production when API_PORT/API_HOST are unset", () => {
+    const env = loadEnv({
+      NODE_ENV: "production",
+      DATABASE_URL: "postgres://user:pass@localhost:5432/smartcampus",
+      PORT: "10000",
+    });
+    assert.equal(env.API_PORT, 10000);
+    assert.equal(env.API_HOST, "0.0.0.0");
+  });
+
   it("rejects invalid values", () => {
     assert.throws(() => loadEnv({ API_PORT: "not-a-port" }), ConfigError);
     assert.throws(() => loadEnv({ NODE_ENV: "staging" }), ConfigError);

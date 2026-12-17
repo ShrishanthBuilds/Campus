@@ -1,0 +1,85 @@
+databases:
+  - name: smartcampus-db
+    plan: free
+    databaseName: smartcampus
+    user: smartcampus
+
+services:
+  - type: web
+    name: smartcampus-ai
+    runtime: python
+    plan: free
+    rootDir: services/ai
+    buildCommand: pip install -e .
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: AI_INTERNAL_TOKEN
+        generateValue: true
+      - key: AI_PROVIDER
+        value: gemini
+      - key: AI_MODEL
+        value: gemini-2.5-flash
+      - key: AI_API_KEY
+        sync: false
+
+  - type: web
+    name: smartcampus-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build:solution
+    startCommand: npx prisma migrate deploy --schema packages/database/prisma/schema.prisma && npm run start --workspace @smartcampus/api
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: smartcampus-db
+          property: connectionString
+      - key: WEB_ORIGIN
+        value: https://smartcampus-web-c25i.onrender.com
+      - key: GOOGLE_REDIRECT_URI
+        value: https://smartcampus-web-c25i.onrender.com/api/backend/auth/google/callback
+      - key: AI_SERVICE_URL
+        fromService:
+          type: web
+          name: smartcampus-ai
+          property: url
+      - key: AI_INTERNAL_TOKEN
+        fromService:
+          type: web
+          name: smartcampus-ai
+          envVarKey: AI_INTERNAL_TOKEN
+      - key: OTP_HMAC_SECRET
+        generateValue: true
+      - key: AI_CREDENTIALS_ENCRYPTION_KEY
+        generateValue: true
+      - key: WHATSAPP_SESSION_ENCRYPTION_KEY
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+
+  - type: web
+    name: smartcampus-web
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start --workspace @smartcampus/web
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_INTERNAL_URL
+        fromService:
+          type: web
+          name: smartcampus-api
+          property: url

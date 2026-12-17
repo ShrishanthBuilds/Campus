@@ -201,7 +201,18 @@ async function sameOriginAuthPost<T>(action: string, body: unknown): Promise<Api
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    return (await response.json()) as ApiResult<T>;
+    const text = await response.text();
+    try {
+      return JSON.parse(text) as ApiResult<T>;
+    } catch {
+      return {
+        ok: false,
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "SmartCampus API is currently unreachable. Please try again.",
+        },
+      };
+    }
   } catch {
     return {
       ok: false,

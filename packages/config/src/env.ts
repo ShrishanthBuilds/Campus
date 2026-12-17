@@ -71,11 +71,7 @@ export type AppEnv = z.infer<typeof envSchema>;
  * part of {@link envSchema}: the parsed shape is safe to log, while these
  * values are secret and are only checked for presence.
  */
-export const REQUIRED_IN_PRODUCTION = [
-  "DATABASE_URL",
-  "GOOGLE_CLIENT_ID",
-  "GOOGLE_CLIENT_SECRET",
-] as const;
+export const REQUIRED_IN_PRODUCTION = ["DATABASE_URL"] as const;
 
 export class ConfigError extends Error {
   readonly missing: readonly string[];
@@ -101,7 +97,20 @@ export function isSecretName(name: string): boolean {
  * production variable is missing.
  */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
-  const parsed = envSchema.safeParse(source);
+  const normalizedSource: NodeJS.ProcessEnv = { ...source };
+  if (!normalizedSource.API_PORT && normalizedSource.PORT?.trim()) {
+    normalizedSource.API_PORT = normalizedSource.PORT.trim();
+  }
+  if (
+    !normalizedSource.API_HOST &&
+    (normalizedSource.NODE_ENV === "production" ||
+      Boolean(normalizedSource.PORT?.trim()) ||
+      Boolean(normalizedSource.RENDER))
+  ) {
+    normalizedSource.API_HOST = "0.0.0.0";
+  }
+
+  const parsed = envSchema.safeParse(normalizedSource);
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
@@ -111,7 +120,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
 
   if (parsed.data.NODE_ENV === "production") {
     const missing = REQUIRED_IN_PRODUCTION.filter((name) => {
-      const value = source[name];
+      const value = normalizedSource[name];
       return value === undefined || value.trim() === "";
     });
     if (missing.length > 0) {

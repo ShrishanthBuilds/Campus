@@ -9,7 +9,7 @@
     "predev": "npm run build --workspace @smartcampus/contracts",
     "dev": "next dev --port 3010",
     "pretypecheck": "npm run build --workspace @smartcampus/contracts",
-    "start": "next start --port 3010",
+    "start": "node scripts/start.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"

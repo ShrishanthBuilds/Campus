@@ -1,0 +1,57 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { resolveServerApiBase } from "./server-api-proxy";
+
+describe("resolveServerApiBase", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("uses local loopback default on localhost when unset", () => {
+    vi.stubEnv("API_INTERNAL_URL", "");
+    vi.stubEnv("API_BASE_URL", "");
+    vi.stubEnv("BACKEND_URL", "");
+    vi.stubEnv("SMARTCAMPUS_API_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "");
+
+    expect(resolveServerApiBase("localhost:3010")).toEqual({
+      ok: true,
+      baseUrl: "http://127.0.0.1:4010",
+    });
+  });
+
+  it("returns API_NOT_CONFIGURED on remote Render host when no upstream API URL is set", () => {
+    vi.stubEnv("API_INTERNAL_URL", "");
+    vi.stubEnv("API_BASE_URL", "");
+    vi.stubEnv("BACKEND_URL", "");
+    vi.stubEnv("SMARTCAMPUS_API_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "http://localhost:4010");
+    vi.stubEnv("NODE_ENV", "production");
+
+    const res = resolveServerApiBase("smartcampus-web-c25i.onrender.com");
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.code).toBe("API_NOT_CONFIGURED");
+    }
+  });
+
+  it("resolves API_INTERNAL_URL including Render internal hostport without scheme", () => {
+    vi.stubEnv("API_INTERNAL_URL", "smartcampus-api:10000");
+    vi.stubEnv("NODE_ENV", "production");
+
+    expect(resolveServerApiBase("smartcampus-web-c25i.onrender.com")).toEqual({
+      ok: true,
+      baseUrl: "http://smartcampus-api:10000",
+    });
+  });
+
+  it("resolves public HTTPS Render API URLs cleanly", () => {
+    vi.stubEnv("API_INTERNAL_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://smartcampus-api-demo.onrender.com/");
+    vi.stubEnv("NODE_ENV", "production");
+
+    expect(resolveServerApiBase("smartcampus-web-c25i.onrender.com")).toEqual({
+      ok: true,
+      baseUrl: "https://smartcampus-api-demo.onrender.com",
+    });
+  });
+});

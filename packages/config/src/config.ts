@@ -105,7 +105,7 @@ export function buildConfig(env: AppEnv): AppConfig {
     api: {
       host: env.API_HOST,
       port: env.API_PORT,
-      webOrigin: env.WEB_ORIGIN,
+      webOrigin: new URL(env.WEB_ORIGIN).origin,
       requestIdHeader: env.API_REQUEST_ID_HEADER.toLowerCase(),
       bodyLimitBytes: env.API_BODY_LIMIT_BYTES,
     },

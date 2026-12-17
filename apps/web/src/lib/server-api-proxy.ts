@@ -1,0 +1,244 @@
+import { NextResponse } from "next/server";
+
+const DEFAULT_LOCAL_API_BASE = "http://127.0.0.1:4010";
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 55_000;
+
+function readRuntimeEnv(key: string): string | undefined {
+  // Dynamic property lookup prevents Next.js build-time dead-code replacement.
+  const env = process.env as Record<string, string | undefined>;
+  const val = env[key]?.trim();
+  return val && val.length > 0 ? val : undefined;
+}
+
+export function isLoopbackHostname(rawHost: string | null | undefined): boolean {
+  if (!rawHost) return false;
+  const host =
+    rawHost
+      .toLowerCase()
+      .split(":")[0]
+      ?.replace(/^\[|\]$/g, "") ?? "";
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+function normalizeUpstreamUrl(raw: string): string | null {
+  if (raw === "same-origin" || raw.startsWith("/")) {
+    return null;
+  }
+  let candidate = raw.replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(candidate)) {
+    const scheme =
+      isLoopbackHostname(candidate) || !candidate.includes(".") || candidate.endsWith(".internal")
+        ? "http://"
+        : "https://";
+    candidate = `${scheme}${candidate}`;
+  }
+  return candidate.replace("://localhost:", "://127.0.0.1:");
+}
+
+export type ServerApiResolution =
+  | { readonly ok: true; readonly baseUrl: string }
+  | { readonly ok: false; readonly code: "API_NOT_CONFIGURED"; readonly message: string };
+
+export function resolveServerApiBase(incomingHost?: string | null): ServerApiResolution {
+  const candidates = [
+    readRuntimeEnv("API_INTERNAL_URL"),
+    readRuntimeEnv("API_BASE_URL"),
+    readRuntimeEnv("BACKEND_URL"),
+    readRuntimeEnv("SMARTCAMPUS_API_URL"),
+    readRuntimeEnv("NEXT_PUBLIC_API_BASE_URL"),
+  ];
+
+  const isLocalIncoming = isLoopbackHostname(incomingHost);
+
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const normalized = normalizeUpstreamUrl(raw);
+    if (!normalized) continue;
+    try {
+      const parsed = new URL(normalized);
+      if (!isLocalIncoming && incomingHost && isLoopbackHostname(parsed.hostname)) {
+        // Ignore localhost fallback baked into production bundles when serving remote traffic.
+        continue;
+      }
+      return { ok: true, baseUrl: normalized };
+    } catch {
+      continue;
+    }
+  }
+
+  const isRemoteProduction =
+    readRuntimeEnv("NODE_ENV") === "production" && Boolean(incomingHost) && !isLocalIncoming;
+
+  if (isRemoteProduction || (readRuntimeEnv("RENDER") && !isLocalIncoming)) {
+    return {
+      ok: false,
+      code: "API_NOT_CONFIGURED",
+      message:
+        "SmartCampus API URL is not configured on the web server. Set API_INTERNAL_URL (or NEXT_PUBLIC_API_BASE_URL) in the Render dashboard.",
+    };
+  }
+
+  return { ok: true, baseUrl: DEFAULT_LOCAL_API_BASE };
+}
+
+function buildForwardHeaders(request: Request): Headers {
+  const headers = new Headers();
+  const forwardNames = [
+    "cookie",
+    "content-type",
+    "authorization",
+    "accept",
+    "origin",
+    "referer",
+    "x-request-id",
+    "user-agent",
+  ];
+  for (const name of forwardNames) {
+    const val = request.headers.get(name);
+    if (val) {
+      headers.set(name, val);
+    }
+  }
+
+  if (!headers.has("origin")) {
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    const proto =
+      request.headers.get("x-forwarded-proto") ??
+      (host && !isLoopbackHostname(host) ? "https" : "http");
+    if (host) {
+      headers.set("origin", `${proto}://${host}`);
+    }
+  }
+
+  return headers;
+}
+
+function copyUpstreamHeaders(upstream: Response): Headers {
+  const resHeaders = new Headers();
+  const copyNames = [
+    "content-type",
+    "content-disposition",
+    "content-length",
+    "location",
+    "x-request-id",
+  ];
+  for (const name of copyNames) {
+    const val = upstream.headers.get(name);
+    if (val) {
+      resHeaders.set(name, val);
+    }
+  }
+  resHeaders.set("Cache-Control", upstream.headers.get("cache-control") ?? "no-store");
+
+  const setCookies = upstream.headers.getSetCookie?.() ?? [];
+  for (const cookie of setCookies) {
+    resHeaders.append("Set-Cookie", cookie);
+  }
+  if (setCookies.length === 0) {
+    const single = upstream.headers.get("set-cookie");
+    if (single) resHeaders.append("Set-Cookie", single);
+  }
+  return resHeaders;
+}
+
+export async function proxyApiRequest(
+  request: Request,
+  upstreamPathWithQuery: string,
+  options?: { readonly timeoutMs?: number },
+): Promise<Response> {
+  const incomingHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const resolved = resolveServerApiBase(incomingHost);
+  if (!resolved.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: resolved.code,
+          message: resolved.message,
+        },
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const targetUrl = `${resolved.baseUrl}${upstreamPathWithQuery.startsWith("/") ? "" : "/"}${upstreamPathWithQuery}`;
+  const method = request.method.toUpperCase();
+  const headers = buildForwardHeaders(request);
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
+
+  const hasBody = method !== "GET" && method !== "HEAD" && request.body !== null;
+  const contentLengthHeader = Number(request.headers.get("content-length") ?? "0");
+  const isSmallJsonBody =
+    hasBody &&
+    (request.headers.get("content-type")?.includes("application/json") ?? false) &&
+    contentLengthHeader <= 262_144;
+
+  let bufferedBody: ArrayBuffer | undefined;
+  if (isSmallJsonBody) {
+    bufferedBody = await request.arrayBuffer();
+  }
+
+  const attemptFetch = async (): Promise<Response> => {
+    const fetchInit: RequestInit & { duplex?: "half" } = {
+      method,
+      headers,
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    };
+    if (bufferedBody !== undefined) {
+      fetchInit.body = bufferedBody;
+    } else if (hasBody) {
+      fetchInit.body = request.body;
+      fetchInit.duplex = "half";
+    }
+    return fetch(targetUrl, fetchInit);
+  };
+
+  try {
+    let upstream = await attemptFetch();
+
+    // Retry once on transient gateway errors (e.g. Render cold start) when body can be replayed.
+    const canRetryBody = !hasBody || bufferedBody !== undefined;
+    const isTransientGateway =
+      (upstream.status === 502 || upstream.status === 503) &&
+      !(upstream.headers.get("content-type") ?? "").includes("application/json");
+    if (isTransientGateway && canRetryBody) {
+      await new Promise((r) => setTimeout(r, 1500));
+      upstream = await attemptFetch();
+    }
+
+    if (
+      upstream.status >= 500 &&
+      !(upstream.headers.get("content-type") ?? "").includes("application/json")
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: "UPSTREAM_UNAVAILABLE",
+            message:
+              "SmartCampus API is currently waking up or unreachable. Please try again in a few seconds.",
+          },
+        },
+        { status: 502, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    return new NextResponse(upstream.body, {
+      status: upstream.status,
+      headers: copyUpstreamHeaders(upstream),
+    });
+  } catch {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: "UPSTREAM_UNAVAILABLE",
+          message: "SmartCampus API is currently unreachable. Please try again.",
+        },
+      },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
