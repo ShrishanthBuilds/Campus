@@ -1,4 +1,4 @@
-import { parse as parseCookie } from "cookie";
+import { parseCookie } from "cookie";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { AuthPrincipal } from "@smartcampus/auth";
 import { failure } from "@smartcampus/contracts";
@@ -99,15 +99,19 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
     throw lastErr;
   }
 
-  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const extracted = extractSessionToken(req, options.sessionCookieName);
     if (extracted === undefined) {
       next();
       return;
     }
 
-    if (req.method === "POST" && req.path === "/auth/logout") {
+    const isReadOnly = req.method === "GET" || req.method === "HEAD";
+    if (!isReadOnly) {
       cache.delete(extracted.token);
+      res.once("finish", () => {
+        cache.clear();
+      });
     } else {
       const hit = cache.get(extracted.token);
       if (hit !== undefined && hit.cacheUntil > Date.now()) {
@@ -133,12 +137,12 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
     }
 
     try {
-      let pending = inflight.get(extracted.token);
+      let pending = isReadOnly ? inflight.get(extracted.token) : undefined;
       if (pending === undefined) {
         pending = resolveWithRetry(extracted.token, nowFn()).finally(() => {
-          inflight.delete(extracted.token);
+          if (isReadOnly) inflight.delete(extracted.token);
         });
-        inflight.set(extracted.token, pending);
+        if (isReadOnly) inflight.set(extracted.token, pending);
       }
 
       const resolved = await pending;
@@ -148,7 +152,7 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
         return;
       }
 
-      if (!(req.method === "POST" && req.path === "/auth/logout")) {
+      if (isReadOnly) {
         if (cache.size >= MAX_CACHE_ENTRIES) {
           cache.clear();
         }

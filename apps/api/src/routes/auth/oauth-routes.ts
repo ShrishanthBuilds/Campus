@@ -1,4 +1,4 @@
-import { parse as parseCookie } from "cookie";
+import { parseCookie } from "cookie";
 import type { Router } from "express";
 import type { z } from "zod";
 import {

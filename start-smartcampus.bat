@@ -7,8 +7,12 @@ if not exist "var\logs" mkdir "var\logs" >nul 2>&1
 :: If not launched as the hidden background worker, open ONLY the loading screen
 :: and re-launch this script completely hidden in the background.
 if /i not "%~1"=="--worker" (
-    start "" "%~dp0apps\web\public\loading.html"
+    if /i not "%~1"=="--no-browser" (
+        start "" "%~dp0apps\web\public\loading.html"
+    )
     if /i "%~1"=="--rebuild" (
+        powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','\"%~f0\" --worker --rebuild' -WindowStyle Hidden"
+    ) else if /i "%~2"=="--rebuild" (
         powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','\"%~f0\" --worker --rebuild' -WindowStyle Hidden"
     ) else (
         powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','\"%~f0\" --worker' -WindowStyle Hidden"
@@ -36,49 +40,70 @@ if not exist "node_modules" (
 powershell -NoProfile -Command "$c = New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1', 51214); $c.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 (
     echo [1/6] Starting Prisma Dev PostgreSQL on port 51214... >> "%LOG_FILE%"
-    powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','npx --prefix packages\database prisma dev --port 51214 --database-port 51214' -WorkingDirectory '%~dp0' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\db.log' -RedirectStandardError '%~dp0var\logs\db.err.log'"
+    call npx --prefix packages\database prisma dev start default >> "%LOG_FILE%" 2>&1
+    powershell -NoProfile -Command "$c = New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1', 51214); $c.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+    if errorlevel 1 (
+        echo [1/6] Creating and detaching default Prisma Dev PostgreSQL server on port 51214... >> "%LOG_FILE%"
+        call npx --prefix packages\database prisma dev --detach -P 51214 >> "%LOG_FILE%" 2>&1
+    )
     powershell -NoProfile -Command "for ($i=0; $i -lt 35; $i++) { $c = New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1', 51214); $c.Close(); exit 0 } catch { Start-Sleep -Seconds 1 } }; exit 1" >nul 2>&1
 ) else (
     echo [1/6] PostgreSQL already listening on port 51214. >> "%LOG_FILE%"
 )
 
-:: 2. Ensure database exists, schema client is generated, migrations and seeds are current
+:: 2. Ensure database exists, Prisma client is generated, migrations and seeds are current
 echo [2/6] Running db:create, db:generate, db:migrate, and seeds... >> "%LOG_FILE%"
 call npm run db:create >> "%LOG_FILE%" 2>&1
 call npm run db:generate >> "%LOG_FILE%" 2>&1
 call npm run db:migrate >> "%LOG_FILE%" 2>&1
+if errorlevel 1 (
+    echo [2/6] WARNING: db:migrate reported a non-zero exit code. Check logs. >> "%LOG_FILE%"
+)
 call npm run db:seed >> "%LOG_FILE%" 2>&1
 call npx tsx packages/database/src/seed-india-catalog.ts >> "%LOG_FILE%" 2>&1
 
 :: 3. Build production artifacts if missing, stale, or --rebuild was passed
 set "NEEDS_BUILD=0"
 if /i "%REBUILD_FLAG%"=="--rebuild" set "NEEDS_BUILD=1"
+if not exist "packages\contracts\dist\classes.js" set "NEEDS_BUILD=1"
 if not exist "apps\api\dist\index.js" set "NEEDS_BUILD=1"
 if not exist "apps\api\dist\routes\assignments.js" set "NEEDS_BUILD=1"
 if not exist "apps\api\dist\routes\classes.js" set "NEEDS_BUILD=1"
+if not exist "apps\api\dist\routes\classes\management-routes.js" set "NEEDS_BUILD=1"
 if not exist "apps\web\.next\BUILD_ID" set "NEEDS_BUILD=1"
 if "%NEEDS_BUILD%"=="0" (
-    powershell -NoProfile -Command "$apiDist=(Get-Item 'apps\api\dist\index.js').LastWriteTimeUtc; $webBuild=(Get-Item 'apps\web\.next\BUILD_ID').LastWriteTimeUtc; $cut=[DateTime]::new([Math]::Min($apiDist.Ticks,$webBuild.Ticks)); $newer=Get-ChildItem -Recurse -File apps\api\src,apps\web\src,packages\contracts\src,packages\database\src,packages\storage\src,packages\config\src -Include *.ts,*.tsx,*.css -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTimeUtc -gt $cut } | Select-Object -First 1; if ($newer) { exit 0 } else { exit 1 }" >nul 2>&1
+    powershell -NoProfile -Command "$apiDist=(Get-Item 'apps\api\dist\index.js').LastWriteTimeUtc; $webBuild=(Get-Item 'apps\web\.next\BUILD_ID').LastWriteTimeUtc; $cut=[DateTime]::new([Math]::Min($apiDist.Ticks,$webBuild.Ticks)); $newer=Get-ChildItem -Recurse -File apps\api\src,apps\web\src,apps\web\public\images,packages\contracts\src,packages\auth\src,packages\database\src,packages\database\prisma,packages\storage\src,packages\config\src,packages\ingest\src -Include *.ts,*.tsx,*.css,*.prisma,*.jpg,*.png -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTimeUtc -gt $cut } | Select-Object -First 1; if ($newer) { exit 0 } else { exit 1 }" >nul 2>&1
     if not errorlevel 1 set "NEEDS_BUILD=1"
 )
 if "%NEEDS_BUILD%"=="1" (
+    echo [3/6] Stopping stale API/Web processes if running before rebuilding... >> "%LOG_FILE%"
+    powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 3010,4010 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null }"
     echo [3/6] Building workspace packages, API, and Next.js web app... >> "%LOG_FILE%"
     call npm run build >> "%LOG_FILE%" 2>&1
 ) else (
     echo [3/6] Build artifacts up to date. >> "%LOG_FILE%"
 )
 
-:: 4. Repair moved Python AI editable path if needed & start Python FastAPI AI Service (port 8010)
+:: 4. Repair moved Python AI editable path, auto-create/heal .venv & start FastAPI AI Service (port 8010)
 if exist "services\ai\.venv\Lib\site-packages\__editable__.smartcampus_ai_service-0.1.0.pth" (
     echo %~dp0services\ai> "services\ai\.venv\Lib\site-packages\__editable__.smartcampus_ai_service-0.1.0.pth"
+)
+if not exist "services\ai\.venv\Scripts\python.exe" (
+    echo [4/6] Creating Python AI virtual environment... >> "%LOG_FILE%"
+    python -m venv "services\ai\.venv" >> "%LOG_FILE%" 2>&1
 )
 powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8010/health' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { exit 0 } } catch {}; exit 1" >nul 2>&1
 if errorlevel 1 (
     echo [4/6] Starting Python AI Service on 127.0.0.1:8010... >> "%LOG_FILE%"
     if exist "services\ai\.venv\Scripts\python.exe" (
+        "services\ai\.venv\Scripts\python.exe" -c "import docx, openpyxl, pypdf, pptx, fastapi, uvicorn" >nul 2>&1
+        if errorlevel 1 (
+            echo [4/6] Installing Python AI dependencies in .venv... >> "%LOG_FILE%"
+            "services\ai\.venv\Scripts\python.exe" -m pip install -q -e "%~dp0services\ai" >> "%LOG_FILE%" 2>&1
+        )
         powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath '%~dp0services\ai\.venv\Scripts\python.exe' -ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8010' -WorkingDirectory '%~dp0services\ai' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\ai.log' -RedirectStandardError '%~dp0var\logs\ai.err.log'"
     ) else (
-        python -c "import docx, openpyxl, pypdf, pptx" >nul 2>&1
+        python -c "import docx, openpyxl, pypdf, pptx, fastapi, uvicorn" >nul 2>&1
         if errorlevel 1 (
             echo [4/6] Installing Python AI dependencies... >> "%LOG_FILE%"
             python -m pip install -q -e "%~dp0services\ai" >> "%LOG_FILE%" 2>&1
@@ -107,5 +132,5 @@ if errorlevel 1 (
     echo [6/6] Next.js Web App already healthy on 3010. >> "%LOG_FILE%"
 )
 
-powershell -NoProfile -Command "for ($i=0; $i -lt 15; $i++) { try { $a=Invoke-WebRequest 'http://127.0.0.1:8010/health' -UseBasicParsing -TimeoutSec 2; $b=Invoke-WebRequest 'http://127.0.0.1:4010/health' -UseBasicParsing -TimeoutSec 2; $c=Invoke-WebRequest 'http://127.0.0.1:3010/' -UseBasicParsing -TimeoutSec 2; if ($a.StatusCode -eq 200 -and $b.StatusCode -eq 200 -and $c.StatusCode -eq 200) { Add-Content '%LOG_FILE%' ('ALL_SERVICES_HEALTHY'); exit 0 } } catch {}; Start-Sleep -Seconds 1 }; Add-Content '%LOG_FILE%' ('TIMEOUT_WAITING_FOR_HEALTH'); exit 0" >nul 2>&1
+powershell -NoProfile -Command "for ($i=0; $i -lt 30; $i++) { try { $a=Invoke-WebRequest 'http://127.0.0.1:8010/health' -UseBasicParsing -TimeoutSec 2; $b=Invoke-WebRequest 'http://127.0.0.1:4010/health' -UseBasicParsing -TimeoutSec 2; $c=Invoke-WebRequest 'http://127.0.0.1:3010/' -UseBasicParsing -TimeoutSec 2; if ($a.StatusCode -eq 200 -and $b.StatusCode -eq 200 -and $c.StatusCode -eq 200) { Add-Content '%LOG_FILE%' ('ALL_SERVICES_HEALTHY'); exit 0 } } catch {}; Start-Sleep -Seconds 1 }; Add-Content '%LOG_FILE%' ('TIMEOUT_WAITING_FOR_HEALTH'); exit 0" >nul 2>&1
 exit /b 0

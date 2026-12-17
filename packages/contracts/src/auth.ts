@@ -110,8 +110,10 @@ export interface StudentRegistrationRequest {
   readonly universityId: string;
   readonly collegeId: string;
   readonly branchId: string;
-  readonly semesterId: string;
-  readonly sectionId: string;
+  readonly semesterId?: string;
+  readonly semesterNumber?: number;
+  readonly sectionId?: string;
+  readonly sectionName?: string;
   readonly rollNumber: string;
 }
 
@@ -386,14 +388,6 @@ export interface AdminTelemetryPayload {
 export type WhatsAppConnectionState =
   "disconnected" | "connecting" | "qr_ready" | "connected" | "reconnecting" | "logged_out";
 
-export interface WhatsAppAllowedGroupDto {
-  readonly id: string;
-  readonly groupJid: string;
-  readonly name: string;
-  readonly isEnabled: boolean;
-  readonly createdAt: string;
-}
-
 export interface WhatsAppMessageLogDto {
   readonly id: string;
   readonly messageId: string | null;
@@ -416,7 +410,5 @@ export interface AdminWhatsAppStatusPayload {
   readonly lastConnectedAt: string | null;
   readonly lastDisconnectedAt: string | null;
   readonly lastError: string | null;
-  readonly groupsEnabled: boolean;
-  readonly allowedGroups: readonly WhatsAppAllowedGroupDto[];
   readonly recentLogs: readonly WhatsAppMessageLogDto[];
 }

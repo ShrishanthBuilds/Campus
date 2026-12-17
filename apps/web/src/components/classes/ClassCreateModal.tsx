@@ -9,6 +9,7 @@ import type {
   WhoCanSendMessages,
 } from "@smartcampus/contracts";
 import { createClassRoom } from "../../lib/api";
+import { parseSemesterNumber } from "../../lib/semester";
 
 export function resizeLogoToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -61,6 +62,7 @@ export function ClassCreateModal({
   const [collegeId, setCollegeId] = useState(initialBranch?.collegeId ?? colleges[0]?.id ?? "");
   const [branchId, setBranchId] = useState(initialBranch?.id ?? "");
   const [semesterId, setSemesterId] = useState("");
+  const [customSemesterNum, setCustomSemesterNum] = useState("");
   const [whoCanSendMessages, setWhoCanSendMessages] = useState<WhoCanSendMessages>("everyone");
   const [whoCanEditInfo, setWhoCanEditInfo] = useState<WhoCanEditInfo>("teachers_only");
   const [whoCanPostResources, setWhoCanPostResources] = useState<WhoCanPostResources>("everyone");
@@ -88,12 +90,27 @@ export function ClassCreateModal({
       return;
     }
     setError(null);
+    let resolvedSemesterId: string | null = semesterId || null;
+    let resolvedSemesterNumber: number | null = null;
+    if (semesterId.startsWith("__num__:")) {
+      resolvedSemesterNumber = Number(semesterId.slice("__num__:".length));
+      resolvedSemesterId = null;
+    } else if (semesterId === "__custom__") {
+      const parsedSem = Number.parseInt(customSemesterNum.trim(), 10);
+      if (!Number.isFinite(parsedSem) || parsedSem < 1 || parsedSem > 99) {
+        setError("Enter a valid custom semester number between 1 and 99.");
+        return;
+      }
+      resolvedSemesterNumber = parsedSem;
+      resolvedSemesterId = null;
+    }
     setSubmitting(true);
     const res = await createClassRoom({
       name: name.trim(),
       collegeId,
       branchId: branchId || null,
-      semesterId: semesterId || null,
+      semesterId: resolvedSemesterId,
+      semesterNumber: resolvedSemesterNumber,
       description: description.trim() || null,
       logoUrl: logoUrl.trim() || null,
       whoCanSendMessages,
@@ -271,13 +288,42 @@ export function ClassCreateModal({
               onChange={(e) => setSemesterId(e.target.value)}
             >
               <option value="">All / Not specified</option>
-              {filteredSemesters.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
+              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => {
+                const match = filteredSemesters.find((s) => parseSemesterNumber(s) === num);
+                return (
+                  <option key={`builtin-sem-${num}`} value={match ? match.id : `__num__:${num}`}>
+                    {match ? match.name : `Semester ${num}`}
+                  </option>
+                );
+              })}
+              {filteredSemesters
+                .filter((s) => {
+                  const n = parseSemesterNumber(s);
+                  return n === null || n < 1 || n > 12;
+                })
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              <option value="__custom__">Custom semester number…</option>
             </select>
           </label>
+          {semesterId === "__custom__" && (
+            <label className="sc-field">
+              <span className="sc-field__label">Custom Semester Number</span>
+              <input
+                type="number"
+                min={1}
+                max={99}
+                step={1}
+                className="input sc-input"
+                placeholder="e.g. 13"
+                value={customSemesterNum}
+                onChange={(e) => setCustomSemesterNum(e.target.value)}
+              />
+            </label>
+          )}
 
           <div className="list-item stack" style={{ gap: "10px" }}>
             <strong style={{ fontSize: "0.92rem" }}>Group Permissions (WhatsApp-style)</strong>
@@ -303,6 +349,7 @@ export function ClassCreateModal({
                 >
                   <option value="teachers_only">Teachers only</option>
                   <option value="teachers_cr">Teachers &amp; Class CR</option>
+                  <option value="everyone">Teachers, CR &amp; Students (+ student)</option>
                 </select>
               </label>
             </div>

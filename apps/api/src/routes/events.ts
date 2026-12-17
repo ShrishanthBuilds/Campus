@@ -51,7 +51,7 @@ const createEventSchema = z.object({
   description: z.string().trim().max(2000).optional(),
   type: z.enum(EVENT_TYPES).default("academic"),
   status: z.enum(["draft", "pending_approval", "published"]).optional(),
-  branchId: z.string().uuid(),
+  branchId: z.string().uuid().optional(),
   semesterId: z.string().uuid().optional(),
   subjectId: z.string().uuid().optional(),
   sectionId: z.string().uuid().optional(),
@@ -252,8 +252,36 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           throw new BadRequestError("endsAt must be after startsAt");
         }
 
+        let resolvedBranchId = body.branchId ?? "";
+        let targetClassRecord: { id: string; collegeId: string; branchId: string | null } | null =
+          null;
+        if (body.classId) {
+          targetClassRecord = await options.prisma.classRoom.findUnique({
+            where: { id: body.classId },
+            select: { id: true, collegeId: true, branchId: true },
+          });
+          if (!targetClassRecord) {
+            throw new NotFoundError("Class not found");
+          }
+          if (!resolvedBranchId && targetClassRecord.branchId) {
+            resolvedBranchId = targetClassRecord.branchId;
+          }
+          if (!resolvedBranchId) {
+            const collegeBranch = await options.prisma.branch.findFirst({
+              where: { collegeId: targetClassRecord.collegeId },
+              orderBy: { name: "asc" },
+              select: { id: true },
+            });
+            if (collegeBranch) resolvedBranchId = collegeBranch.id;
+          }
+        }
+
+        if (!resolvedBranchId) {
+          throw new BadRequestError("Department / branch is required for this event");
+        }
+
         const branch = await options.prisma.branch.findUnique({
-          where: { id: body.branchId },
+          where: { id: resolvedBranchId },
           select: { id: true, collegeId: true },
         });
         if (!branch) {
@@ -265,7 +293,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             where: { id: body.semesterId },
             select: { branchId: true },
           });
-          if (!sem || sem.branchId !== body.branchId) {
+          if (!sem || sem.branchId !== resolvedBranchId) {
             throw new BadRequestError("Semester does not belong to the selected branch");
           }
         }
@@ -274,7 +302,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             where: { id: body.subjectId },
             select: { branchId: true },
           });
-          if (!sub || sub.branchId !== body.branchId) {
+          if (!sub || sub.branchId !== resolvedBranchId) {
             throw new BadRequestError("Subject does not belong to the selected branch");
           }
         }
@@ -283,33 +311,13 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             where: { id: body.sectionId },
             select: { branchId: true },
           });
-          if (!sec || sec.branchId !== body.branchId) {
+          if (!sec || sec.branchId !== resolvedBranchId) {
             throw new BadRequestError("Section does not belong to the selected branch");
           }
         }
 
-        assertCanAccess(principal, "events.write", {
-          branchId: body.branchId,
-          collegeId: branch.collegeId,
-          subjectId: body.subjectId,
-          sectionId: body.sectionId,
-          ownerId: principal.userId,
-        });
-
-        if (principal.role === "teacher" && !principal.branchIds.includes(body.branchId)) {
-          throw new ForbiddenError("Teachers can only create events in their approved branch.");
-        }
-
-        if (
-          principal.role === "teacher" &&
-          !body.sectionId &&
-          !body.classId &&
-          body.status === "published"
-        ) {
-          throw new ApiError(403, "FORBIDDEN", "Branch-wide teacher events require Admin approval");
-        }
-
         let resolvedClassId = body.classId ?? null;
+        let teacherAuthorizedForClass = false;
         if (principal.role === "cr") {
           const crClassIds = await getCrClassIds(options.prisma, principal.userId);
           if (crClassIds.length === 0) {
@@ -331,6 +339,30 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           if (!teacherClassIds.includes(resolvedClassId)) {
             throw new ForbiddenError("Teachers can only target classes they manage or teach.");
           }
+          teacherAuthorizedForClass = true;
+        }
+
+        if (!teacherAuthorizedForClass) {
+          assertCanAccess(principal, "events.write", {
+            branchId: resolvedBranchId,
+            collegeId: branch.collegeId,
+            subjectId: body.subjectId,
+            sectionId: body.sectionId,
+            ownerId: principal.userId,
+          });
+
+          if (principal.role === "teacher" && !principal.branchIds.includes(resolvedBranchId)) {
+            throw new ForbiddenError("Teachers can only create events in their approved branch.");
+          }
+        }
+
+        if (
+          principal.role === "teacher" &&
+          !body.sectionId &&
+          !resolvedClassId &&
+          body.status === "published"
+        ) {
+          throw new ApiError(403, "FORBIDDEN", "Branch-wide teacher events require Admin approval");
         }
 
         const requestedStatus =
@@ -345,7 +377,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             description: body.description ?? null,
             type: body.type,
             status: requestedStatus,
-            branchId: body.branchId,
+            branchId: resolvedBranchId,
             semesterId: body.semesterId ?? null,
             subjectId: body.subjectId ?? null,
             sectionId: body.sectionId ?? null,
@@ -378,6 +410,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             branchId: created.branchId,
             semesterId: created.semesterId,
             sectionId: created.sectionId,
+            classId: created.classId,
           });
           await dispatchNotificationToUsers(options.prisma, pushAdapter, {
             userIds: studentIds,
@@ -387,6 +420,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             branchId: created.branchId,
             semesterId: created.semesterId,
             sectionId: created.sectionId,
+            classId: created.classId,
             eventId: created.id,
           });
         }

@@ -13,15 +13,15 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import type {
   AcademicCatalogPayload,
-  AssignmentDto,
   AuthenticatedUser,
   ClassMessageDto,
   ClassRoomDto,
   EventDto,
+  EventTypeDto,
   LibraryResourceDto,
 } from "@smartcampus/contracts";
 import {
-  fetchAssignments,
+  createEvent,
   fetchClasses,
   fetchClassMessages,
   fetchCurrentUser,
@@ -37,6 +37,7 @@ import { ClassCreateModal } from "../../components/classes/ClassCreateModal";
 import { ClassInviteQrModal } from "../../components/classes/ClassInviteQrModal";
 import { ClassJoinModal } from "../../components/classes/ClassJoinModal";
 import { ClassSettingsModal } from "../../components/classes/ClassSettingsModal";
+import { AssignmentsWorkspace } from "../../components/AssignmentsWorkspace";
 
 type ClassWorkspaceTab = "chat" | "notes" | "timetable" | "events" | "assignments";
 
@@ -108,6 +109,16 @@ function ClassesWorkspaceContent() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
 
+  // Inline Class Event Creation state
+  const [showClassEventForm, setShowClassEventForm] = useState(false);
+  const [classEventTitle, setClassEventTitle] = useState("");
+  const [classEventType, setClassEventType] = useState<EventTypeDto>("academic");
+  const [classEventDate, setClassEventDate] = useState("");
+  const [classEventTime, setClassEventTime] = useState("09:30");
+  const [classEventLocation, setClassEventLocation] = useState("");
+  const [classEventDesc, setClassEventDesc] = useState("");
+  const [creatingClassEvent, setCreatingClassEvent] = useState(false);
+
   // Class Chat state
   const [messages, setMessages] = useState<ClassMessageDto[]>([]);
   const [canSendMessages, setCanSendMessages] = useState(true);
@@ -134,7 +145,6 @@ function ClassesWorkspaceContent() {
   // Class resource panels state
   const [classNotes, setClassNotes] = useState<LibraryResourceDto[]>([]);
   const [classEvents, setClassEvents] = useState<EventDto[]>([]);
-  const [classAssignments, setClassAssignments] = useState<AssignmentDto[]>([]);
   const [uploadingTimetable, setUploadingTimetable] = useState(false);
 
   async function refreshAll(targetSelectId?: string | null) {
@@ -200,11 +210,6 @@ function ClassesWorkspaceContent() {
             (e) => e.classId === cls.id || (!e.classId && e.branchId === cls.branchId),
           ),
         );
-      }
-    } else if (tab === "assignments") {
-      const res = await fetchAssignments();
-      if (res.ok) {
-        setClassAssignments(res.data.assignments.filter((a) => a.classId === cls.id));
       }
     }
   }
@@ -980,15 +985,161 @@ function ClassesWorkspaceContent() {
             <div className="stack">
               <div
                 className="row"
-                style={{ justifyContent: "space-between", alignItems: "center" }}
+                style={{
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                }}
               >
                 <h2 className="card__title" style={{ margin: 0 }}>
                   Class Events — {selectedClass.name}
                 </h2>
-                <Link className="btn sc-btn-primary" href="/events">
-                  Manage Events
-                </Link>
+                <div className="row" style={{ gap: "8px" }}>
+                  {(selectedClass.isTeacherInClass ||
+                    selectedClass.isCrInClass ||
+                    user.role === "admin") && (
+                    <button
+                      type="button"
+                      className="btn sc-btn-primary"
+                      onClick={() => setShowClassEventForm((v) => !v)}
+                    >
+                      {showClassEventForm ? "Cancel" : "+ Create Event"}
+                    </button>
+                  )}
+                </div>
               </div>
+              {showClassEventForm &&
+                (selectedClass.isTeacherInClass ||
+                  selectedClass.isCrInClass ||
+                  user.role === "admin") && (
+                  <form
+                    className="list-item stack"
+                    style={{ gap: "10px", padding: "14px" }}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!classEventTitle.trim() || !classEventDate) {
+                        setError("Please provide an event title and date.");
+                        return;
+                      }
+                      setError(null);
+                      setNotice(null);
+                      setCreatingClassEvent(true);
+                      const startsAt = new Date(
+                        `${classEventDate}T${classEventTime || "09:30"}:00`,
+                      ).toISOString();
+                      const res = await createEvent({
+                        title: classEventTitle.trim(),
+                        type: classEventType,
+                        ...(classEventDesc.trim() ? { description: classEventDesc.trim() } : {}),
+                        ...(classEventLocation.trim()
+                          ? { location: classEventLocation.trim() }
+                          : {}),
+                        ...(selectedClass.branchId ? { branchId: selectedClass.branchId } : {}),
+                        ...(selectedClass.semesterId
+                          ? { semesterId: selectedClass.semesterId }
+                          : {}),
+                        classId: selectedClass.id,
+                        startsAt,
+                      });
+                      setCreatingClassEvent(false);
+                      if (!res.ok) {
+                        setError(res.error.message);
+                        return;
+                      }
+                      setClassEventTitle("");
+                      setClassEventDate("");
+                      setClassEventLocation("");
+                      setClassEventDesc("");
+                      setShowClassEventForm(false);
+                      setNotice(
+                        `Created event "${res.data.event.title}" for ${selectedClass.name}.`,
+                      );
+                      await loadPanelResources(selectedClass, "events");
+                    }}
+                  >
+                    <strong style={{ fontSize: "0.95rem" }}>
+                      New Event for {selectedClass.name}
+                    </strong>
+                    <div className="grid-2">
+                      <label className="sc-field">
+                        <span className="sc-field__label">Event Title</span>
+                        <input
+                          type="text"
+                          className="input sc-input"
+                          placeholder="e.g. Lab Assessment 2"
+                          value={classEventTitle}
+                          onChange={(e) => setClassEventTitle(e.target.value)}
+                          required
+                        />
+                      </label>
+                      <label className="sc-field">
+                        <span className="sc-field__label">Event Type</span>
+                        <select
+                          className="select sc-input"
+                          value={classEventType}
+                          onChange={(e) => setClassEventType(e.target.value as EventTypeDto)}
+                        >
+                          <option value="academic">Academic</option>
+                          <option value="exam">Exam</option>
+                          <option value="hackathon">Hackathon</option>
+                          <option value="assignment">Assignment</option>
+                          <option value="holiday">Holiday</option>
+                          <option value="announcement">Announcement</option>
+                        </select>
+                      </label>
+                      <label className="sc-field">
+                        <span className="sc-field__label">Date</span>
+                        <input
+                          type="date"
+                          className="input sc-input"
+                          value={classEventDate}
+                          onChange={(e) => setClassEventDate(e.target.value)}
+                          required
+                        />
+                      </label>
+                      <label className="sc-field">
+                        <span className="sc-field__label">Start Time</span>
+                        <input
+                          type="time"
+                          className="input sc-input"
+                          value={classEventTime}
+                          onChange={(e) => setClassEventTime(e.target.value)}
+                          required
+                        />
+                      </label>
+                    </div>
+                    <label className="sc-field">
+                      <span className="sc-field__label">Location (optional)</span>
+                      <input
+                        type="text"
+                        className="input sc-input"
+                        placeholder="e.g. Room 204 / Seminar Hall"
+                        value={classEventLocation}
+                        onChange={(e) => setClassEventLocation(e.target.value)}
+                      />
+                    </label>
+                    <label className="sc-field">
+                      <span className="sc-field__label">Description (optional)</span>
+                      <textarea
+                        rows={2}
+                        className="input sc-input"
+                        placeholder="Details for students in this class..."
+                        value={classEventDesc}
+                        onChange={(e) => setClassEventDesc(e.target.value)}
+                      />
+                    </label>
+                    <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+                      <button
+                        type="submit"
+                        className="btn sc-btn-primary"
+                        disabled={creatingClassEvent}
+                      >
+                        {creatingClassEvent ? "Publishing…" : "Publish Class Event"}
+                      </button>
+                    </div>
+                  </form>
+                )}
               {classEvents.length === 0 ? (
                 <p className="muted">No upcoming events scheduled for this class.</p>
               ) : (
@@ -1009,42 +1160,7 @@ function ClassesWorkspaceContent() {
               )}
             </div>
           ) : (
-            <div className="stack">
-              <div
-                className="row"
-                style={{ justifyContent: "space-between", alignItems: "center" }}
-              >
-                <h2 className="card__title" style={{ margin: 0 }}>
-                  Class Assignments — {selectedClass.name}
-                </h2>
-                <Link className="btn sc-btn-primary" href="/assignments">
-                  Open Assignments
-                </Link>
-              </div>
-              {classAssignments.length === 0 ? (
-                <p className="muted">No assignments posted for this class yet.</p>
-              ) : (
-                <div className="stack" style={{ gap: "8px" }}>
-                  {classAssignments.map((a) => (
-                    <div
-                      key={a.id}
-                      className="list-item row"
-                      style={{ justifyContent: "space-between" }}
-                    >
-                      <div>
-                        <strong>{a.title}</strong>
-                        <div className="muted" style={{ fontSize: "0.82rem" }}>
-                          Due: {new Date(a.dueAt).toLocaleString()} · Max Marks: {a.maxMarks}
-                        </div>
-                      </div>
-                      <Link className="btn btn--secondary" href="/assignments">
-                        Open
-                      </Link>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <AssignmentsWorkspace initialClassId={selectedClass.id} />
           )}
         </section>
       </div>

@@ -419,23 +419,6 @@ export class BaileysWhatsAppManager implements WhatsAppOutboundAdapter {
       return;
     }
 
-    if (isGroup) {
-      const cfg = await this.prisma.whatsAppChannelConfig.findUnique({
-        where: { accountKey: ACCOUNT_KEY },
-        select: { groupsEnabled: true },
-      });
-      if (!cfg?.groupsEnabled) {
-        return;
-      }
-      const allowed = await this.prisma.whatsAppAllowedGroup.findFirst({
-        where: { groupJid: jidNormalizedUser(remoteJid), isEnabled: true },
-        select: { id: true },
-      });
-      if (!allowed) {
-        return;
-      }
-    }
-
     if (this.isRateLimited(senderPhone)) {
       await this.recordMessageLog({
         messageId,
@@ -665,9 +648,8 @@ export class BaileysWhatsAppManager implements WhatsAppOutboundAdapter {
       this.qrExpiresAt = null;
     }
 
-    const [cfg, allowedGroups, recentLogs] = await Promise.all([
+    const [cfg, recentLogs] = await Promise.all([
       this.prisma.whatsAppChannelConfig.findUnique({ where: { accountKey: ACCOUNT_KEY } }),
-      this.prisma.whatsAppAllowedGroup.findMany({ orderBy: { createdAt: "desc" } }),
       this.prisma.whatsAppMessageLog.findMany({
         orderBy: { createdAt: "desc" },
         take: 25,
@@ -685,14 +667,6 @@ export class BaileysWhatsAppManager implements WhatsAppOutboundAdapter {
       lastConnectedAt: cfg?.lastConnectedAt?.toISOString() ?? null,
       lastDisconnectedAt: cfg?.lastDisconnectedAt?.toISOString() ?? null,
       lastError: cfg?.lastError ?? null,
-      groupsEnabled: cfg?.groupsEnabled ?? false,
-      allowedGroups: allowedGroups.map((g) => ({
-        id: g.id,
-        groupJid: g.groupJid,
-        name: g.name,
-        isEnabled: g.isEnabled,
-        createdAt: g.createdAt.toISOString(),
-      })),
       recentLogs: recentLogs.map((l) => ({
         id: l.id,
         messageId: l.messageId,

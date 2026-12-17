@@ -1,0 +1,913 @@
+================================================================================
+SMARTCAMPUS AI — COMPLETE PROJECT REPORT
+================================================================================
+Generated: 2026-12-16
+Repository: C:\Users\mdnik\OneDrive\Desktop\projects\SkillLab
+Project Name: SmartCampus AI (formerly SkillLab)
+License: UNLICENSED (Private Monorepo)
+
+================================================================================
+1. PROJECT OVERVIEW
+================================================================================
+
+SmartCampus AI is an AI-powered college information, academic workflow, and
+resource management platform built as a multi-app monorepo. It unifies:
+- Web (Next.js 16)
+- Mobile (Flutter / Dart)
+- WhatsApp (Baileys WebSocket bot)
+- Desktop (Electron wrapper - placeholder)
+- AI Understanding Service (Python FastAPI)
+
+All surfaces share a **single Express 5 REST API** and **single PostgreSQL database**.
+
+Core Architecture Principles:
+- Single Source of Truth: One PostgreSQL database accessed exclusively through
+  the Express API (`apps/api`). No frontend or client accesses the DB directly.
+- Strict Server-Side RBAC & Branch/College Scoping: Every authorization check
+  and data scope is enforced on the server via `@smartcampus/auth` and
+  `apps/api` middleware (`requireAuth`, `attachPrincipal`, `requireCapability`).
+- Multi-Provider AI Routing: Configurable 10-provider AI engine with encrypted
+  API keys, per-task model routing, usage logging, and automatic fallback.
+- Safe File Lifecycle: Uploaded files enter `quarantined` status, undergo AI
+  extraction/classification, and only receive a `permanent_key` when accepted.
+- Unified Subject Colour Slots: Each subject owns a deterministic colour slot
+  so it renders consistently across Timetables, Notes, Events, and Calendars.
+
+================================================================================
+2. TECH STACK & VERSIONS (VERIFIED FROM MANIFESTS)
+================================================================================
+
+Runtime & Package Management:
+- Node.js >= 22.0.0, npm@11.19.0 (npm workspaces)
+- TypeScript ^5.9.3, tsx ^4.23.15
+- Prettier ^3.10.2, ESLint ^10.16.0, typescript-eslint ^8.74.0
+
+Database & ORM:
+- PostgreSQL (local dev on port 51214, database `smartcampus`)
+- Prisma 7.10.1 (`@prisma/adapter-pg` driver adapter, `prisma.config.ts`)
+
+Backend API (`@smartcampus/api` — Port 4000):
+- Express ^5.3.0
+- Zod ^4.6.7 (request/response schema validation)
+- Multer ^2.5.0 (multipart file & timetable uploads)
+- Google Auth Library ^11.3.4 (Google OAuth + PKCE)
+- Nodemailer ^10.6.3 (password reset & transactional emails)
+- @whiskeysockets/baileys ^7.0.1 + qrcode ^1.5.4 (WhatsApp WebSocket bot & OTP)
+- Cookie ^0.7.2, CORS ^2.8.6
+
+Web Frontend (`@smartcampus/web` — Port 3000):
+- Next.js ^16.5.0 (App Router + Turbopack)
+- React ^19.3.1, React DOM ^19.3.1
+
+AI Microservice (`smartcampus-ai-service` — Port 8000):
+- Python >= 3.12
+- FastAPI >= 0.115, Uvicorn[standard] >= 0.32, pydantic-settings >= 2.6, httpx
+- Document Parsers: pypdf >= 5.0, python-docx >= 1.1, openpyxl >= 3.1, python-pptx >= 1.0
+- Tooling: pytest, ruff, mypy
+
+Desktop Client (`@smartcampus/desktop`):
+- Electron ^35.0.0 (main.mjs, preload.cjs, offline.html)
+
+Mobile Client (`smartcampus_mobile`):
+- Flutter / Dart SDK >= 3.5.0 < 4.0.0
+- flutter_secure_storage ^9.2.2, http ^1.2.2
+
+================================================================================
+3. MONOREPO WORKSPACE STRUCTURE
+================================================================================
+
+apps/
+  api/        - Express 5 REST API server (routes, auth, RBAC, AI router, Baileys)
+  web/        - Next.js 16 web application (21 App Router pages + BFF auth proxy)
+  desktop/    - Electron desktop wrapper
+  mobile/     - Flutter mobile application
+packages/
+  auth/       - Roles (`ROLES`), capabilities (`CAPABILITIES`), scope strategies,
+                and policy matrix (`ROLE_POLICIES`)
+  config/     - Environment validation and AES-GCM secret encryption helpers
+  contracts/  - Shared TypeScript DTOs, enums, API result wrappers
+  database/   - Prisma schema, migrations, generated client, auth & scope queries,
+                seed scripts (`seed.ts`, `seed-demo.ts`, `seed-india-catalog.ts`)
+  ingest/     - File ingestion gate, AI client, adapters, and validation
+  storage/    - Local & S3-compatible storage adapters and deterministic keys
+services/
+  ai/         - Python FastAPI service for document extraction & AI tasks
+
+================================================================================
+4. ROLES & PERMISSIONS (RBAC SYSTEM)
+================================================================================
+
+5 Roles defined in `RoleName` (`packages/contracts`, `packages/auth`, `schema.prisma`):
+
+1. `admin`   - Full platform control: user management, role/status updates,
+               AI provider & key management, WhatsApp bot administration,
+               error telemetry, approvals, associations, notes, events, timetable.
+
+2. `hod`     - Head of Department: scoped to granted branches (`HodBranch`).
+               Can create/manage Associations & Classes, assign teachers & CRs,
+               upload/create class timetables, review/approve teacher requests,
+               approve events/files, and view class stats.
+               (Upload Notes button removed from HOD dashboard.)
+
+3. `teacher` - Faculty member: scoped to assigned classes/branches.
+               Can upload class timetables (image, Word, PDF, or text), assign CRs,
+               approve/reject student class join requests, send one-click
+               scheduled or immediate class reminders, upload notes, create events,
+               view class stats.
+               Cannot create or edit Associations (HOD-only).
+
+4. `cr`      - Class Representative: works under a teacher for an assigned class.
+               Has read-only access to their assigned class (`Sem 7`, etc.),
+               class timetable, and public classmate profiles ONLY.
+               Privacy & Visibility Restrictions:
+               - Cannot view private student profiles (`isProfilePublic = false`).
+               - Cannot view class stats (`memberCount`, `pendingMemberCount`,
+                 `fileCount`, `eventCount`), pending requests, or attendance.
+
+5. `student` - Standard student: scoped to enrolled college/branch/semester.
+               Can view Live Timetable, Notes, Events, Calendar, Assignments,
+               Friends & Study Groups, AI Bot, Notifications, Profile, Settings.
+
+================================================================================
+5. DATABASE SCHEMA (52 PRISMA MODELS)
+================================================================================
+
+Academic Hierarchy:
+- University, College, Branch, Semester, SubjectColorSlot, Subject, Section,
+  SectionSubject
+
+Identity, Auth & Profiles:
+- Role, User (includes `isProfilePublic`, `tag`, `bio`, `githubUrl`,
+  `linkedinUrl`, `publicCode`, `googleId`, `passwordHash`, `accountStatus`),
+  HodBranch, Enrollment, StudentProfile, TeacherApproval, HodRequest, Session,
+  OAuthTransaction, PasswordResetToken
+
+WhatsApp & OTP:
+- WhatsAppAccount, WhatsAppVerification, WhatsAppSession,
+  WhatsAppWebhookEvent, WhatsAppAuthState, WhatsAppChannelConfig,
+  WhatsAppAllowedGroup, WhatsAppMessageLog
+
+Academics, Files, Events & Timetable:
+- TeacherAssignment, TimetableEntry, TimetableVersion, Note, File,
+  FileAiResult, FileBookmark, Event, Notification, NotificationPreference,
+  AuditLog
+
+Associations & Classes:
+- Association, AssociationClass (with `inviteCode`, `teacherId`, `crId`,
+  `branchId`, `semesterId`), ClassTeacherRequest, ClassMembership,
+  ScheduledReminder
+
+Social & Study Groups:
+- Friendship, StudentGroup, StudentGroupMember, StudentGroupMessage
+
+AI Engine, Security & Telemetry:
+- AiProviderConfig, AiProviderKey, AiModelConfig, AiTaskRoute, AiUsageLog,
+  RateLimitBucket
+
+================================================================================
+6. COMPLETE FEATURE INVENTORY
+================================================================================
+
+1. Authentication & Security:
+   - Google OAuth 2.0 with PKCE + Email/Password login & registration
+   - Forgot Password / Reset Password flow via email token
+   - Server-side opaque session cookies + CSRF origin/token protection
+   - Mobile token auth support (`/auth/google/mobile`)
+
+2. Profile Customization & Lock Rules (`/profile`, `GET/PATCH /auth/profile`):
+   - Full profile editing for every user:
+     * Display Name
+     * Profile Image / Logo (file upload resized to JPEG data URL, or URL)
+     * Optional Tag (up to 60 chars)
+     * Optional Description / Bio (up to 500 chars)
+     * Optional GitHub Link & LinkedIn Link
+     * Profile Visibility toggle (`Public` vs `Private`)
+   - Academic & Association Lock Rules (enforced server-side & in UI):
+     * 1-Week Grace Period: For 7 days after registration/joining (if not yet
+       verified by a teacher), users can edit college/branch/semester/roll
+       number and leave/switch classes (`POST /associations/classes/:id/leave`).
+     * Teacher Verification / Post-Grace Lock: Once verified by a teacher OR
+       after 1 week expires, college and academic details are locked.
+     * 6-Month Association Lock: Once verified by a teacher or past the 1-week
+       grace period, a student/CR cannot leave their association/class for
+       6 months (180 days).
+
+3. Navigation & Settings Refactor (`AppShell.tsx`, `/settings`):
+   - Removed the `Registration` button from the main sidebar menu.
+   - Added `Profile` (`/profile`) and `Settings` (`/settings`) to the main
+     navigation menu for all signed-in roles.
+   - Moved `Registration` inside `Settings` (`/settings`), and automatically
+     hides/replaces the Registration button with an active role badge once the
+     user has received their requested role (e.g., Teacher approved, HOD, CR,
+     or Admin).
+
+4. Associations & Class Management (`/associations`, `routes/associations.ts`):
+   - HOD creates Associations with multiple Classes, custom names, invite codes,
+     college/branch/semester defaults, and assigns Teachers or CRs.
+   - Teachers manage their assigned classes, upload timetables (image, Word,
+     PDF, or text), approve/reject student join requests, assign CRs, and send
+     one-click scheduled or immediate class reminders.
+   - Students can join classes via teacher invite code (`/join/[inviteCode]`) or
+     send join requests to classes in their college.
+   - CR views their assigned class in read-only mode (public profiles +
+     timetable only; stats and private profiles strictly hidden).
+
+5. Live Timetable (`/timetable`, `routes/timetable.ts`):
+   - Current & Next class resolution with day/week wrap-around
+   - Consistent subject color slots across all views
+   - AI-assisted timetable parsing from uploaded documents/images
+
+6. Notes & Academic File Library (`/notes`, `routes/files.ts`, `routes/library.ts`):
+   - File upload into quarantine -> AI classification/extraction -> review &
+     acceptance into permanent storage
+   - Bookmarks, search, and branch/semester filtering
+
+7. Events, Exams & Calendar (`/events`, `/calendar`, `routes/events.ts`):
+   - Academic events, unit tests, internal/lab/semester exams, hackathons,
+     workshops, seminars, and timetable changes
+   - Explicit expiry boundaries; expired events filtered automatically
+
+8. Assignments & Approvals (`/assignments`, `/approvals`, `routes/approvals.ts`):
+   - Teacher branch approvals, HOD role requests, student enrollment
+     verifications, and event/file review queues
+
+9. Friends & Study Groups (`/friends`, `routes/friends.ts`):
+   - Searchable `publicCode` (e.g. `SC-XXXXXX`), friend requests, study groups,
+     and group messaging
+
+10. AI Assistant & Multi-Provider AI Router (`/assistant`, `/admin/settings/ai`):
+    - 10 supported AI providers (Gemini, OpenAI, Groq, Anthropic, etc.)
+    - Encrypted API keys, per-task routing, connection testing, fallback
+      targets, and usage/latency telemetry
+
+11. WhatsApp Bot & OTP Linking (`/profile/whatsapp`, `/admin/whatsapp`):
+    - Baileys WhatsApp Web integration with QR pairing & persisted PostgreSQL
+      auth state
+    - OTP phone verification (`whatsapp` / `sms`)
+    - Natural-language intent parsing for timetable, events, and announcements
+    - Allowed group management & message logs
+
+12. Notifications & Admin Telemetry (`/notifications`, `/admin/users`):
+    - Unread notification badges, real-time sync events, and user preferences
+    - Admin Control Center with role distribution, user suspension/role updates,
+      audit logs, and cross-app error/performance telemetry
+
+================================================================================
+7. API ROUTE MODULES (`apps/api/src/routes/`)
+================================================================================
+
+- `health.ts`           : Health & readiness checks
+- `auth.ts`             : Google OAuth, password auth, sessions, `/auth/me`,
+                          `GET/PATCH /auth/profile`, `PATCH /auth/profile/privacy`
+- `onboarding.ts`       : Academic catalog, student registration (with 1-week /
+                          teacher-verification lock), teacher & HOD requests
+- `associations.ts`     : Associations, classes, invite codes, CR assignment,
+                          timetable upload, reminders, `POST .../leave` (6-mo lock)
+- `academic.ts`         : Universities, colleges, branches, semesters, subjects
+- `timetable.ts`        : Live current/next class, timetable versions & entries
+- `files.ts` / `library.ts` : File upload, quarantine, review, bookmarks, notes
+- `events.ts`           : Event creation, approval, listing, expiry filtering
+- `approvals.ts`        : Teacher, HOD, student, file, and event approvals
+- `friends.ts`          : Friendships and student study groups
+- `assistant.ts`        : AI assistant chat & intent handling
+- `notifications.ts`    : Notification inbox & preferences
+- `whatsapp-link.ts`    : User WhatsApp OTP linking & unlinking
+- `whatsapp-webhook.ts` : Incoming webhook & bot dispatch
+- `admin.ts`            : User management, telemetry, audit logs
+- `admin-ai.ts`         : AI provider configs, keys, models, task routes
+- `admin-whatsapp.ts`   : Baileys QR connection, allowed groups, message logs
+- `classes.ts`          : Class management, membership, messages
+- `classes/shared.ts`   : Shared class utilities
+- `classes/management-routes.ts` : Class CRUD, invite codes, timetable upload
+- `classes/membership-routes.ts` : Student join requests, approvals
+- `classes/messages-routes.ts` : Class chat messages
+
+================================================================================
+8. DETAILED API ENDPOINTS
+================================================================================
+
+================================================================================
+8.1 HEALTH
+================================================================================
+GET  /health                          - Liveness/readiness probe with capabilities
+
+================================================================================
+8.2 AUTHENTICATION (`/auth/*`)
+================================================================================
+
+Google OAuth:
+GET  /auth/google/start?surface=web|mobile&format=json  - Start OAuth flow
+GET  /auth/google/callback        - OAuth callback (validates state, PKCE, nonce)
+POST /auth/google/mobile          - Mobile native Google sign-in (idToken or code)
+
+Password Auth:
+POST /auth/register               - Email/password registration
+POST /auth/login                  - Email/password login
+POST /auth/forgot-password        - Request password reset email
+POST /auth/reset-password         - Complete password reset with token
+
+Session Management:
+GET  /auth/me                     - Get current authenticated user
+POST /auth/logout                 - Logout current session
+POST /auth/logout-all             - Revoke all sessions
+
+Profile:
+GET  /auth/profile                - Get full profile detail (with locks)
+PATCH /auth/profile               - Update profile (name, photo, tag, bio, links, academic)
+PATCH /auth/profile/privacy       - Toggle profile public/private visibility
+
+WhatsApp Linking:
+POST /auth/whatsapp/link/request  - Request OTP for phone linking (WhatsApp/SMS)
+POST /auth/whatsapp/link/verify   - Verify OTP and link WhatsApp account
+POST /auth/whatsapp/unlink        - Unlink WhatsApp account
+
+================================================================================
+8.3 ONBOARDING (`/onboarding/*`)
+================================================================================
+GET  /onboarding/catalog           - Academic catalog (universities, colleges, branches, semesters)
+POST /students/register            - Student academic registration (branch, semester, section, roll)
+POST /teacher-approvals/request    - Teacher requests branch approval
+POST /teacher-approvals/:id/approve - HOD/Admin approves teacher for branch
+POST /teacher-approvals/:id/reject  - HOD/Admin rejects teacher request
+POST /enrollments/:id/verify       - Teacher/HOD verifies student enrollment
+POST /enrollments/:id/reject       - Teacher/HOD rejects student enrollment
+
+================================================================================
+8.4 ASSOCIATIONS & CLASSES (`/classes/*`, `/associations/*`)
+================================================================================
+
+Class Management:
+GET  /classes                       - List classes for current user (role-scoped)
+POST /classes                       - Create class (teacher only)
+PATCH /classes/:classId             - Update class (teacher/CR/student per permissions)
+DELETE /classes/:classId            - Delete class (teacher owner only)
+GET  /classes/:classId/qr           - Get QR codes for student/teacher invite links
+
+Class Membership:
+POST /classes/:classId/join-request       - Student joins class via invite code
+POST /classes/:classId/join-requests/:id/approve - Teacher approves join request
+POST /classes/:classId/join-requests/:id/reject  - Teacher rejects join request
+POST /classes/:classId/leave              - Student leaves class (6-month lock applies)
+
+Timetable Upload:
+POST /classes/:classId/timetable-upload   - Upload class timetable (image/Word/PDF/text)
+
+CR Assignment:
+POST /classes/:classId/assign-cr          - Teacher assigns/removes CR
+
+Reminders:
+POST /classes/:classId/reminders          - Teacher sends class reminder (immediate/scheduled)
+
+Class Messages:
+GET  /classes/:classId/messages           - Get class messages
+POST /classes/:classId/messages           - Send class message
+
+================================================================================
+8.5 ACADEMIC CATALOG (`/academic/*`)
+================================================================================
+GET  /academic/universities        - List universities
+GET  /academic/colleges            - List colleges (filter by university)
+GET  /academic/branches            - List branches (filter by college)
+GET  /academic/semesters           - List semesters (filter by branch)
+GET  /academic/subjects            - List subjects (filter by branch)
+GET  /academic/sections            - List sections (filter by semester)
+
+================================================================================
+8.6 TIMETABLE (`/timetable/*`)
+================================================================================
+GET  /timetable                     - List timetable entries (role-scoped)
+GET  /timetable/now?at=ISO          - Current & next class resolution
+GET  /timetable/versions?sectionId  - List timetable versions for section
+POST /timetable/versions            - Create timetable version (teacher)
+POST /timetable/extract-draft       - AI-assisted timetable extraction from text
+POST /timetable/teacher/apply       - Teacher applies teaching timetable
+POST /timetable                     - Create timetable entry (teacher)
+PATCH /timetable/:id                - Update timetable entry (teacher)
+DELETE /timetable/:id               - Delete timetable entry (teacher)
+
+================================================================================
+8.7 FILES & LIBRARY (`/files/*`, `/library/*`)
+================================================================================
+
+Upload & Ingestion:
+POST /files/upload                  - Upload file to quarantine (CR/teacher only)
+                                  - Triggers: validation -> extraction -> AI -> acceptance gate
+
+File Listing:
+GET  /files                         - List accepted files (scoped, searchable)
+GET  /files/review-queue            - AI review queue (HOD/Admin)
+
+Review Decision:
+POST /files/:id/decide              - Accept/reject file from review queue
+
+Content Access:
+GET  /files/:id/content             - Stream file content (authenticated, scoped)
+
+Maintenance:
+POST /files/cleanup-quarantine      - Clean up expired quarantine files (admin)
+
+Library (Notes):
+GET  /library                       - Notes library with search/filter
+GET  /library/relevant              - Relevant notes for student
+GET  /library/recent                - Recent notes
+GET  /library/bookmarked            - Bookmarked notes
+POST /library/:id/bookmark          - Toggle bookmark
+GET  /library/:id/versions          - Version history
+POST /library/:id/correction        - Metadata correction
+
+================================================================================
+8.8 EVENTS & CALENDAR (`/events/*`)
+================================================================================
+GET  /events                        - List events (role-scoped, expiry-filtered)
+GET  /events/calendar               - Calendar view (grouped by date, no expired)
+GET  /events/history                - Expired/cancelled events (faculty/admin only)
+POST /events                        - Create event (teacher/HOD/Admin)
+PATCH /events/:id                   - Update event
+POST /events/:id/approve            - Approve event (Admin only)
+DELETE /events/:id                  - Delete event
+
+Event Types: academic, exam, hackathon, workshop, seminar, timetable_change, assignment
+Event Statuses: draft, pending_approval, published, cancelled, postponed
+
+================================================================================
+8.9 APPROVALS (`/approvals/*`)
+================================================================================
+GET  /approvals                     - Unified approval queue (role-scoped)
+POST /approvals/teacher/:id/approve - Approve teacher branch request
+POST /approvals/teacher/:id/reject  - Reject teacher branch request
+POST /approvals/student/:id/verify  - Verify student enrollment
+POST /approvals/student/:id/reject  - Reject student enrollment
+POST /approvals/event/:id/approve   - Approve event
+POST /approvals/file/:id/decide     - Decide file review
+
+================================================================================
+8.10 FRIENDS & STUDY GROUPS (`/friends/*`)
+================================================================================
+GET  /friends                       - List friends & pending requests
+POST /friends/request               - Send friend request (by publicCode)
+POST /friends/:id/accept            - Accept friend request
+POST /friends/:id/reject            - Reject friend request
+POST /friends/:id/remove            - Remove friend
+GET  /friends/groups                - List study groups
+POST /friends/groups                - Create study group
+POST /friends/groups/:id/members    - Add member to group
+POST /friends/groups/:id/messages   - Send group message
+GET  /friends/groups/:id/messages   - Get group messages
+
+================================================================================
+8.11 AI ASSISTANT (`/assistant/*`)
+================================================================================
+POST /assistant/chat                - Chat with AI assistant
+POST /assistant/intent              - Parse intent from message
+
+================================================================================
+8.12 NOTIFICATIONS (`/notifications/*`)
+================================================================================
+GET  /notifications                 - List notifications (unread badges)
+PATCH /notifications/:id/read       - Mark notification read
+GET  /notifications/preferences     - Get notification preferences
+PATCH /notifications/preferences    - Update notification preferences
+
+================================================================================
+8.13 ADMIN (`/admin/*`)
+================================================================================
+GET  /admin/telemetry               - Cross-app telemetry dashboard
+GET  /admin/users                   - List all users with roles/status
+PATCH /admin/users/:userId/role     - Update user role
+PATCH /admin/users/:userId/status   - Update user account status
+PUT  /admin/users/:userId/teacher-branches - Grant teacher branch access
+PATCH /admin/users/:userId/verify-email - Verify/unverify user email
+
+AI Administration:
+GET  /admin/ai/overview             - AI provider/model/routing overview
+POST /admin/ai/providers            - Create AI provider
+PATCH /admin/ai/providers/:id       - Update AI provider
+DELETE /admin/ai/providers/:id      - Delete AI provider
+POST /admin/ai/providers/:id/keys   - Add API key to provider
+PATCH /admin/ai/providers/:id/keys/:keyId - Update API key
+DELETE /admin/ai/providers/:id/keys/:keyId - Delete API key
+POST /admin/ai/providers/:id/test   - Test provider connection
+POST /admin/ai/providers/:id/models/discover - Discover models from provider
+POST /admin/ai/providers/:id/models - Add manual model
+PATCH /admin/ai/providers/:id/models/:modelDbId - Enable/disable model
+DELETE /admin/ai/providers/:id/models/:modelDbId - Remove model
+PUT  /admin/ai/routing/:taskType    - Configure task routing (primary + fallbacks)
+POST /admin/ai/routing/:taskType/test - Test task route
+
+WhatsApp Administration:
+GET  /admin/whatsapp/qr             - Get Baileys QR code for pairing
+POST /admin/whatsapp/connect        - Connect WhatsApp
+POST /admin/whatsapp/disconnect     - Disconnect WhatsApp
+GET  /admin/whatsapp/groups         - List allowed groups
+POST /admin/whatsapp/groups         - Add allowed group
+DELETE /admin/whatsapp/groups/:id   - Remove allowed group
+GET  /admin/whatsapp/logs           - Message logs
+
+================================================================================
+8.14 WHATSAPP WEBHOOK & BOT
+================================================================================
+GET  /webhooks/whatsapp             - Meta Cloud API webhook verification
+POST /webhooks/whatsapp             - Incoming WhatsApp messages (HMAC verified)
+
+Bot Commands (natural language):
+- Timetable queries ("my timetable", "today's classes")
+- Event queries ("upcoming events", "exams this week")
+- Announcements
+- File uploads (processed through ingestion pipeline)
+
+================================================================================
+9. WEB APPLICATION PAGES (`apps/web/src/app/`)
+================================================================================
+
+- `/`                       : Role-aware Dashboard (Admin Control Center,
+                              HOD Dashboard [without Upload Notes], Teacher, CR,
+                              Student, or Guest view)
+- `/signin`                 : Google OAuth + Email/Password Sign-In & Register
+- `/reset-password`         : Password reset completion
+- `/onboarding`             : Academic registration & Teacher/HOD role requests
+                              (linked from Settings when role not yet granted)
+- `/profile`                : Full Profile Editor (avatar/logo upload, tag, bio,
+                              GitHub, LinkedIn, Public/Private, academic &
+                              association lock status)
+- `/profile/whatsapp`       : WhatsApp OTP linking & profile privacy
+- `/settings`               : Settings hub (Profile, WhatsApp, Registration)
+- `/associations`           : HOD/Teacher class management & CR read-only view
+- `/join/[inviteCode]`      : Join class via teacher invite link/code
+- `/timetable`              : Live & full weekly timetable
+- `/notes`                  : Notes & study materials library
+- `/events`                 : Campus events & exam schedule
+- `/calendar`               : Academic calendar view
+- `/assignments`            : Assignments tracker
+- `/friends`                : Friends & study groups
+- `/assistant`              : AI Campus Assistant
+- `/approvals`              : HOD/Teacher/Admin approval queues
+- `/notifications`          : Notification center
+- `/admin/users`            : Admin user & role management
+- `/admin/settings/ai`      : Admin multi-provider AI configuration
+- `/admin/whatsapp`         : Admin WhatsApp Baileys QR & group console
+
+================================================================================
+10. AI SERVICE (`services/ai/`)
+================================================================================
+
+Python FastAPI service running on port 8000.
+
+Endpoints:
+GET  /health                    - Health check
+POST /extract-text              - Extract text from uploaded file (PDF, DOCX, etc.)
+POST /analyze                   - AI analysis: extraction, classification,
+                                  subject detection, event understanding
+POST /classify                  - Document classification only
+POST /detect-subjects           - Subject detection only
+POST /extract-events            - Event extraction only
+
+Supported Providers (10):
+- Google Gemini
+- OpenAI
+- Anthropic (Claude)
+- Groq
+- Mistral
+- Cohere
+- Together AI
+- Fireworks AI
+- Custom OpenAI-compatible
+- Ollama (local, optional)
+
+Features:
+- Encrypted API key storage (AES-GCM)
+- Per-task model routing with fallback chain
+- Connection testing & activation gating
+- Usage logging & latency telemetry
+- Rate limit & quota tracking per key
+
+================================================================================
+11. STORAGE LAYER (`packages/storage/`)
+================================================================================
+
+StorageAdapter Port:
+- writeQuarantine(key, stream, mimeType, size) - Upload to quarantine
+- promote(quarantineKey, permanentKey, expectedChecksum?) - Promote to permanent
+- read(zone, key) - Read stream from zone
+- delete(zone, key) - Delete from zone
+- exists(zone, key) - Check existence
+- listQuarantine(prefix?) - List quarantine objects
+- cleanupExpired() - Remove expired quarantine files
+
+Two Adapters (same contract tests):
+1. Local Filesystem Adapter:
+   - Quarantine: `./var/storage/quarantine`
+   - Permanent: `./var/storage/permanent`
+   - Physically separate directories (config validates no containment)
+
+2. S3-Compatible Adapter:
+   - One bucket, two prefixes: `quarantine/` and `permanent/`
+   - S3 client is a small port (no hard AWS SDK dependency)
+   - Credentials read by S3 client directly (not in parsed config)
+
+Key Rules:
+- NO `writePermanent` method exists — promotion is the only write to permanent
+- Promotion requires explicit ACCEPTED processing result
+- Promotion verifies checksum (SHA-256) when provided
+- Rejected files are DELETED from quarantine, never reach permanent
+- Cleanup only sweeps quarantine (TTL from `STORAGE_TEMP_TTL_HOURS`)
+
+================================================================================
+12. INGESTION PIPELINE (`packages/ingest/`, `apps/api/src/services/ingestion.js`)
+================================================================================
+
+Pipeline Stages (sequential, backend-owned):
+1. QUARANTINE - Upload lands in temporary storage only
+2. TECHNICAL VALIDATION - Magic-byte checks, size limits, structural integrity
+3. EXTRACTION / OCR - Format-specific adapters (native text preferred, OCR for scans)
+4. AI PROCESSING - Extraction, classification, subject detection, event understanding
+5. AI ACCEPTANCE GATE - Validates required fields, subject resolution, confidence threshold
+6. OUTCOME:
+   - ACCEPTED → promote to permanent storage → persist domain records
+   - REJECTED → delete temp file → record rejection reason → surface clearly
+   - NEEDS_REVIEW → route to HOD/Admin review queue
+7. CLEANUP - Scheduled expiry job reaps stalled uploads
+
+Supported Formats:
+- PDF (pypdf, 3-page + adaptive expansion)
+- DOCX (python-docx)
+- XLSX (openpyxl)
+- PPTX (python-pptx)
+- TXT/MD (native)
+- Images (OCR via adapter)
+
+Rejection Reasons (distinct, human-readable):
+- Unsupported type
+- Invalid/corrupt file
+- Failed AI acceptance (confidence, missing fields, unresolved subject)
+
+================================================================================
+13. EVENT EXPIRY & CALENDAR RULES
+================================================================================
+
+- Events have explicit `expiresAt` boundary
+- Expired events REMAIN in database (history, audit, reporting)
+- Expired events DISAPPEAR from normal dashboards (excluded by default)
+- Expiry computed and applied BY BACKEND — clients never decide
+- Default queries are expiry-filtered; historical/reporting queries opt in
+- Calendar lives in SIDEBAR, not homepage
+- Homepage shows upcoming events only
+
+================================================================================
+14. UI RULES (NON-NEGOTIABLE)
+================================================================================
+
+Student Homepage shows EXACTLY three things:
+1. Current and next class
+2. Relevant notes
+3. Upcoming academic events
+
+Teacher Experience:
+1. Google profile photo (from Google account)
+2. Semester selector
+3. Simple dashboard
+
+Timetable Cells:
+- Show SUBJECT NAME ONLY — NO ROOM NUMBERS
+- SAME SUBJECT = SAME COLOR (server-owned color slot)
+- Color derived from stable `SubjectColorSlot` — never by position/load order/random
+
+Same subject color mapping applied everywhere: timetable, notes, events.
+
+================================================================================
+15. BUILD, VERIFICATION & LOCAL PORTS
+================================================================================
+
+Local Development Ports:
+- PostgreSQL        : localhost:51214 (database: `smartcampus`)
+- Python AI Service : http://127.0.0.1:8000 (`uvicorn app.main:app`)
+- Express API       : http://127.0.0.1:4000 (`node dist/index.js`)
+- Next.js Web       : http://localhost:3000 (`npx next start -p 3000`)
+
+Key Scripts:
+- `npm run verify:ci`  - Prettier + ESLint + TypeScript project build + workspace unit tests
+- `npm run test:db`    - Database-backed tests against disposable PostgreSQL
+- `npm run build`      - Full build (db:generate + tsc -b + next build)
+- `npm run dev:api`    - API in watch mode (tsx)
+- `npm run dev:web`    - Next.js dev server
+- `npm run dev:ai`     - FastAPI dev server (needs venv active)
+- `npm run verify:ai`  - ruff + mypy + pytest for Python service
+
+Database Scripts:
+- `npm run db:dev`           - Start local PostgreSQL (Prisma's local server)
+- `npm run db:dev:stop`      - Stop local server (data kept)
+- `npm run db:dev:rm`        - Stop and remove data
+- `npm run db:migrate`       - Apply migrations (`prisma migrate deploy`)
+- `npm run db:seed`          - Seed roles + subject colour slots
+- `npm run db:seed:demo`     - Seed demo institution with one user per role
+- `npm run db:migration:new` - Create new migration from schema diff
+
+================================================================================
+16. ARCHITECTURE DECISION RECORDS (ADRs)
+================================================================================
+
+Located in `docs/adr/`:
+
+0001 - Monorepo Layout and Workspaces
+0002 - Web Client: Next.js 16
+0003 - Backend API: Express 5 + TypeScript
+0004 - AI Service: FastAPI Python
+0005 - Mobile Client: Flutter / Dart
+0006 - TypeScript Shared Configuration
+0007 - Linting and Formatting
+0008 - Configuration and Secrets
+0009 - Service Contracts
+0010 - PostgreSQL and Prisma
+0011 - RBAC Policy Model
+0012 - Storage Backends (quarantine/permanent separation)
+0013 - Authentication and Sessions (Google OAuth PKCE, opaque sessions)
+0014 - Document Extraction and OCR
+0015 - AI Provider and Acceptance Gate
+
+Open Decisions (no ADR yet):
+- D6: OCR / extraction engines (native parsers first, OCR adapter for scans)
+- D7: AI provider & model (provider-agnostic adapter behind Python AI service)
+
+================================================================================
+17. PHASE STATUS SUMMARY
+================================================================================
+
+| Phase | Name                                              | Status    |
+|-------|---------------------------------------------------|-----------|
+| 0     | Repository hygiene & secret rotation              | 🟢 Complete |
+| 1     | Foundation & architecture decisions               | 🟡 In progress (1.1 outstanding) |
+| 2     | Identity, roles & scoped access                   | 🟢 Complete |
+| 3     | Academic core: branch, semester, subject, timetable | 🟢 Complete |
+| 4     | File ingestion, validation, OCR & AI pipeline     | 🟢 Complete |
+| 5     | Notes & resources library                         | 🟢 Complete |
+| 6     | Events, expiry & calendar                         | 🟢 Complete |
+| 7     | Role dashboards                                   | 🟢 Complete |
+| 8     | WhatsApp channel                                  | 🟢 Complete |
+| 9     | Mobile client                                     | 🟢 Complete |
+| 10    | QA, security, performance & deployment            | 🟢 Complete (Dev/Local) |
+
+Note: BUILD_PLAN.md shows Phases 6-10 as Complete in the latest verified state,
+though earlier sections show them as "Not started" — the project has evolved
+beyond the initial plan documentation.
+
+================================================================================
+18. OUTSTANDING ITEMS (PRE-PRODUCTION)
+================================================================================
+
+1. **Google OAuth Secret Rotation (Phase 1B Task 1.1)**:
+   - Plaintext `client_secret_<project-id>-….apps.googleusercontent.com.json`
+     exists on disk (git-ignored, untracked)
+   - MUST rotate in Google Cloud Console and delete local file
+   - Load credentials from environment variables only
+
+2. **LICENSE File**: Not yet chosen (planned for Phase 1C)
+
+3. **Remote Git / Branch Protection**: Not configured (Phase 1A partial)
+
+4. **OCR Engine Decision (D6)**: Need to choose cloud OCR fallback provider
+
+5. **AI Provider Decision (D7)**: Need to select primary AI provider for production
+
+6. **Docker / Containerization**: Not implemented
+
+7. **Production Deployment Pipeline**: Not configured
+
+================================================================================
+19. KEY ARCHITECTURAL INVARIANTS (FROM AGENTS.md)
+================================================================================
+
+1. One backend, one database — web, mobile, WhatsApp are thin clients
+2. Backend is sole authority for permissions, storage, event expiry
+3. Domain rules live in backend once — role scoping, timetable shaping,
+   event filtering, note relevance are server responsibilities
+4. Extend via adapters, not conditionals — new formats, OCR engines,
+   AI providers, storage backends plug into existing interfaces
+5. AI service is separate process, not second backend — returns structured
+   findings, never touches database; backend validates, gates, persists
+
+================================================================================
+20. SECURITY FEATURES
+================================================================================
+
+- Google OAuth with PKCE (S256), state (CSRF), nonce (ID token replay protection)
+- Server-side email verification required (`email_verified === true`)
+- Opaque session tokens: only SHA-256 `tokenHash` stored in PostgreSQL
+- Configurable TTL, explicit revocation (single logout, revoke-all)
+- Web: HttpOnly, SameSite=Lax, Secure (production) cookies
+- Mobile: Bearer tokens in OS-backed secure storage (flutter_secure_storage)
+- CSRF protection for cookie-based auth (double-submit cookie pattern)
+- Rate limiting per IP/email on auth routes (PostgreSQL-backed store)
+- Audit logging: append-only for login, logout, authorize, reject actions
+- WhatsApp phone linking: E.164 normalization, uniqueness (409 on duplicate),
+  OTP expiry (10 min), attempt limits (max 5), resend cooldown
+- AI API keys encrypted at rest (AES-GCM with master key)
+- File upload: size limits, type validation, rate limiting, quarantine-first
+- No direct DB access from clients — all through API with RBAC enforcement
+
+================================================================================
+21. TESTING & QUALITY GATES
+================================================================================
+
+| Gate              | Command                          | What it proves                                              |
+|-------------------|----------------------------------|-------------------------------------------------------------|
+| Everything (CI)   | `npm run verify:ci`              | Formatting, lint, TS solution type-check, Node test suites  |
+| Node unit tests   | `npm test`                       | Contracts, config, RBAC policy, storage, ingestion, API     |
+| Database tests    | `npm run test:db`                | Real PostgreSQL: migrations, scoped queries, auth, phases   |
+| Python AI service | `npm run verify:ai`              | ruff (lint+format), mypy, pytest (venv required)            |
+| Production build  | `npm run build`                  | `tsc -b` + full Next.js production build with type checking |
+| Secrets           | `gitleaks git . --redact`        | No credentials in history or working tree                   |
+
+Run all before PR:
+```bash
+npm run verify:ci
+npm run test:db
+npm run build
+npm run verify:ai   # with services/ai/.venv active
+```
+
+================================================================================
+22. CONFIGURATION & ENVIRONMENT
+================================================================================
+
+All configuration is environment-driven and validated at boot via `packages/config`
+(zod schema). **No secret is committed to this repository.**
+
+Required `.env` variables (see `.env.example`):
+- `DATABASE_URL` - PostgreSQL connection string
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` - OAuth credentials
+- `SESSION_SECRET` - Session token signing
+- `JWT_SECRET` - JWT signing (if used)
+- `AI_MASTER_KEY` - AES-GCM master key for AI credentials encryption
+- `OTP_HMAC_SECRET` - HMAC secret for WhatsApp OTP
+- `WEB_ORIGIN` - Frontend origin (CORS, redirects, CSRF)
+- `AI_SERVICE_URL` - Python AI service URL (default: http://127.0.0.1:8000)
+- `STORAGE_DRIVER` - `local` or `s3`
+- `STORAGE_QUARANTINE_DIR`, `STORAGE_PERMANENT_DIR` (local)
+- S3 credentials (via AWS SDK standard env vars)
+- `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` - Meta webhook
+- `SMTP_*` - Email delivery config
+- `FCM_*` - Push notification config
+
+Rules:
+- Never commit a credential
+- Never print a credential
+- Never stage a credential file
+- `NEXT_PUBLIC_*` is public — shipped in browser bundle
+- `--dart-define` is public — readable by device owner
+- Rotate anything ever committed (git history preserves secrets)
+
+================================================================================
+23. MOBILE CLIENT (FLUTTER)
+================================================================================
+
+Location: `apps/mobile/`
+
+Features:
+- FlutterSecureStorage token persistence
+- Role-based Drawer (Calendar in drawer, never on homepage)
+- BottomNavigationBar
+- Dashboard, Notes, Events, Calendar, Timetable (no rooms)
+- Notifications, WhatsApp OTP linking, Approvals
+- Thin client over same API — no business logic duplicated
+
+================================================================================
+24. DESKTOP CLIENT (ELECTRON)
+================================================================================
+
+Location: `apps/desktop/`
+
+Status: Placeholder wrapper only
+- main.mjs, preload.cjs, offline.html
+- Loads web app in Electron shell
+- No native integrations yet
+
+================================================================================
+25. SUMMARY
+================================================================================
+
+SmartCampus AI is a **feature-complete, integrated monorepo** implementing a
+comprehensive college management platform with:
+
+✅ **Full RBAC** (Admin/HOD/Teacher/CR/Student) with branch/enrollment scoping
+✅ **Complete Auth** (Google OAuth PKCE, password, sessions, WhatsApp OTP)
+✅ **Academic Core** (university/college/branch/semester/subject/section)
+✅ **Live Timetable** (current/next class, versions, AI extraction, stable colors)
+✅ **File Intelligence** (quarantine → validation → AI → acceptance → permanent)
+✅ **Notes Library** (search, bookmarks, versions, relevance by enrollment)
+✅ **Events & Calendar** (backend-owned expiry, notifications)
+✅ **Associations & Classes** (invite codes, CR, teacher management, reminders)
+✅ **Friends & Study Groups** (publicCode, requests, groups, messaging)
+✅ **AI Assistant** (multi-provider routing, encrypted keys, telemetry)
+✅ **WhatsApp Bot** (Baileys, OTP linking, natural language commands)
+✅ **Admin Console** (users, roles, AI config, WhatsApp, telemetry, audit)
+✅ **Web App** (21 pages, role-aware dashboards, minimal responsive UI)
+✅ **Mobile App** (Flutter, same features, thin client)
+✅ **Test Coverage** (129+ Node tests, 19 DB tests, 2+ Python tests)
+✅ **CI/CD Ready** (lint, typecheck, tests, secret scan, build verification)
+
+The project follows strict architectural invariants ensuring consistency
+across all three surfaces (Web, Mobile, WhatsApp) with a single source of
+truth for data, permissions, and business logic.
+
+================================================================================
+END OF REPORT
+================================================================================

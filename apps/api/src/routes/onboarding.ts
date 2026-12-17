@@ -22,14 +22,20 @@ export interface OnboardingRouterOptions {
   readonly webOrigin: string;
 }
 
-const studentRegisterSchema = z.object({
-  universityId: z.string().uuid(),
-  collegeId: z.string().uuid(),
-  branchId: z.string().uuid(),
-  semesterId: z.string().uuid(),
-  sectionId: z.string().uuid(),
-  rollNumber: z.string().trim().min(1).max(64),
-});
+const studentRegisterSchema = z
+  .object({
+    universityId: z.string().uuid(),
+    collegeId: z.string().uuid(),
+    branchId: z.string().uuid(),
+    semesterId: z.string().uuid().optional(),
+    semesterNumber: z.coerce.number().int().min(1).max(99).optional(),
+    sectionId: z.string().uuid().optional(),
+    sectionName: z.string().trim().min(1).max(20).optional(),
+    rollNumber: z.string().trim().min(1).max(64),
+  })
+  .refine((v) => Boolean(v.semesterId || v.semesterNumber), {
+    message: "Either semesterId or semesterNumber is required",
+  });
 
 const teacherRequestSchema = z.object({
   branchId: z.string().uuid(),
@@ -160,29 +166,98 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
         }
       }
 
-      const [university, college, section] = await Promise.all([
+      const [university, college, branch] = await Promise.all([
         options.prisma.university.findUnique({ where: { id: body.universityId } }),
         options.prisma.college.findUnique({ where: { id: body.collegeId } }),
-        options.prisma.section.findUnique({
-          where: { id: body.sectionId },
-          include: { branch: true },
-        }),
+        options.prisma.branch.findUnique({ where: { id: body.branchId } }),
       ]);
 
-      if (university === null || college === null || section === null) {
-        throw new NotFoundError("Selected university, college, or section was not found");
+      if (university === null || college === null || branch === null) {
+        throw new NotFoundError("Selected university, college, or branch was not found");
       }
 
       if (college.universityId !== body.universityId) {
         throw new BadRequestError("College does not belong to the selected university");
       }
 
-      if (section.branchId !== body.branchId || section.semesterId !== body.semesterId) {
-        throw new BadRequestError("Section does not belong to the selected branch and semester");
+      if (branch.collegeId !== body.collegeId) {
+        throw new BadRequestError("Branch does not belong to the selected college");
       }
 
-      if (section.branch.collegeId !== body.collegeId) {
-        throw new BadRequestError("Branch does not belong to the selected college");
+      let resolvedSemesterId = body.semesterId ?? "";
+      if (resolvedSemesterId) {
+        const sem = await options.prisma.semester.findUnique({
+          where: { id: resolvedSemesterId },
+          select: { id: true, branchId: true },
+        });
+        if (!sem || sem.branchId !== body.branchId) {
+          throw new BadRequestError("Semester does not belong to the selected branch");
+        }
+      } else if (body.semesterNumber) {
+        const semesterCode = `SEM-${body.semesterNumber}`;
+        const semesterName = `Semester ${body.semesterNumber}`;
+        let sem = await options.prisma.semester.findFirst({
+          where: { branchId: body.branchId, code: semesterCode, isActive: true },
+          select: { id: true },
+        });
+        if (!sem) {
+          const now = new Date();
+          const endsAt = new Date(now);
+          endsAt.setMonth(endsAt.getMonth() + 6);
+          sem = await options.prisma.semester.create({
+            data: {
+              branchId: body.branchId,
+              name: semesterName,
+              code: semesterCode,
+              academicYear: "2026-2027",
+              startsAt: now,
+              endsAt,
+              isActive: true,
+            },
+            select: { id: true },
+          });
+        }
+        resolvedSemesterId = sem.id;
+      }
+
+      let resolvedSectionId = body.sectionId ?? "";
+      if (resolvedSectionId) {
+        const section = await options.prisma.section.findUnique({
+          where: { id: resolvedSectionId },
+          select: { id: true, branchId: true, semesterId: true },
+        });
+        if (!section) {
+          throw new NotFoundError("Selected section was not found");
+        }
+        if (section.branchId !== body.branchId || section.semesterId !== resolvedSemesterId) {
+          throw new BadRequestError("Section does not belong to the selected branch and semester");
+        }
+      } else {
+        const targetSecName = body.sectionName?.trim() || "Section A";
+        let section = await options.prisma.section.findFirst({
+          where: {
+            branchId: body.branchId,
+            semesterId: resolvedSemesterId,
+            name: { equals: targetSecName, mode: "insensitive" },
+          },
+          select: { id: true },
+        });
+        if (!section) {
+          section = await options.prisma.section.create({
+            data: {
+              branchId: body.branchId,
+              semesterId: resolvedSemesterId,
+              name: targetSecName,
+              code:
+                targetSecName
+                  .replace(/^section\s+/i, "")
+                  .slice(0, 6)
+                  .toUpperCase() || "A",
+            },
+            select: { id: true },
+          });
+        }
+        resolvedSectionId = section.id;
       }
 
       const rollOwner = await options.prisma.studentProfile.findUnique({
@@ -219,19 +294,19 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
           where: {
             studentId: userId,
             status: "active",
-            sectionId: { not: body.sectionId },
+            sectionId: { not: resolvedSectionId },
           },
           data: { status: "withdrawn" },
         });
 
         const existingEnrollment = await tx.enrollment.findUnique({
-          where: { studentId_sectionId: { studentId: userId, sectionId: body.sectionId } },
+          where: { studentId_sectionId: { studentId: userId, sectionId: resolvedSectionId } },
           select: { verificationStatus: true },
         });
         const keepApproved = existingEnrollment?.verificationStatus === "verified";
 
         const enrollment = await tx.enrollment.upsert({
-          where: { studentId_sectionId: { studentId: userId, sectionId: body.sectionId } },
+          where: { studentId_sectionId: { studentId: userId, sectionId: resolvedSectionId } },
           update: keepApproved
             ? { status: "active" }
             : {
@@ -243,7 +318,7 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
               },
           create: {
             studentId: userId,
-            sectionId: body.sectionId,
+            sectionId: resolvedSectionId,
             status: "active",
             verificationStatus: "pending",
           },
@@ -428,7 +503,7 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
         collegeName: z.string().trim().min(2).max(160),
         kind: z.enum(["engineering", "medical", "multi", "other"]).default("other"),
         branchName: z.string().trim().min(2).max(120),
-        semesterNumber: z.coerce.number().int().min(1).max(12).default(1),
+        semesterNumber: z.coerce.number().int().min(1).max(99).default(1),
         sectionName: z.string().trim().min(1).max(20).default("A"),
       }),
     }),

@@ -253,35 +253,8 @@ export function logoutAdminWhatsApp(): Promise<ApiResult<AdminWhatsAppStatusPayl
   });
 }
 
-export function updateAdminWhatsAppGroupsEnabled(
-  groupsEnabled: boolean,
-): Promise<ApiResult<AdminWhatsAppStatusPayload>> {
-  return apiRequest<AdminWhatsAppStatusPayload>("/admin/whatsapp/groups/settings", {
-    method: "PATCH",
-    body: JSON.stringify({ groupsEnabled }),
-  });
-}
-
-export function addAdminWhatsAppAllowedGroup(
-  groupJid: string,
-  name: string,
-): Promise<ApiResult<AdminWhatsAppStatusPayload>> {
-  return apiRequest<AdminWhatsAppStatusPayload>("/admin/whatsapp/groups", {
-    method: "POST",
-    body: JSON.stringify({ groupJid, name }),
-  });
-}
-
-export function deleteAdminWhatsAppAllowedGroup(
-  id: string,
-): Promise<ApiResult<AdminWhatsAppStatusPayload>> {
-  return apiRequest<AdminWhatsAppStatusPayload>(`/admin/whatsapp/groups/${id}`, {
-    method: "DELETE",
-  });
-}
-
 // ---------------------------------------------------------------------------
-// Custom Institution Onboarding, Classes, Friends, Reminders & Assistant
+// Custom Institution Onboarding, Classes, Friends & Reminders
 // ---------------------------------------------------------------------------
 
 export interface CustomInstitutionPayload {

@@ -117,6 +117,101 @@ async function assertNoTimetableConflict(
   }
 }
 
+interface TeacherAssignmentScope {
+  readonly subjectId: string;
+  readonly sectionId: string;
+  readonly branchId: string;
+  readonly branchCode: string;
+  readonly branchName: string;
+  readonly sectionName: string;
+  readonly sectionCode: string | null;
+  readonly semesterId: string;
+  readonly semesterName: string;
+  readonly subjectCode: string;
+  readonly subjectName: string;
+}
+
+function normalizeToken(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function teacherClassLabel(a: TeacherAssignmentScope): string {
+  const sectionLabel = a.sectionCode || a.sectionName;
+  return `${a.branchCode} · ${a.semesterName} (${sectionLabel})`;
+}
+
+/**
+ * All teaching assignments of a teacher, with the branch/semester/section/subject
+ * labels needed to combine the teacher's timetable across every class.
+ */
+async function loadTeacherAssignments(
+  prisma: PrismaClient,
+  teacherId: string,
+): Promise<TeacherAssignmentScope[]> {
+  const rows = await prisma.teacherAssignment.findMany({
+    where: { teacherId },
+    include: {
+      subject: { select: { id: true, name: true, code: true } },
+      semester: { select: { id: true, name: true } },
+      section: {
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          branchId: true,
+          branch: { select: { code: true, name: true } },
+        },
+      },
+    },
+  });
+  return rows.map((row) => ({
+    subjectId: row.subjectId,
+    sectionId: row.sectionId,
+    branchId: row.section.branchId,
+    branchCode: row.section.branch.code,
+    branchName: row.section.branch.name,
+    sectionName: row.section.name,
+    sectionCode: row.section.code,
+    semesterId: row.semesterId,
+    semesterName: row.semester.name,
+    subjectCode: row.subject.code,
+    subjectName: row.subject.name,
+  }));
+}
+
+/** Whether a manually entered class label refers to the assignment's class. */
+function classLabelMatchesAssignment(classLabel: string, a: TeacherAssignmentScope): boolean {
+  const label = normalizeToken(classLabel);
+  const branch = normalizeToken(a.branchCode);
+  const semester = normalizeToken(a.semesterName);
+  const sectionTokens = [normalizeToken(a.sectionName), normalizeToken(a.sectionCode ?? "")].filter(
+    (token) => token.length > 0,
+  );
+  if (branch.length > 0 && !label.includes(branch)) return false;
+  if (semester.length > 0 && !label.includes(semester)) return false;
+  const includesSection = sectionTokens.some((token) => label.includes(token));
+  const labelIsOnlyClassParts = label.length <= branch.length + semester.length + 8;
+  // When the label includes a section token it must match this assignment's section;
+  // a shorter label (branch + semester only) is accepted for any of the teacher's sections.
+  if (includesSection) return true;
+  if (!labelIsOnlyClassParts && sectionTokens.length > 0) return false;
+  return true;
+}
+
+function subjectMatchesAssignment(subject: string, a: TeacherAssignmentScope): boolean {
+  const entered = normalizeToken(subject);
+  if (entered.length === 0) return false;
+  const name = normalizeToken(a.subjectName);
+  const code = normalizeToken(a.subjectCode);
+  const combined = `${name}${code}`;
+  return (
+    entered.includes(name) ||
+    entered.includes(code) ||
+    combined.includes(entered) ||
+    name.includes(entered)
+  );
+}
+
 export function createTimetableRouter(options: TimetableRouterOptions): Router {
   const router = Router();
   const csrf = requireCsrfForCookieAuth(options.webOrigin);
@@ -137,14 +232,27 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         ...(query.dayOfWeek === undefined ? {} : { dayOfWeek: query.dayOfWeek }),
       });
 
-      const cells: TimetableCellDto[] = entries.map(toTimetableCellDto);
       if (principal.role !== "teacher") {
+        const cells: TimetableCellDto[] = entries.map(toTimetableCellDto);
         res.status(200).json(success({ entries: cells }));
         return;
       }
 
+      // Teachers get one combined timetable across every class they teach,
+      // restricted to the (subject, section) pairs they are assigned to —
+      // never another teacher's subject in the same class.
+      const assignments = (await loadTeacherAssignments(options.prisma, principal.userId)).filter(
+        (a) => principal.branchIds.includes(a.branchId),
+      );
+      const assignmentPairs = new Set(assignments.map((a) => `${a.subjectId}|${a.sectionId}`));
+      const ownEntries = entries.filter(
+        (e) =>
+          assignmentPairs.has(`${e.subjectId}|${e.sectionId}`) || e.teacherId === principal.userId,
+      );
+      const cells: TimetableCellDto[] = ownEntries.map(toTimetableCellDto);
+
       const matchedSectionIds = [
-        ...new Set([...entries.map((e) => e.sectionId), ...principal.sectionIds]),
+        ...new Set([...assignments.map((a) => a.sectionId), ...ownEntries.map((e) => e.sectionId)]),
       ];
       if (matchedSectionIds.length === 0) {
         res.status(200).json(success({ entries: cells, matchedClasses: [] }));
@@ -154,7 +262,13 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       const [sections, fullSectionEntries] = await Promise.all([
         options.prisma.section.findMany({
           where: { id: { in: matchedSectionIds } },
-          select: { id: true, name: true, code: true },
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            branch: { select: { code: true } },
+            semester: { select: { name: true } },
+          },
         }),
         options.prisma.timetableEntry.findMany({
           where: {
@@ -169,6 +283,13 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       const sectionMap = new Map(sections.map((s) => [s.id, s]));
       const bySection = new Map<string, TimetableCellDto[]>();
       for (const row of fullSectionEntries) {
+        // Only the teacher's own subject entries belonging to each class.
+        if (
+          !assignmentPairs.has(`${row.subjectId}|${row.sectionId}`) &&
+          row.teacherId !== principal.userId
+        ) {
+          continue;
+        }
         const list = bySection.get(row.sectionId) ?? [];
         list.push(toTimetableCellDto(row));
         bySection.set(row.sectionId, list);
@@ -178,7 +299,9 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         const sec = sectionMap.get(secId);
         return {
           classId: secId,
-          className: sec ? (sec.code ? `${sec.name} (${sec.code})` : sec.name) : secId,
+          className: sec
+            ? `${sec.branch.code} · ${sec.semester.name} (${sec.code || sec.name})`
+            : secId,
           sectionId: secId,
           cells: bySection.get(secId) ?? [],
         };
@@ -713,29 +836,10 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
     validate({ body: teacherApplySchema }),
     async (req, res) => {
       const principal = (req as AuthenticatedRequest).principal!;
-      if (principal.role !== "teacher" && principal.role !== "admin") {
+      if (principal.role !== "teacher") {
         throw new BadRequestError("Only teachers can apply a teaching timetable");
       }
       const { body } = validated<{ body: z.infer<typeof teacherApplySchema> }>(req);
-
-      const collegeIds = [...principal.collegeIds];
-      const branchIds = [...principal.branchIds];
-
-      const dbEntries = await options.prisma.timetableEntry.findMany({
-        where: {
-          ...(collegeIds.length > 0
-            ? { branch: { collegeId: { in: collegeIds } } }
-            : branchIds.length > 0
-              ? { branchId: { in: branchIds } }
-              : {}),
-        },
-        include: {
-          branch: { select: { code: true, name: true } },
-          semester: { select: { name: true, academicYear: true } },
-          section: { select: { name: true } },
-          subject: { select: { code: true, name: true } },
-        },
-      });
 
       const dayNames = [
         "monday",
@@ -747,49 +851,153 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         "sunday",
       ];
 
-      const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const normalize = normalizeToken;
+      const teacherId = principal.userId;
+      const assignments = (await loadTeacherAssignments(options.prisma, teacherId)).filter((a) =>
+        principal.branchIds.includes(a.branchId),
+      );
+      const sectionIds = [...new Set(assignments.map((a) => a.sectionId))];
+
+      const dbEntries =
+        sectionIds.length === 0
+          ? []
+          : await options.prisma.timetableEntry.findMany({
+              where: { sectionId: { in: sectionIds } },
+              select: {
+                id: true,
+                sectionId: true,
+                subjectId: true,
+                semesterId: true,
+                branchId: true,
+                teacherId: true,
+                dayOfWeek: true,
+                startsAt: true,
+                endsAt: true,
+              },
+            });
+
+      const sameSlot = (
+        startsAt: Date,
+        endsAt: Date,
+        startMinutes: number,
+        endMinutes: number,
+      ): boolean =>
+        startsAt.getUTCHours() * 60 + startsAt.getUTCMinutes() === startMinutes &&
+        endsAt.getUTCHours() * 60 + endsAt.getUTCMinutes() === endMinutes;
 
       const matchedClasses = new Set<string>();
       const unmatchedSlots: string[] = [];
-      const matchedEntryIdsToGrant: string[] = [];
+      let matchedCount = 0;
 
       for (const item of body.entries) {
         const itemDay = item.day.trim().toLowerCase();
-        const itemSlot = item.timeSlot.replace(/\s+/g, "");
-        const itemSubjNorm = normalize(item.subject);
-        const itemClassNorm = normalize(item.classLabel);
-
-        const dbMatch = dbEntries.find((db) => {
-          const dbDay = dayNames[db.dayOfWeek - 1] ?? "";
-          if (dbDay !== itemDay) return false;
-          const sH = String(db.startsAt.getUTCHours()).padStart(2, "0");
-          const sM = String(db.startsAt.getUTCMinutes()).padStart(2, "0");
-          const eH = String(db.endsAt.getUTCHours()).padStart(2, "0");
-          const eM = String(db.endsAt.getUTCMinutes()).padStart(2, "0");
-          const dbSlot = `${sH}:${sM}-${eH}:${eM}`;
-          if (dbSlot !== itemSlot) return false;
-          const dbSubjNorm = normalize(`${db.subject.name}${db.subject.code}`);
-          const dbClassNorm = normalize(
-            `${db.branch.code}${db.branch.name}${db.semester.name}${db.section.name}`,
-          );
-          const subjMatches =
-            dbSubjNorm.includes(itemSubjNorm) || itemSubjNorm.includes(normalize(db.subject.name));
-          const classMatches =
-            dbClassNorm.includes(itemClassNorm) ||
-            itemClassNorm.includes(normalize(db.branch.code));
-          return subjMatches && classMatches;
-        });
-
-        if (dbMatch) {
-          matchedClasses.add(
-            `${dbMatch.branch.code} · ${dbMatch.semester.name} (${dbMatch.section.name})`,
-          );
-          if (dbMatch.teacherId === null) {
-            matchedEntryIdsToGrant.push(dbMatch.id);
-          }
+        const dayIdx = dayNames.findIndex(
+          (name) => name === itemDay || (itemDay.length >= 3 && name.startsWith(itemDay)),
+        );
+        const slotMatch = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(item.timeSlot.trim());
+        if (dayIdx < 0 || slotMatch === null) {
+          unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
+          continue;
+        }
+        const dayOfWeek = dayIdx + 1;
+        const startMinutes = Number(slotMatch[1]) * 60 + Number(slotMatch[2]);
+        const endMinutes = Number(slotMatch[3]) * 60 + Number(slotMatch[4]);
+        if (startMinutes >= endMinutes) {
+          unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
           continue;
         }
 
+        // Only classes/subjects the teacher is actually assigned to can be
+        // added to their timetable.
+        const matchingAssignments = assignments.filter(
+          (a) =>
+            classLabelMatchesAssignment(item.classLabel, a) &&
+            subjectMatchesAssignment(item.subject, a),
+        );
+
+        let handled = false;
+        for (const assignment of matchingAssignments) {
+          const existing = dbEntries.find(
+            (e) =>
+              e.sectionId === assignment.sectionId &&
+              e.subjectId === assignment.subjectId &&
+              e.dayOfWeek === dayOfWeek &&
+              sameSlot(e.startsAt, e.endsAt, startMinutes, endMinutes),
+          );
+          if (
+            existing !== undefined &&
+            existing.teacherId !== null &&
+            existing.teacherId !== teacherId
+          ) {
+            // Another teacher already owns this period — do not steal it.
+            continue;
+          }
+          if (existing !== undefined) {
+            if (existing.teacherId === null) {
+              await options.prisma.timetableEntry.update({
+                where: { id: existing.id },
+                data: { teacherId },
+              });
+              existing.teacherId = teacherId;
+            }
+          } else {
+            const startsAt = new Date(
+              Date.UTC(
+                2026,
+                0,
+                5 + (dayOfWeek - 1),
+                Math.floor(startMinutes / 60),
+                startMinutes % 60,
+                0,
+              ),
+            );
+            const endsAt = new Date(
+              Date.UTC(
+                2026,
+                0,
+                5 + (dayOfWeek - 1),
+                Math.floor(endMinutes / 60),
+                endMinutes % 60,
+                0,
+              ),
+            );
+            const created = await options.prisma.timetableEntry.create({
+              data: {
+                branchId: assignment.branchId,
+                sectionId: assignment.sectionId,
+                subjectId: assignment.subjectId,
+                semesterId: assignment.semesterId,
+                teacherId,
+                dayOfWeek,
+                startsAt,
+                endsAt,
+                ...(item.room ? { room: item.room } : {}),
+              },
+              select: {
+                id: true,
+                sectionId: true,
+                subjectId: true,
+                semesterId: true,
+                branchId: true,
+                teacherId: true,
+                dayOfWeek: true,
+                startsAt: true,
+                endsAt: true,
+              },
+            });
+            dbEntries.push(created);
+          }
+          matchedClasses.add(teacherClassLabel(assignment));
+          matchedCount += 1;
+          handled = true;
+          break;
+        }
+        if (handled) continue;
+
+        // Fallback: match against any class timetables supplied by the client
+        // for reporting only (nothing is persisted for an unassigned class).
+        const itemSubjNorm = normalize(item.subject);
+        const itemClassNorm = normalize(item.classLabel);
         const localMatch = (body.classTimetables ?? []).find((ct) => {
           const ctNorm = normalize(ct.classLabel);
           if (!ctNorm.includes(itemClassNorm) && !itemClassNorm.includes(ctNorm)) {
@@ -801,7 +1009,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
             const ceSubj = normalize(ce.subject);
             return (
               ceDay === itemDay &&
-              ceSlot === itemSlot &&
+              ceSlot === item.timeSlot.replace(/\s+/g, "") &&
               (ceSubj.includes(itemSubjNorm) || itemSubjNorm.includes(ceSubj))
             );
           });
@@ -814,14 +1022,6 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         }
       }
 
-      if (matchedEntryIdsToGrant.length > 0) {
-        await options.prisma.timetableEntry.updateMany({
-          where: { id: { in: matchedEntryIdsToGrant } },
-          data: { teacherId: principal.userId },
-        });
-      }
-
-      const matchedCount = body.entries.length - unmatchedSlots.length;
       const matched = matchedCount > 0;
       const classList = [...matchedClasses];
 
@@ -833,8 +1033,8 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           matchedClasses: classList,
           unmatchedSlots,
           message: matched
-            ? `Timetable matched (${matchedCount}/${body.entries.length} periods). Access granted to: ${classList.join(", ")}.`
-            : "No classes matched the department class timetables yet. Please verify class, subject, and time.",
+            ? `Teacher timetable updated (${matchedCount}/${body.entries.length} periods) across: ${classList.join(", ")}.`
+            : "No periods matched your assigned classes and subjects. Please verify class, subject, and time.",
         }),
       );
     },

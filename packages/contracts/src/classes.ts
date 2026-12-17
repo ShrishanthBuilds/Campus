@@ -1,7 +1,7 @@
 export const WHO_CAN_SEND_MESSAGES = ["everyone", "teachers_cr", "teachers_only"] as const;
 export type WhoCanSendMessages = (typeof WHO_CAN_SEND_MESSAGES)[number];
 
-export const WHO_CAN_EDIT_INFO = ["teachers_only", "teachers_cr"] as const;
+export const WHO_CAN_EDIT_INFO = ["teachers_only", "teachers_cr", "everyone"] as const;
 export type WhoCanEditInfo = (typeof WHO_CAN_EDIT_INFO)[number];
 
 export const WHO_CAN_POST_RESOURCES = ["everyone", "teachers_cr", "teachers_only"] as const;
@@ -134,6 +134,7 @@ export interface CreateClassBody {
   readonly collegeId: string;
   readonly branchId?: string | null;
   readonly semesterId?: string | null;
+  readonly semesterNumber?: number | null;
   readonly description?: string | null;
   readonly logoUrl?: string | null;
   readonly whoCanSendMessages?: WhoCanSendMessages;
@@ -147,6 +148,7 @@ export interface UpdateClassBody {
   readonly logoUrl?: string | null;
   readonly branchId?: string | null;
   readonly semesterId?: string | null;
+  readonly semesterNumber?: number | null;
   readonly whoCanSendMessages?: WhoCanSendMessages;
   readonly whoCanEditInfo?: WhoCanEditInfo;
   readonly whoCanPostResources?: WhoCanPostResources;

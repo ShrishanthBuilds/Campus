@@ -47,6 +47,8 @@ describe("AppShell", () => {
     expect(screen.getByLabelText("Notifications")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Classes" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Notes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Events" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Assignments" })).not.toBeInTheDocument();
     const profileBtn = screen.getByRole("button", { name: /Prof\. Teacher/i });
     fireEvent.click(profileBtn);
     expect(screen.getByRole("menuitem", { name: "Profile" })).toBeInTheDocument();

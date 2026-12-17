@@ -269,6 +269,50 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
     );
   });
 
+  async function resolveSemesterForBranch(
+    collegeId: string,
+    branchId: string | null,
+    semesterNumber: number,
+  ): Promise<{ branchId: string | null; semesterId: string | null }> {
+    let resolvedBranchId = branchId;
+    if (!resolvedBranchId) {
+      const fallbackBranch = await options.prisma.branch.findFirst({
+        where: { collegeId },
+        orderBy: { name: "asc" },
+        select: { id: true },
+      });
+      if (fallbackBranch) resolvedBranchId = fallbackBranch.id;
+    }
+    if (!resolvedBranchId) {
+      return { branchId: null, semesterId: null };
+    }
+    const semCode = `SEM-${semesterNumber}`;
+    const semName = `Semester ${semesterNumber}`;
+    const existingSem = await options.prisma.semester.findFirst({
+      where: { branchId: resolvedBranchId, code: semCode, isActive: true },
+      select: { id: true },
+    });
+    if (existingSem) {
+      return { branchId: resolvedBranchId, semesterId: existingSem.id };
+    }
+    const now = new Date();
+    const endsAt = new Date(now);
+    endsAt.setMonth(endsAt.getMonth() + 6);
+    const createdSem = await options.prisma.semester.create({
+      data: {
+        branchId: resolvedBranchId,
+        name: semName,
+        code: semCode,
+        academicYear: "2026-2027",
+        startsAt: now,
+        endsAt,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    return { branchId: resolvedBranchId, semesterId: createdSem.id };
+  }
+
   router.post(
     "/classes",
     requireAuth(),
@@ -300,6 +344,18 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
         }
       }
 
+      let resolvedBranchId = body.branchId ?? null;
+      let resolvedSemesterId = body.semesterId ?? null;
+      if (!resolvedSemesterId && body.semesterNumber) {
+        const resolved = await resolveSemesterForBranch(
+          body.collegeId,
+          resolvedBranchId,
+          body.semesterNumber,
+        );
+        resolvedBranchId = resolved.branchId;
+        resolvedSemesterId = resolved.semesterId;
+      }
+
       const created = await options.prisma.$transaction(async (tx) => {
         const cls = await tx.classRoom.create({
           data: {
@@ -307,8 +363,8 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
             description: body.description ?? null,
             logoUrl: body.logoUrl ?? null,
             collegeId: body.collegeId,
-            branchId: body.branchId ?? null,
-            semesterId: body.semesterId ?? null,
+            branchId: resolvedBranchId,
+            semesterId: resolvedSemesterId,
             teacherId: principal.userId,
             inviteCode: generateStudentInviteCode(),
             teacherInviteCode: generateTeacherInviteCode(),
@@ -380,9 +436,18 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       const crCanEditInfo =
         principal.role === "cr" &&
         cls.crId === principal.userId &&
-        cls.whoCanEditInfo === "teachers_cr";
+        (cls.whoCanEditInfo === "teachers_cr" || cls.whoCanEditInfo === "everyone");
 
-      if (!teacherAuthorized && !crCanEditInfo) {
+      let studentCanEditInfo = false;
+      if (!teacherAuthorized && !crCanEditInfo && cls.whoCanEditInfo === "everyone") {
+        const membership = await options.prisma.classMembership.findUnique({
+          where: { classId_studentId: { classId: cls.id, studentId: principal.userId } },
+          select: { status: true },
+        });
+        studentCanEditInfo = membership?.status === "active" || membership?.status === "approved";
+      }
+
+      if (!teacherAuthorized && !crCanEditInfo && !studentCanEditInfo) {
         throw new ForbiddenError("You do not have permission to edit this class.");
       }
 
@@ -392,11 +457,32 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           body.whoCanEditInfo !== undefined ||
           body.whoCanPostResources !== undefined ||
           body.branchId !== undefined ||
-          body.semesterId !== undefined)
+          body.semesterId !== undefined ||
+          body.semesterNumber !== undefined)
       ) {
         throw new ForbiddenError(
           "Only a class teacher can change class permissions or academic scope.",
         );
+      }
+
+      let updatedBranchId: string | null | undefined =
+        teacherAuthorized && body.branchId !== undefined ? body.branchId : undefined;
+      let updatedSemesterId: string | null | undefined =
+        teacherAuthorized && body.semesterId !== undefined ? body.semesterId : undefined;
+      if (teacherAuthorized && body.semesterNumber !== undefined) {
+        if (body.semesterNumber === null) {
+          updatedSemesterId = null;
+        } else {
+          const resolved = await resolveSemesterForBranch(
+            cls.collegeId,
+            updatedBranchId ?? cls.branchId,
+            body.semesterNumber,
+          );
+          if (updatedBranchId === undefined && resolved.branchId) {
+            updatedBranchId = resolved.branchId;
+          }
+          updatedSemesterId = resolved.semesterId;
+        }
       }
 
       const updated = await options.prisma.classRoom.update({
@@ -405,10 +491,8 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.description !== undefined ? { description: body.description } : {}),
           ...(body.logoUrl !== undefined ? { logoUrl: body.logoUrl } : {}),
-          ...(teacherAuthorized && body.branchId !== undefined ? { branchId: body.branchId } : {}),
-          ...(teacherAuthorized && body.semesterId !== undefined
-            ? { semesterId: body.semesterId }
-            : {}),
+          ...(updatedBranchId !== undefined ? { branchId: updatedBranchId } : {}),
+          ...(updatedSemesterId !== undefined ? { semesterId: updatedSemesterId } : {}),
           ...(teacherAuthorized && body.whoCanSendMessages !== undefined
             ? { whoCanSendMessages: body.whoCanSendMessages }
             : {}),

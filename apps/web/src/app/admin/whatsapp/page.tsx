@@ -1,16 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AdminWhatsAppStatusPayload, AuthenticatedUser } from "@smartcampus/contracts";
 import {
-  addAdminWhatsAppAllowedGroup,
   connectAdminWhatsApp,
-  deleteAdminWhatsAppAllowedGroup,
   disconnectAdminWhatsApp,
   fetchAdminWhatsAppStatus,
   fetchCurrentUser,
   logoutAdminWhatsApp,
-  updateAdminWhatsAppGroupsEnabled,
 } from "../../../lib/api";
 import { LoadingScreen } from "../../../components/LoadingScreen";
 
@@ -20,8 +17,6 @@ export default function AdminWhatsAppPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [groupJid, setGroupJid] = useState("");
-  const [groupName, setGroupName] = useState("");
 
   const loadStatus = useCallback(async () => {
     const meRes = await fetchCurrentUser();
@@ -79,14 +74,6 @@ export default function AdminWhatsAppPage() {
       return;
     }
     setWa(res.data);
-  }
-
-  async function handleAddGroup(e: FormEvent) {
-    e.preventDefault();
-    if (!groupJid.trim() || !groupName.trim()) return;
-    await runAction(() => addAdminWhatsAppAllowedGroup(groupJid.trim(), groupName.trim()));
-    setGroupJid("");
-    setGroupName("");
   }
 
   if (loading) {
@@ -215,74 +202,6 @@ export default function AdminWhatsAppPage() {
               {wa?.lastError && (
                 <div className="sc-alert sc-alert--error">Last error: {wa.lastError}</div>
               )}
-            </div>
-          )}
-        </section>
-
-        <section className="card stack">
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-            <h2 className="card__title" style={{ margin: 0 }}>
-              Group Allowlist
-            </h2>
-            <label className="row" style={{ gap: "0.4rem", alignItems: "center" }}>
-              <input
-                type="checkbox"
-                checked={wa?.groupsEnabled ?? false}
-                disabled={busy}
-                onChange={(e) =>
-                  void runAction(() => updateAdminWhatsAppGroupsEnabled(e.target.checked))
-                }
-              />
-              <span style={{ fontSize: "0.85rem" }}>Enable groups</span>
-            </label>
-          </div>
-          <p className="muted" style={{ margin: 0, fontSize: "0.83rem" }}>
-            Disabled by default. Only explicitly allowlisted groups can invoke the bot.
-          </p>
-          <form className="row" onSubmit={(e) => void handleAddGroup(e)}>
-            <input
-              className="input"
-              placeholder="1203630...@g.us"
-              value={groupJid}
-              onChange={(e) => setGroupJid(e.target.value)}
-            />
-            <input
-              className="input"
-              placeholder="Group name"
-              value={groupName}
-              onChange={(e) => setGroupName(e.target.value)}
-            />
-            <button type="submit" className="btn btn--secondary" disabled={busy}>
-              Add
-            </button>
-          </form>
-          {(wa?.allowedGroups ?? []).length === 0 ? (
-            <p className="muted" style={{ margin: 0, fontSize: "0.83rem" }}>
-              No allowlisted groups.
-            </p>
-          ) : (
-            <div className="stack" style={{ gap: "0.4rem" }}>
-              {(wa?.allowedGroups ?? []).map((g) => (
-                <div
-                  key={g.id}
-                  className="list-item row"
-                  style={{ justifyContent: "space-between" }}
-                >
-                  <div>
-                    <strong>{g.name}</strong>
-                    <div className="muted" style={{ fontSize: "0.78rem" }}>
-                      {g.groupJid}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn--secondary"
-                    onClick={() => void runAction(() => deleteAdminWhatsAppAllowedGroup(g.id))}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
             </div>
           )}
         </section>

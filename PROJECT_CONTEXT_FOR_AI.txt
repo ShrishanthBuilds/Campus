@@ -1,0 +1,642 @@
+================================================================================
+SMARTCAMPUS AI (CAMPUS) — COMPLETE TECHNICAL & PRODUCT SPECIFICATION FOR AI
+================================================================================
+Generated: 2026-12-16
+Repository Root: C:\Users\mdnik\OneDrive\Desktop\projects\SkillLab
+Primary Package Name: smartcampus-ai
+
+--------------------------------------------------------------------------------
+1. PROJECT OVERVIEW & PURPOSE
+--------------------------------------------------------------------------------
+SmartCampus AI (branded in UI as "Campus — AI-Powered Collaboration") is an
+integrated academic collaboration, resource organization, scheduling, and campus
+operations platform built for institutions (Universities -> Colleges ->
+Branches -> Semesters -> Sections -> Subjects / Classes).
+
+Core surfaces sharing a SINGLE backend API and SINGLE PostgreSQL database:
+  1. Web Client (apps/web)      — Next.js 16 (App Router), React 19, TypeScript
+  2. Backend API (apps/api)     — Express 5, TypeScript (Node >= 22, ESM)
+  3. AI Service (services/ai)   — Python 3.12+, FastAPI, Pydantic, Uvicorn
+  4. Desktop Shell (apps/desktop) — Electron 35 wrapper loading the web URL
+  5. Mobile Client (apps/mobile)  — Flutter / Dart shell (early client shell)
+  6. WhatsApp Bot Channel       — Baileys WhatsApp Web (QR + PostgreSQL Signal
+                                  auth state) & Meta WhatsApp Cloud API fallback
+
+Important Recent Product Decisions:
+  - ROLES: Exactly 4 roles exist — `admin`, `teacher`, `cr`, `student`. The
+    former `hod` role has been completely removed from the schema, RBAC, API,
+    and UI. Default signup role is `student`.
+  - NO AI CHATBOT (/assistant): The user-facing `/assistant` AI Bot UI page,
+    bottom-dock entry, 3D assistant scene, and `/assistant/*` API routes have
+    been completely removed. Platform AI remains active internally for document
+    ingestion/classification/OCR, timetable draft extraction, assignment
+    analysis, WhatsApp NLU, and Admin multi-provider AI routing.
+  - SEMESTERS: Every semester selector (Onboarding, Class Create, Notes,
+    Timetable, Profile) offers 1–12 inbuilt semesters AND custom positive integer
+    semester numbers (`1`–`99`), with backend find-or-create support.
+
+--------------------------------------------------------------------------------
+2. NON-NEGOTIABLE ARCHITECTURE INVARIANTS
+--------------------------------------------------------------------------------
+1. Single Backend Authority: Web, Desktop, Mobile, and WhatsApp are thin
+   clients over `apps/api`. No client accesses PostgreSQL directly.
+2. Server-Side RBAC & Scoping: `packages/auth` defines the capability x scope
+   matrix. Caller `AuthPrincipal` arrays (`branchIds`, `collegeIds`,
+   `subjectIds`, `sectionIds`, `semesterIds`) are always resolved server-side in
+   `packages/database/src/principal.ts`—never trusted from client input.
+   Mutating HTTP requests bypass and invalidate the short session cache in
+   `apps/api/src/auth/session-middleware.ts`.
+3. Quarantine Before Permanent Storage (`packages/storage`, `packages/ingest`):
+   Uploads always land in temporary quarantine storage first. Permanent storage
+   (`StorageAdapter.promote`) can ONLY be written after magic-byte technical
+   validation, text extraction/OCR, and passing the AI acceptance gate
+   (verified with SHA-256 checksum). Rejected uploads are deleted immediately.
+4. Separate Stateless AI Process (`services/ai`): FastAPI handles document
+   parsing/OCR and LLM calls, and never touches the database. `apps/api` owns
+   routing, encrypted provider keys, validation gates, and persistence.
+5. Backend-Owned Event Expiry: Expired events remain stored in PostgreSQL for
+   `/events/history` and audit logs, while normal dashboards/lists automatically
+   filter them out on the server.
+6. One Subject, One Color & No Room Numbers on Cells: Timetable cells omit room
+   numbers in student/viewer payloads and render deterministic `SubjectColorSlot`
+   hex colors across Web and WhatsApp.
+
+--------------------------------------------------------------------------------
+3. MONOREPO WORKSPACES & DIRECTORY LAYOUT
+--------------------------------------------------------------------------------
+apps/
+  api/        (@smartcampus/api)       Express 5 + TypeScript REST backend
+  web/        (@smartcampus/web)       Next.js 16 frontend web application
+  desktop/    (@smartcampus/desktop)   Electron 35 desktop shell
+  mobile/     (smartcampus_mobile)     Flutter/Dart client shell
+
+packages/
+  contracts/  (@smartcampus/contracts) Shared API envelopes, DTOs, union types
+  config/     (@smartcampus/config)    Zod-validated env loader & AES-256-GCM
+                                       secret crypto helpers
+  auth/       (@smartcampus/auth)      Roles, AuthPrincipal, 16 capabilities,
+                                       11 scope strategies, RBAC matrix
+  database/   (@smartcampus/database)  Prisma 7.10.1 schema, 19 migrations,
+                                       seeds (India catalog + demo), scoped
+                                       query helpers, principal resolver
+  storage/    (@smartcampus/storage)   Quarantine/Permanent StorageAdapter port
+                                       + local filesystem & S3/MinIO adapters
+  ingest/     (@smartcampus/ingest)    Magic-byte validator, document analyzer
+                                       port, AI acceptance gate
+
+services/
+  ai/         (smartcampus_ai_service) Python FastAPI document extraction, OCR
+                                       & LLM understanding microservice
+
+docs/
+  adr/                                 Architecture Decision Records
+  *.md                                 Build plans, security & motion guides
+
+Root Launchers & Config:
+  start-smartcampus.bat                Windows 1-click starter (starts Postgres
+                                       51214, runs create/generate/migrate/seed,
+                                       rebuilds if stale, starts AI 8010, API
+                                       4010, Web 3010; opens loading.html)
+  stop-smartcampus.bat                 Stops Web (3010), API (4010), AI (8010),
+                                       and Prisma Dev Postgres (51214/51215)
+
+--------------------------------------------------------------------------------
+4. ROLES, CAPABILITIES & ACCESS POLICY (`packages/auth`)
+--------------------------------------------------------------------------------
+Roles (`RoleName`):
+  - `admin`   : Platform-wide unrestricted administrator.
+  - `teacher` : Manages approved branches, creates/manages Classes, creates
+                assignments, creates branch/class events, uploads notes,
+                verifies enrolled students, appoints Class CRs.
+  - `cr`      : Class Representative (leader of an enrolled class). Appointed ONLY
+                by a teacher of that class (`POST /classes/:classId/assign-cr`).
+                Student self-requests (`POST /classes/:classId/request-cr`)
+                are locked out with 403 FORBIDDEN. Strictly scoped to their own
+                assigned class for notes, events, and assignments.
+  - `student` : Default signup role. Enrolls/joins classes, reads scoped notes,
+                events, assignments, timetable, friends/study groups, submits
+                assignments.
+
+Capabilities (16):
+  platform.manage, users.manage, branches.read, semesters.read, subjects.read,
+  sections.read, timetable.read, timetable.manage, notes.read, notes.write,
+  files.write, events.read, events.write, ai.queue.read, ai.queue.decide,
+  students.verify, teachers.approve, academics.manage, audit.read.
+
+Scope Strategies (11):
+  platform, branch, semester, section, subject, subject_or_branch, assigned,
+  enrolled, owner, owner_and_subject, owner_or_subject.
+
+--------------------------------------------------------------------------------
+5. DATABASE SCHEMA (`packages/database/prisma/schema.prisma`)
+--------------------------------------------------------------------------------
+PostgreSQL 16+ via Prisma 7.10.1 (`@prisma/adapter-pg`), 19 migrations applied.
+
+Enums:
+  - RoleName: admin, teacher, cr, student
+  - EnrollmentStatus: active, completed, withdrawn
+  - AccountStatus: active, suspended, deactivated
+  - VerificationStatus: pending, verified, rejected
+  - ApprovalStatus: pending, approved, rejected
+  - OtpChannel: whatsapp, sms
+  - AuthSurface: web, mobile
+  - FileStatus: quarantined, processing, needs_review, accepted, rejected
+  - EventType: academic, assignment, exam, holiday, announcement, hackathon,
+               workshop, seminar, internal_exam, unit_test, lab_exam,
+               semester_exam, timetable_change
+  - EventStatus: draft, pending_approval, published, expired, cancelled
+  - NotificationType: event_reminder, event_update, timetable_change,
+                      assignment_due, exam_alert, teacher_instruction,
+                      announcement, system
+  - AuditAction: create, update, delete, login, logout, authorize, ingest,
+                 promote, reject
+
+Models by Domain:
+  Institution & Academic Core:
+    - University, College (`kind`, `sortOrder`), Branch
+    - Semester (unique per `[branchId, code]`, supports `SEM-1`..`SEM-99`),
+      Subject, SubjectColorSlot (server-owned hex colors), Section, SectionSubject
+    - Enrollment (student + section + verification workflow by teacher/admin)
+    - StudentProfile (`universityId`, `collegeId`, `branchId`, unique `rollNumber`
+      per branch)
+    - TeacherApproval (teacher + branch approval status)
+    - TeacherAssignment (teacher + subject + section + semester)
+
+  Identity, Auth & Auditing:
+    - Role, User (`email`, `publicCode` e.g. `SC-XXXXXX` for friend search,
+      `googleId`, scrypt `passwordHash`, `isProfilePublic`, `tag`, `bio`,
+      `githubUrl`, `linkedinUrl`, `accountStatus`)
+    - Session (SHA-256 `tokenHash` only; `surface`: web | mobile)
+    - OAuthTransaction (PKCE `state`, `nonce`, `codeVerifier`)
+    - PasswordResetToken (SHA-256 `tokenHash`)
+    - RateLimitBucket (Postgres-backed rate limiting)
+    - AuditLog (append-only security & lifecycle audit trail)
+
+  Classes, Invites & Assignments:
+    - ClassRoom (`inviteCode` for students, `teacherInviteCode` for co-teachers,
+      `crId`, permissions: `whoCanSendMessages`, `whoCanEditInfo`
+      [`teachers_only` | `teachers_cr` | `everyone`], `whoCanPostResources`,
+      `timetableJson`, `timetableSourceName`, `timetableUpdatedAt`)
+    - ClassTeacher (multi-teacher support per class)
+    - ClassMembership (`status`: active/approved/pending/rejected, `joinedVia`)
+    - ClassJoinLog (tracks who joined, invite code, & referrer `CR Puneeth Link`
+      style attribution)
+    - ClassMessage (chat text + file attachments + linked library resources)
+    - ScheduledReminder (reminders targeting class or study group)
+    - Assignment, AssignmentSubmission (content/file submission, marks &
+      feedback grading)
+
+  Files, Library, Timetable, Events & Notifications:
+    - Note, File (`quarantineKey`, `permanentKey`, `sha256`, `status`, `version`,
+      `parentFileId`, `classId`, `moduleName`, `category`), FileAiResult (raw
+      AI output, `promptVersion`, `confidence`, `extractedData`), FileBookmark
+    - TimetableEntry (`dayOfWeek` 1..7, UTC times, optional `room`),
+      TimetableVersion
+    - Event (`status`, `startsAt`, `endsAt`, `expiresAt`, `isPostponed`,
+      `classId`/`sectionId`/`subjectId`/`semesterId`/`branchId`)
+    - Notification, NotificationPreference (`eventReminderHours`, `pushEnabled`,
+      `fcmToken`)
+
+  Friends & Study Groups:
+    - Friendship (`requesterId`, `addresseeId`, `status`)
+    - StudentGroup, StudentGroupMember, StudentGroupMessage (`taggedEventId`)
+
+  Multi-Provider AI & WhatsApp Channel:
+    - AiProviderConfig (`providerType`, `baseUrl`, `cooldown` & billing flags)
+    - AiProviderKey (AES-256-GCM `encryptedSecret`, `maskedKey`, `priority`,
+      health/rate-limit/cooldown tracking)
+    - AiModelConfig (`capabilities` JSON, `contextWindow`, `isEnabled`, `isManual`)
+    - AiTaskRoute (1 per `AiTaskType`, primary provider/model + JSON fallback)
+    - AiUsageLog (latency, tokens, error category, fallback flag)
+    - WhatsAppAccount, WhatsAppVerification (HMAC-SHA-256 OTP)
+    - WhatsAppSession, WhatsAppWebhookEvent, WhatsAppAuthState (encrypted
+      Baileys Signal creds/keys), WhatsAppChannelConfig, WhatsAppAllowedGroup,
+      WhatsAppMessageLog
+
+--------------------------------------------------------------------------------
+6. CORE FEATURES & WORKFLOWS
+--------------------------------------------------------------------------------
+
+A. Authentication & Profile Management
+  - Google OAuth 2.0 PKCE web flow (`/auth/google/start` -> Google ->
+    `/auth/google/callback`) + native mobile token flow (`/auth/google/mobile`).
+  - Direct Email + Password registration (`/auth/register`, scrypt salted hash),
+    login (`/auth/login`), forgot/reset password (`/auth/forgot-password`,
+    `/auth/reset-password`).
+  - HTTP-only `SameSite=Lax` cookie session for Web + Bearer token support for
+    API/Mobile, plus strict Origin/Referer CSRF verification (`csrf.ts`).
+  - Profile management (`/profile`): avatar resize upload, bio/tag/GitHub/
+    LinkedIn, privacy visibility toggle (`/auth/profile/privacy`), 1-week grace
+    period & 6-month academic change lock (`computeUserLocks` in `profile-locks.ts`),
+    and 1–12 inbuilt + custom semester dropdown.
+
+B. Onboarding & Institution Catalog
+  - Seeded Indian University/College/Branch catalog (VVIT first + colleges &
+    branches across disciplines).
+  - Students complete 4-step wizard (`/onboarding`): University -> College ->
+    Branch -> Semester (1–12 inbuilt OR custom number 1–99; auto-creates `Semester`
+    and default `Section` if needed) + Section + Roll Number.
+  - Custom Institution creation (`POST /onboarding/custom-institution`) when a
+    college/branch isn't listed.
+  - Teachers onboard immediately (`POST /teachers/request-access`) with branch
+    approval (`TeacherApproval` status `approved`) and role promotion to `teacher`.
+
+C. Classes, Invites, Permissions & Collaboration (`/classes` & `/join/[inviteCode]`)
+  - Teachers create Classes (`ClassCreateModal`) with optional Branch, Semester
+    (1–12 inbuilt or custom 1–99), description, uploaded WebP logo, and
+    WhatsApp-style group permissions:
+      * `whoCanSendMessages`: `everyone` | `teachers_cr` | `teachers_only`
+      * `whoCanEditInfo`: `teachers_only` | `teachers_cr` | `everyone`
+        (`everyone` lets teachers, CR, and active/approved students edit class
+        name/description/logo while permission & scope changes stay teacher-only)
+      * `whoCanPostResources`: `everyone` | `teachers_cr` | `teachers_only`
+  - Co-teachers join via `teacherInviteCode`; students join via `inviteCode` link
+    or QR (`ClassInviteQrModal`). Referral query `?ref=<userId>` is logged into
+    `ClassJoinLog` (visible to teachers via `GET /classes/:classId/join-logs`).
+  - CR Appointment & Member Removal: Only class teachers can appoint/remove CRs
+    (`POST /classes/:classId/assign-cr`) among active enrolled class members, or
+    remove members (`DELETE /classes/:classId/members/:userId`) which deletes
+    only the `ClassMembership` row (demoting CR to `student` if applicable) and
+    keeps the user's account active.
+  - Per-class workspace tabs:
+      * Group Chat (real-time messages + attachments + library resource links)
+      * Notes (class-filtered academic files)
+      * Timetable (upload timetable file for class or view parsed entries)
+      * Events (view class events + inline **+ Create Event** form for Teachers/CRs)
+      * Assignments (link to create/submit class assignments)
+  - Teachers/CRs can also create Scheduled Reminders (`POST /classes/:classId/reminders`).
+
+D. Assignments & Grading (`/assignments`)
+  - Teachers (for their classes/branches) and CRs (strictly for their own class)
+    can create/delete assignments with due dates and max marks.
+  - Students view assignments scoped strictly to their assigned classes/sections
+    and submit text + optional attachment/file (`POST /assignments/:id/submit`).
+  - Teachers view submissions and grade them (`marks`, `feedback`) via
+    `POST /assignments/:id/submissions/:submissionId/grade`.
+
+E. File Intelligence Pipeline & Notes Library (`/notes`, `/files/*`, `/library/*`)
+  - Upload (`POST /files/upload`): validates auth, rate limits, file size, writes
+    to `quarantine` storage, verifies magic bytes, sends base64 payload to
+    Python `services/ai` `/analyze` (via `AiRouterService` active provider), runs
+    `evaluateAcceptanceGate`.
+    * `accepted` -> promoted to `permanent` storage with SHA-256 verification;
+      Note/File records persisted.
+    * `needs_review` -> queued in `/files/review-queue` for Admin decision.
+    * `rejected` -> deleted from quarantine; clear rejection reason saved.
+  - Supported document formats: PDF (smart first-3-pages -> expanded extraction
+    via `pypdf`), DOCX (`python-docx`), PPTX (`python-pptx`), XLSX (`openpyxl`),
+    TXT/CSV/MD/TSV/JSON, and images (PNG/JPEG/WEBP/GIF via multimodal vision or OCR).
+  - Notes Library (`/notes`): browsable and searchable across campus, with
+    **uploader identity privacy redaction** (`uploadedByName` redacted to `null`
+    in library listings), bookmarks (`POST/DELETE /library/resources/:id/bookmark`),
+    version chains, metadata corrections, and 1–12 inbuilt + custom semesters
+    on Browse and Upload panels.
+
+F. Timetable & Current/Next Class (`/timetable`, `/timetable/now`)
+  - Conflict-checked slot management, version snapshots (`/timetable/versions`),
+    and AI-assisted draft timetable extraction (`/timetable/extract-draft`).
+  - `/timetable/now` returns the caller's currently running class and upcoming
+    next class in `Asia/Kolkata` timezone (`resolveCurrentAndNextClass`) for home
+    screen display.
+  - Teacher timetable view returns the teacher's own teaching schedule plus
+    matched full class timetables (`POST /timetable/teacher/apply`).
+  - Inbuilt semesters `Sem 1`–`Sem 12` + `Custom...` number selector for CR/student
+    grid browsing and editing.
+
+G. Events, Calendar & Notifications (`/events`, `/calendar`, `/notifications`)
+  - Roles creating events:
+      * `admin`: publishes directly.
+      * `teacher`: branch-wide events enter `pending_approval` (awaiting Admin
+        approval via `POST /events/:id/approve`); class-targeted events
+        (`classId` set, `branchId` auto-resolved from class/college if omitted)
+        publish immediately for any class the teacher manages/co-teaches and
+        notify all active/approved class students + CR. Teachers can create events
+        from `/events` OR directly inside `/classes` -> `Events` tab.
+      * `cr`: strictly scoped to their own `classId`, publishes immediately.
+  - `student` list queries are scoped strictly to events matching their enrolled
+    sections/classes (or branch-wide events when verified without class filter).
+  - `POST /events/:id/approve`, `PATCH /events/:id` (edit, postpone, cancel),
+    `GET /events/calendar`, `GET /events/history` (expired & cancelled).
+  - Notifications & Reminders: automatic notifications on event publication/
+    updates and due-event reminder background scheduler (with PostgreSQL
+    advisory locks), plus optional Firebase Cloud Messaging (FCM v1) push.
+
+H. Friends & Study Groups (`/friends`)
+  - Short shareable `publicCode` (`SC-XXXXXX`) lookup (`/friends/search`),
+    friend requests & accept/reject (`/friends/requests`), private Student
+    Groups (`/friends/groups`), group messaging with optional `taggedEventId`,
+    and group reminders (`/friends/reminders`).
+
+I. Multi-Provider AI Router & Admin AI Console (`/admin/settings/ai`)
+  - Supported `AiProviderType` drivers (10):
+    `groq`, `gemini`, `openai`, `anthropic`, `openrouter`, `together`, `mistral`,
+    `deepseek`, `ollama`, `custom_openai`.
+  - AES-256-GCM encrypted key storage (`AI_CREDENTIALS_ENCRYPTION_KEY`) with
+    multi-key priority rotation, rate-limit/billing/error classification, cooldowns,
+    live connection tests (`/test`), model catalog discovery (`/models/discover`),
+    per-task routing + ordered fallbacks (`AiTaskType`), and token/latency usage
+    telemetry.
+  - Tasks routed (`AI_TASK_TYPES`): `document_classification`,
+    `pdf_understanding`, `subject_module_extraction`,
+    `assignment_question_analysis`, `whatsapp_nlu`, `event_exam_extraction`,
+    `academic_summaries`, `general_assistance`.
+
+J. WhatsApp Integration (`/profile/whatsapp`, `/admin/whatsapp`)
+  - User Phone Linking: 6-digit OTP challenge (HMAC-SHA-256 hashed, single-use
+    atomic verify, max attempts & resend cooldown) sent via Baileys or Meta
+    WhatsApp Cloud API.
+  - Admins connect WhatsApp Web via QR code (`BaileysWhatsAppManager`, Signal
+    keys encrypted in `whatsapp_auth_states`), toggle group handling (`groupsEnabled`),
+    manage `WhatsAppAllowedGroup` allowlist, and inspect masked `WhatsAppMessageLog`.
+  - Verified users message the bot in natural language or commands for:
+      * Timetable & current/next class lookup (no room numbers)
+      * Upcoming campus events
+      * (Teachers/Admin) student instructions, semester announcements, and event
+        scheduling via natural-language parsing (`parseNaturalLanguageIntent`)
+      * Media document uploads forwarded straight into `IngestionPipelineService`
+
+--------------------------------------------------------------------------------
+7. BACKEND API ENDPOINTS (`apps/api/src/routes/`)
+--------------------------------------------------------------------------------
+All API routes sit at the Express root on port `4010` (locally) and are
+proxied/called from `apps/web` using `NEXT_PUBLIC_API_BASE_URL` (with cookie
+auth + CSRF Origin check or Bearer token).
+
+Health & Telemetry:
+  GET    /health
+  POST   /telemetry/guest-visit
+  GET    /admin/telemetry
+
+Auth & Profile (`routes/auth/*`):
+  GET    /auth/google/start
+  GET    /auth/google/callback
+  POST   /auth/google/mobile
+  POST   /auth/register
+  POST   /auth/login
+  POST   /auth/forgot-password
+  POST   /auth/reset-password
+  POST   /auth/logout
+  GET    /auth/me
+  GET    /auth/profile
+  PATCH  /auth/profile
+  PATCH  /auth/profile/privacy
+
+Onboarding (`routes/onboarding.ts`):
+  GET    /onboarding/catalog
+  GET    /students/registration-status
+  POST   /students/register
+  GET    /teachers/access-status
+  POST   /teachers/request-access
+  POST   /onboarding/custom-institution
+
+Approvals (`routes/approvals.ts`):
+  GET    /approvals/students
+  GET    /approvals/students/directory
+  POST   /approvals/students/users/:studentId/verify
+  POST   /approvals/students/:enrollmentId/verify
+  POST   /approvals/students/:enrollmentId/reject
+  GET    /approvals/teachers
+  POST   /approvals/teachers/:approvalId/approve
+  POST   /approvals/teachers/:approvalId/reject
+
+Admin Users, AI & WhatsApp (`routes/admin.ts`, `admin-ai.ts`, `admin-whatsapp.ts`):
+  GET    /admin/users
+  PATCH  /admin/users/:userId/role
+  PATCH  /admin/users/:userId/status
+  PUT    /admin/users/:userId/teacher-branches
+  PATCH  /admin/users/:userId/verify-email
+  GET    /admin/ai/overview
+  POST   /admin/ai/providers
+  PATCH  /admin/ai/providers/:id
+  DELETE /admin/ai/providers/:id
+  POST   /admin/ai/providers/:id/keys
+  PATCH  /admin/ai/providers/:id/keys/:keyId
+  DELETE /admin/ai/providers/:id/keys/:keyId
+  POST   /admin/ai/providers/:id/test
+  POST   /admin/ai/providers/:id/models/discover
+  POST   /admin/ai/providers/:id/models
+  PATCH  /admin/ai/providers/:id/models/:modelDbId
+  DELETE /admin/ai/providers/:id/models/:modelDbId
+  PUT    /admin/ai/routing/:taskType
+  POST   /admin/ai/routing/:taskType/test
+  GET    /admin/whatsapp/status
+  POST   /admin/whatsapp/connect
+  POST   /admin/whatsapp/disconnect
+  POST   /admin/whatsapp/logout
+  PATCH  /admin/whatsapp/groups/settings
+  POST   /admin/whatsapp/groups
+  DELETE /admin/whatsapp/groups/:id
+
+Academic Core (`routes/academic.ts`):
+  GET    /academic/branches
+  POST   /academic/branches
+  PATCH  /academic/branches/:id
+  GET    /academic/semesters
+  POST   /academic/semesters
+  PATCH  /academic/semesters/:id
+  GET    /academic/sections
+  POST   /academic/sections
+  GET    /academic/color-slots
+  GET    /academic/subjects
+  POST   /academic/subjects
+  POST   /academic/sections/:sectionId/subjects
+  POST   /academic/teacher-assignments
+
+Classes (`routes/classes/*`):
+  GET    /classes
+  POST   /classes
+  PATCH  /classes/:classId
+  DELETE /classes/:classId
+  GET    /classes/:classId/qr
+  POST   /classes/:classId/timetable-upload
+  POST   /classes/:classId/assign-cr
+  POST   /classes/:classId/request-cr        (blocked 403 FORBIDDEN)
+  POST   /classes/:classId/reminders
+  GET    /classes/join/:inviteCode
+  POST   /classes/join
+  POST   /classes/join/:inviteCode
+  POST   /classes/:classId/members/:memberId/decide
+  POST   /classes/:classId/leave
+  DELETE /classes/:classId/members/:userId
+  GET    /classes/:classId/join-logs
+  GET    /classes/:classId/messages
+  POST   /classes/:classId/messages
+
+Assignments (`routes/assignments.ts`):
+  GET    /assignments
+  POST   /assignments
+  DELETE /assignments/:id
+  POST   /assignments/:id/submit
+  GET    /assignments/:id/submissions
+  POST   /assignments/:id/submissions/:submissionId/grade
+
+Files & Notes Library (`routes/files.ts`, `library.ts`):
+  POST   /files/upload
+  GET    /files
+  GET    /files/review-queue
+  POST   /files/:id/decide
+  GET    /files/:id/content
+  POST   /files/cleanup-quarantine
+  GET    /library/resources
+  GET    /library/relevant
+  GET    /library/resources/:id/versions
+  PATCH  /library/resources/:id
+  POST   /library/resources/:id/bookmark
+  DELETE /library/resources/:id/bookmark
+  DELETE /library/resources/:id
+
+Timetable (`routes/timetable.ts`):
+  GET    /timetable
+  GET    /timetable/now
+  POST   /timetable
+  PATCH  /timetable/:id
+  DELETE /timetable/:id
+  GET    /timetable/versions
+  POST   /timetable/versions
+  POST   /timetable/extract-draft
+  POST   /timetable/teacher/apply
+
+Events (`routes/events.ts`):
+  GET    /events
+  GET    /events/calendar
+  GET    /events/history
+  POST   /events
+  PATCH  /events/:id
+  POST   /events/:id/approve
+  DELETE /events/:id
+
+Notifications (`routes/notifications.ts`):
+  GET    /notifications
+  POST   /notifications/:id/read
+  POST   /notifications/read-all
+  GET    /notifications/preferences
+  PUT    /notifications/preferences
+  POST   /notifications/reminders/run
+
+Friends & Study Groups (`routes/friends.ts`):
+  GET    /friends/me
+  GET    /friends/search
+  GET    /friends
+  POST   /friends/requests
+  POST   /friends/requests/:id/decide
+  POST   /friends/groups
+  GET    /friends/groups/:groupId/messages
+  POST   /friends/groups/:groupId/messages
+  POST   /friends/reminders
+
+WhatsApp Account & Webhook (`routes/whatsapp-link.ts`, `whatsapp-webhook.ts`):
+  POST   /auth/whatsapp/link/request
+  POST   /auth/whatsapp/link/verify
+  POST   /auth/whatsapp/unlink
+  GET    /webhooks/whatsapp
+  POST   /webhooks/whatsapp
+
+--------------------------------------------------------------------------------
+8. WEB FRONTEND ROUTES & UI ARCHITECTURE (`apps/web`)
+--------------------------------------------------------------------------------
+Routes under `apps/web/src/app/`:
+  /                     Home dashboard (role-specific: guest demo view; student
+                        current/next class + notes + events; teacher schedule +
+                        events; admin platform overview)
+  /signin               Email/Password + Google OAuth sign-in/create account +
+                        demo preview triggers
+  /reset-password       Token-based password reset page
+  /onboarding           Student 4-step wizard + Teacher quick onboarding + Custom
+                        Institution creation (supports 1–12 inbuilt & 1–99
+                        custom semesters)
+  /notes                Subject-colored notes search, browse & uploader (1–12 +
+                        custom semesters), bookmarking, AI review queue (Admin)
+  /events               Upcoming, Pending Approval, & History event tabs +
+                        Branch/Class event creation (Admin, Teacher, CR)
+  /calendar             Full calendar grid view (kept out of homepage per design
+                        rules)
+  /timetable            Live CR/Teacher timetable grid + matched teacher class
+                        schedules + 1–12 + custom semesters
+  /assignments          Assignment creation (Teacher/CR), submissions & grading
+  /classes              Class workspaces (Chat, Invite QR, Class Info & Members,
+                        Notes, Timetable upload, Inline Class Event Creation,
+                        Assignments)
+  /join/[inviteCode]    Invite code landing/join flow with `?ref=` attribution
+  /friends              Friend requests (`SC-XXXXXX` code), private study groups &
+                        reminders
+  /approvals            Student verification & teacher approval management
+  /notifications        In-app notifications inbox & reminder settings
+  /profile              Account profile, privacy toggle, academic details +
+                        1–12 & custom semesters
+  /profile/whatsapp     OTP-based WhatsApp linking/unlinking page
+  /settings             User app preferences & theme controls
+  /admin/users          Admin user role, status, branch assignment & email
+                        verification console
+  /admin/settings/ai    Multi-provider AI config, encrypted keys, model discovery,
+                        task routing, usage logs
+  /admin/whatsapp       WhatsApp Web Baileys QR connector, group allowlist &
+                        activity logs
+
+Navigation Shell (`AppShell.tsx` & `LiquidGlassBottomNav.tsx`):
+  - Bottom Liquid Glass Dock: `Home`, `Notes`, `Events`, `Timetable`,
+    `Assignments` (plus role-appropriate core shortcuts; zero `/assistant`).
+  - Top-Right Header:
+      * Guest: `Sign In` button.
+      * Authenticated: `Approvals` (Teacher/Admin), `Notifications` bell with
+        unread badge, and `Profile` avatar + dropdown (`Classes`, `Friends`,
+        `Profile`, `Settings`, `Sign Out`, plus Admin links for Admin role).
+  - Motion & 3D Stack: Smooth route transitions (`RouteTransitionStage`),
+    GPU perf tiering (`perf-tier.ts`), interactive `TiltCard`, `SplashIntro`,
+    `ThemeWaveTransition`, and WebGL/Three.js scenes in `Poster3D`/`SceneHost`
+    gated by `NEXT_PUBLIC_ENABLE_3D`.
+
+--------------------------------------------------------------------------------
+9. PYTHON AI SERVICE (`services/ai`)
+--------------------------------------------------------------------------------
+FastAPI service on `127.0.0.1:8010` (configured via `AI_SERVICE_URL`), tested
+with pytest/mypy/ruff:
+  - GET  /health       Returns uptime & health status.
+  - POST /analyze      Requires `X-Internal-Token` outside development; decodes
+                       bounded base64 (`AI_MAX_PAYLOAD_BYTES`), validates HTTPS/
+                       non-private SSRF guard on runtime provider URLs, extracts
+                       text/images, runs LLM classification/subject/module/event
+                       analysis via Gemini, Anthropic, or OpenAI-compatible
+                       adapters.
+  - POST /extract-text Extracts bounded text (up to 12 pages initially) from PDF,
+                       DOCX, PPTX, XLSX, TXT/CSV/MD/TSV/JSON, or image bytes.
+
+--------------------------------------------------------------------------------
+10. PORTS, ENVIRONMENT & DEVELOPER COMMANDS
+--------------------------------------------------------------------------------
+Local Runtime Ports (`start-smartcampus.bat`):
+  - Web (Next.js):          http://localhost:3010
+  - Backend API (Express):  http://127.0.0.1:4010
+  - AI Service (FastAPI):   http://127.0.0.1:8010
+  - PostgreSQL (Prisma Dev): 127.0.0.1:51214 (shadow DB: 51215)
+  (Note: `.env.example` template defaults use 3000/4000/8000; adjust `.env` +
+   Google OAuth redirect URI `GOOGLE_REDIRECT_URI` accordingly.)
+
+Key Environment Variable Groups (see `.env.example`, NEVER commit `.env`):
+  - Core: `NODE_ENV`, `LOG_LEVEL`, `API_HOST`, `API_PORT`, `WEB_ORIGIN`,
+    `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_ENABLE_3D`
+  - DB: `DATABASE_URL`, `DATABASE_POOL_SIZE`, `TEST_DATABASE_ADMIN_URL`
+  - Storage: `STORAGE_DRIVER` (`local` | `s3`), `STORAGE_ROOT`,
+    `STORAGE_QUARANTINE_DIR`, `STORAGE_PERMANENT_DIR`, `MAX_UPLOAD_BYTES`,
+    `STORAGE_S3_*`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+  - Auth & Secrets: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+    `GOOGLE_REDIRECT_URI`, `SESSION_COOKIE_NAME`, `SESSION_TTL_HOURS`,
+    `OTP_HMAC_SECRET`, `AI_CREDENTIALS_ENCRYPTION_KEY`, `AI_INTERNAL_TOKEN`,
+    `WHATSAPP_SESSION_ENCRYPTION_KEY`
+  - AI / WhatsApp / Push: `AI_SERVICE_URL`, `AI_PROVIDER`, `AI_MODEL`,
+    `AI_API_KEY`, `AI_ALLOW_LOCAL_OLLAMA`, `WHATSAPP_TOKEN`,
+    `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`,
+    `FCM_SERVICE_ACCOUNT_JSON`, `GOOGLE_APPLICATION_CREDENTIALS`
+
+Root NPM Scripts (`package.json`):
+  - `npm run build`          : Prisma generate + solution TS build + Next.js build
+  - `npm run verify`         : `format:check` + `lint` + `typecheck` + `test`
+  - `npm run test:db`        : Spins up disposable Postgres, applies all 19
+                               migrations, runs all `*.db.test.ts` suites
+  - `npm run verify:ai`      : Python lint (`ruff`), `mypy`, and `pytest`
+  - `npm run format`         : Prettier write across repo
+  - `npm run db:migrate`     : Apply Prisma migrations
+  - `npm run db:seed`        : Seed roles, subject color slots & India catalog
+
+--------------------------------------------------------------------------------
+END OF SPECIFICATION
+--------------------------------------------------------------------------------

@@ -46,6 +46,8 @@ function resizeImageToDataUrl(file: File): Promise<string> {
   });
 }
 
+const BUILTIN_SEMESTERS = Array.from({ length: 12 }, (_, idx) => `Sem ${idx + 1}`);
+
 export default function ProfilePage() {
   const [detail, setDetail] = useState<UserProfileDetailPayload | null>(null);
   const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
@@ -59,6 +61,8 @@ export default function ProfilePage() {
   const [collegeName, setCollegeName] = useState("SmartCampus Institute of Technology");
   const [departmentName, setDepartmentName] = useState("AIML");
   const [semesterLabel, setSemesterLabel] = useState("Sem 3");
+  const [customSemMode, setCustomSemMode] = useState(false);
+  const [customSemInput, setCustomSemInput] = useState("13");
   const [batchYear, setBatchYear] = useState("2026");
   const [tag, setTag] = useState("");
   const [bio, setBio] = useState("");
@@ -116,7 +120,15 @@ export default function ProfilePage() {
       setPhotoUrl(u.photoUrl ?? "");
       setCollegeName(ov?.college ?? "SmartCampus Institute of Technology");
       setDepartmentName(ov?.department ?? "AIML");
-      setSemesterLabel(ov?.semester ?? "Sem 3");
+      const loadedSem = ov?.semester ?? "Sem 3";
+      if ((BUILTIN_SEMESTERS as readonly string[]).includes(loadedSem)) {
+        setCustomSemMode(false);
+        setSemesterLabel(loadedSem);
+      } else {
+        setCustomSemMode(true);
+        setCustomSemInput(loadedSem.replace(/\D+/g, "") || "13");
+        setSemesterLabel(loadedSem);
+      }
       setBatchYear(ov?.batchYear ?? "2026");
       setTag(u.tag ?? "");
       setBio(ov?.bio ?? u.bio ?? "");
@@ -133,7 +145,15 @@ export default function ProfilePage() {
     setPhotoUrl(d.user.photoUrl ?? "");
     setCollegeName(d.academic?.collegeName ?? ov?.college ?? "SmartCampus Institute of Technology");
     setDepartmentName(d.academic?.branchName ?? ov?.department ?? "AIML");
-    setSemesterLabel(ov?.semester ?? "Sem 3");
+    const dbSem = ov?.semester ?? "Sem 3";
+    if ((BUILTIN_SEMESTERS as readonly string[]).includes(dbSem)) {
+      setCustomSemMode(false);
+      setSemesterLabel(dbSem);
+    } else {
+      setCustomSemMode(true);
+      setCustomSemInput(dbSem.replace(/\D+/g, "") || "13");
+      setSemesterLabel(dbSem);
+    }
     setTag(d.user.tag ?? "");
     setBio(d.user.bio ?? "");
     setGithubUrl(d.user.githubUrl ?? "");
@@ -444,17 +464,44 @@ export default function ProfilePage() {
                   <span>Semester</span>
                   <select
                     className="input"
-                    value={semesterLabel}
-                    onChange={(e) => setSemesterLabel(e.target.value)}
+                    value={customSemMode ? "__custom__" : semesterLabel}
+                    onChange={(e) => {
+                      if (e.target.value === "__custom__") {
+                        setCustomSemMode(true);
+                        const num = Math.max(1, Number.parseInt(customSemInput || "13", 10) || 13);
+                        setSemesterLabel(`Sem ${num}`);
+                      } else {
+                        setCustomSemMode(false);
+                        setSemesterLabel(e.target.value);
+                      }
+                    }}
                   >
-                    {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map(
-                      (s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ),
-                    )}
+                    {BUILTIN_SEMESTERS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom…</option>
                   </select>
+                  {customSemMode && (
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      step={1}
+                      className="input"
+                      aria-label="Custom semester number"
+                      placeholder="Enter semester # (e.g. 13)"
+                      value={customSemInput}
+                      onChange={(e) => {
+                        setCustomSemInput(e.target.value);
+                        const num = Number.parseInt(e.target.value, 10);
+                        if (Number.isFinite(num) && num >= 1 && num <= 99) {
+                          setSemesterLabel(`Sem ${num}`);
+                        }
+                      }}
+                    />
+                  )}
                 </label>
 
                 <label className="stack" style={{ gap: "0.3rem" }}>

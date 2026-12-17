@@ -1,4 +1,4 @@
-import { gzipSync } from "node:zlib";
+import compression from "compression";
 import cors from "cors";
 import express, {
   type Express,
@@ -7,16 +7,8 @@ import express, {
   type RequestHandler,
   type Response,
 } from "express";
-import { AuthorizationError, UnauthenticatedError } from "@smartcampus/auth";
 import { failure, type ApiFailure } from "@smartcampus/contracts";
-import { AiServiceUnavailableError } from "@smartcampus/ingest";
-import {
-  InvalidStorageKeyError,
-  IntegrityCheckFailedError,
-  PromotionRejectedError,
-  StorageObjectNotFoundError,
-} from "@smartcampus/storage";
-import { ApiError } from "./lib/errors.js";
+import { createErrorHandler } from "./lib/error-handler.js";
 import { createLogger, type LogLevel } from "./lib/logger.js";
 import {
   DEFAULT_REQUEST_ID_HEADER,
@@ -25,7 +17,6 @@ import {
 } from "./lib/request-context.js";
 import { requestLogger } from "./lib/request-logger.js";
 import { createHealthRouter, type HealthRouterOptions } from "./routes/health.js";
-import { AiDriverError } from "./services/ai-drivers.js";
 
 export interface AppOptions extends HealthRouterOptions {
   /** Allowed browser origin for the web client. */
@@ -61,12 +52,13 @@ const DEFAULT_BODY_LIMIT_BYTES = 1_048_576;
  *
  * The order of the middleware matters:
  *
- *   1. the request ID — so that *every* later step can be traced;
- *   2. the request log — it reports the final status;
- *   3. CORS and the body parsers;
- *   4. the routes;
- *   5. the not-found handler;
- *   6. the error handler.
+ *   1. security headers;
+ *   2. the request ID — so that *every* later step can be traced;
+ *   3. the request log — it reports the final status;
+ *   4. compression, CORS and the body parsers;
+ *   5. the routes;
+ *   6. the not-found handler;
+ *   7. the error handler.
  */
 export function createApp(options: AppOptions): Express {
   const app = express();
@@ -91,30 +83,16 @@ export function createApp(options: AppOptions): Express {
   app.use(requestIdMiddleware({ header: requestIdHeader }));
   app.use(requestLogger({ logger }));
 
-  // Lightweight gzip compression for JSON API responses >= 1KB
-  app.use((req: Request, res: Response, next: NextFunction) => {
-    const acceptEncoding = req.headers["accept-encoding"] ?? "";
-    if (!acceptEncoding.includes("gzip")) {
-      next();
-      return;
-    }
-    const origJson = res.json.bind(res);
-    res.json = ((body: unknown) => {
-      if (res.headersSent) return origJson(body);
-      const serialized = JSON.stringify(body);
-      if (serialized.length < 1024) {
-        return origJson(body);
-      }
-      const compressed = gzipSync(serialized);
-      res.setHeader("Content-Encoding", "gzip");
-      res.setHeader("Vary", "Accept-Encoding");
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.setHeader("Content-Length", String(compressed.byteLength));
-      res.send(compressed);
-      return res;
-    }) as typeof res.json;
-    next();
-  });
+  // Standards-compliant gzip/deflate/br negotiation with a 1KB threshold.
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        if (req.headers["x-no-compression"]) return false;
+        return compression.filter(req, res);
+      },
+    }),
+  );
 
   app.use(
     cors({
@@ -157,203 +135,7 @@ export function createApp(options: AppOptions): Express {
     res.status(404).json(body);
   });
 
-  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
-    const requestId = requestIdOf(req);
-
-    // An authorization failure is an expected outcome, not a crash: the
-    // backend refuses the action instead of the UI hiding it (AGENTS.md §4).
-    if (err instanceof AuthorizationError) {
-      const body: ApiFailure = failure(
-        "FORBIDDEN",
-        "You are not allowed to perform this action",
-        { capability: err.capability },
-        requestId,
-      );
-      res.status(403).json(body);
-      return;
-    }
-
-    if (err instanceof UnauthenticatedError) {
-      const body: ApiFailure = failure("UNAUTHORIZED", err.message, undefined, requestId);
-      res.status(401).json(body);
-      return;
-    }
-
-    if (err instanceof ApiError) {
-      const body: ApiFailure = failure(err.code, err.message, err.details, requestId);
-      res.status(err.status).json(body);
-      return;
-    }
-
-    if (err instanceof AiServiceUnavailableError) {
-      const body: ApiFailure = failure("INTERNAL_ERROR", err.message, undefined, requestId);
-      res.status(503).json(body);
-      return;
-    }
-
-    if (err instanceof AiDriverError) {
-      const cat = err.classified.category;
-      const status =
-        cat === "REQUEST_INVALID"
-          ? 400
-          : cat === "CONTEXT_LIMIT"
-            ? 413
-            : cat === "SAFETY_REJECTION"
-              ? 422
-              : cat === "KEY_RATE_LIMITED" || cat === "KEY_QUOTA_EXCEEDED"
-                ? 429
-                : err.statusCode >= 500 || err.statusCode === 0
-                  ? 503
-                  : 502;
-      const code =
-        status === 400
-          ? "BAD_REQUEST"
-          : status === 422
-            ? "UNPROCESSABLE_ENTITY"
-            : status === 429
-              ? "RATE_LIMITED"
-              : "INTERNAL_ERROR";
-      const body: ApiFailure = failure(
-        code,
-        err.classified.safeMessage,
-        { category: cat },
-        requestId,
-      );
-      res.status(status).json(body);
-      return;
-    }
-
-    // The storage errors are outcomes, not crashes: a rejected file and a
-    // missing object are answers the client can act on.
-    const storageError = asStorageError(err);
-    if (storageError !== undefined) {
-      const body: ApiFailure = failure(
-        storageError.code,
-        storageError.message,
-        storageError.details,
-        requestId,
-      );
-      res.status(storageError.status).json(body);
-      return;
-    }
-
-    // A malformed or oversized body is the caller's mistake, not a crash.
-    const bodyParserError = asBodyParserError(err);
-    if (bodyParserError !== undefined) {
-      const body: ApiFailure = failure(
-        bodyParserError.code,
-        bodyParserError.message,
-        undefined,
-        requestId,
-      );
-      res.status(bodyParserError.status).json(body);
-      return;
-    }
-
-    // Only the error *type* is logged. The message can echo request content
-    // (for example a malformed body), so it is deliberately not recorded.
-    logger.error("unhandled request error", {
-      requestId,
-      errorType: err instanceof Error ? err.name : typeof err,
-    });
-
-    const body: ApiFailure = failure(
-      "INTERNAL_ERROR",
-      "Unexpected server error",
-      undefined,
-      requestId,
-    );
-    res.status(500).json(body);
-  });
+  app.use(createErrorHandler(logger));
 
   return app;
-}
-
-/**
- * Recognise the storage errors and map them onto the failure envelope.
- *
- * A rejected file is an answer, not a crash: the client gets a distinct,
- * machine-readable outcome and the permanent zone stays untouched
- * (AGENTS.md §5).
- */
-function asStorageError(err: unknown):
-  | {
-      readonly status: number;
-      readonly code: "BAD_REQUEST" | "NOT_FOUND" | "CONFLICT" | "UNPROCESSABLE_ENTITY";
-      readonly message: string;
-      readonly details?: unknown;
-    }
-  | undefined {
-  if (err instanceof PromotionRejectedError) {
-    return {
-      status: 422,
-      code: "UNPROCESSABLE_ENTITY",
-      message: err.message,
-      details: { reason: err.reason },
-    };
-  }
-  if (err instanceof IntegrityCheckFailedError) {
-    return {
-      status: 409,
-      code: "CONFLICT",
-      message: "The stored file does not match the accepted result",
-    };
-  }
-  if (err instanceof StorageObjectNotFoundError) {
-    return {
-      status: 404,
-      code: "NOT_FOUND",
-      message: "The requested file does not exist",
-    };
-  }
-  if (err instanceof InvalidStorageKeyError) {
-    return {
-      status: 400,
-      code: "BAD_REQUEST",
-      message: "The file key is not valid",
-    };
-  }
-  return undefined;
-}
-
-/**
- * Recognise the errors the body parser raises.
- *
- * They arrive as plain objects with a `type` property, so they are matched
- * by type rather than by `instanceof`.
- */
-function asBodyParserError(err: unknown):
-  | {
-      readonly status: number;
-      readonly code: "BAD_REQUEST" | "UNSUPPORTED_MEDIA_TYPE";
-      readonly message: string;
-    }
-  | undefined {
-  if (typeof err !== "object" || err === null) {
-    return undefined;
-  }
-
-  const candidate = err as { readonly type?: unknown; readonly status?: unknown };
-  if (candidate.type === "entity.too.large") {
-    return {
-      status: 413,
-      code: "BAD_REQUEST",
-      message: "The request body is too large",
-    };
-  }
-  if (candidate.type === "entity.parse.failed") {
-    return {
-      status: 400,
-      code: "BAD_REQUEST",
-      message: "The request body is not valid JSON",
-    };
-  }
-  if (candidate.type === "encoding.unsupported" || candidate.type === "charset.unsupported") {
-    return {
-      status: 415,
-      code: "UNSUPPORTED_MEDIA_TYPE",
-      message: "The request encoding is not supported",
-    };
-  }
-  return undefined;
 }

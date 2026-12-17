@@ -183,34 +183,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? [
         { href: "/", label: "Home" },
         { href: "/notes", label: "Notes" },
-        { href: "/events", label: "Events" },
         { href: "/timetable", label: "Timetable" },
-        { href: "/assignments", label: "Assignments" },
       ]
     : user.role === "admin"
       ? [
           { href: "/", label: "Admin Home" },
           { href: "/admin/users", label: "Users" },
           { href: "/admin/whatsapp", label: "WhatsApp" },
-          { href: "/events", label: "Events" },
-          { href: "/assistant", label: "AI Bot" },
         ]
       : user.role === "teacher"
         ? [
             { href: "/", label: "Home" },
             { href: "/classes", label: "Classes" },
-            { href: "/events", label: "Events" },
             { href: "/timetable", label: "Timetable" },
-            { href: "/assignments", label: "Assignments" },
-            { href: "/assistant", label: "AI Bot" },
           ]
         : [
             { href: "/", label: "Home" },
             { href: "/classes", label: "Classes" },
-            { href: "/events", label: "Events" },
             { href: "/timetable", label: "Timetable" },
-            { href: "/assignments", label: "Assignments" },
-            { href: "/assistant", label: "AI Bot" },
           ];
 
   const isTeacherDisplay = user !== null && user.role === "teacher";

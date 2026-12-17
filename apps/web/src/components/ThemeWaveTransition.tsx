@@ -47,10 +47,7 @@ export function triggerThemeWaveTransition(
   transition.ready
     .then(() => {
       const anim = root.animate(
-        [
-          { clipPath: fromClip },
-          { clipPath: "inset(0 0 0 0)" },
-        ] as Keyframe[],
+        [{ clipPath: fromClip }, { clipPath: "inset(0 0 0 0)" }] as Keyframe[],
         {
           duration: 220,
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",

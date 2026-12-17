@@ -45,6 +45,8 @@ function getSubjectColor(subject?: string | null) {
   return SUBJECT_PALETTE[hash % SUBJECT_PALETTE.length]!;
 }
 
+const BUILTIN_SEMESTERS = Array.from({ length: 12 }, (_, idx) => `Sem ${idx + 1}`);
+
 export default function NotesLibraryPage() {
   const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
@@ -70,11 +72,21 @@ export default function NotesLibraryPage() {
   const [noteModule, setNoteModule] = useState("");
   const [noteDept, setNoteDept] = useState("AIML");
   const [noteSem, setNoteSem] = useState("Sem 3");
+  const [noteCustomSem, setNoteCustomSem] = useState("13");
   const [noteYear, setNoteYear] = useState("2026");
   const [browseCollege, setBrowseCollege] = useState("SmartCampus Institute of Technology");
   const [browseYear, setBrowseYear] = useState("2026");
   const [browseDept, setBrowseDept] = useState("AIML");
   const [browseSem, setBrowseSem] = useState("Sem 3");
+  const [browseCustomSem, setBrowseCustomSem] = useState("13");
+  const resolvedNoteSem =
+    noteSem === "__custom__"
+      ? `Sem ${Math.max(1, Number.parseInt(noteCustomSem || "1", 10) || 1)}`
+      : noteSem;
+  const resolvedBrowseSem =
+    browseSem === "__custom__"
+      ? `Sem ${Math.max(1, Number.parseInt(browseCustomSem || "1", 10) || 1)}`
+      : browseSem;
   const [browseSubject, setBrowseSubject] = useState("");
   const [browseTriggered, setBrowseTriggered] = useState(false);
   const [localUploadNotice, setLocalUploadNotice] = useState<string | null>(null);
@@ -264,7 +276,7 @@ export default function NotesLibraryPage() {
           mimeType: selectedFile.type || "application/pdf",
           sizeBytes: selectedFile.size,
           branchId: noteDept,
-          semesterId: `${noteSem} (${noteYear})`,
+          semesterId: `${resolvedNoteSem} (${noteYear})`,
           subjectId: noteSubjectCode.trim() || "SUBJ",
           moduleName: noteModule.trim() || "Module 1",
           category: "notes",
@@ -274,7 +286,7 @@ export default function NotesLibraryPage() {
           rejectionReason: null,
           parentFileId: null,
           uploadedByName: user.name,
-          summary: `${noteDept} · ${noteSem} · ${noteYear}${noteModule ? ` · ${noteModule}` : ""}`,
+          summary: `${noteDept} · ${resolvedNoteSem} · ${noteYear}${noteModule ? ` · ${noteModule}` : ""}`,
           isBookmarked: false,
           subjectName: noteSubject.trim() || "General",
           subjectCode: noteSubjectCode.trim() || "CS",
@@ -283,7 +295,7 @@ export default function NotesLibraryPage() {
         };
         saveLocalNote(localItem);
         setLocalUploadNotice(
-          `Saved "${displayTitle}" (${noteSubject || "Subject"} · ${noteSubjectCode || "Code"}) into ${noteDept} · ${noteSem} · ${noteYear}.`,
+          `Saved "${displayTitle}" (${noteSubject || "Subject"} · ${noteSubjectCode || "Code"}) into ${noteDept} · ${resolvedNoteSem} · ${noteYear}.`,
         );
         setSelectedFile(null);
         setNoteFolderName("");
@@ -462,13 +474,27 @@ export default function NotesLibraryPage() {
               value={browseSem}
               onChange={(e) => setBrowseSem(e.target.value)}
             >
-              {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map((s) => (
+              {BUILTIN_SEMESTERS.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
               ))}
+              <option value="__custom__">Custom…</option>
             </select>
           </div>
+          {browseSem === "__custom__" && (
+            <input
+              type="number"
+              min={1}
+              max={99}
+              step={1}
+              className="input sc-input"
+              aria-label="Custom browse semester number"
+              placeholder="Enter custom semester number (e.g. 13)"
+              value={browseCustomSem}
+              onChange={(e) => setBrowseCustomSem(e.target.value)}
+            />
+          )}
           <input
             type="text"
             className="input sc-input"
@@ -487,7 +513,7 @@ export default function NotesLibraryPage() {
                   const deptMatch = !n.branchId || n.branchId === browseDept;
                   const semMatch =
                     !n.semesterId ||
-                    (n.semesterId.includes(browseSem) && n.semesterId.includes(browseYear));
+                    (n.semesterId.includes(resolvedBrowseSem) && n.semesterId.includes(browseYear));
                   const subjMatch =
                     !browseSubject.trim() ||
                     (n.subjectName ?? "")
@@ -613,14 +639,26 @@ export default function NotesLibraryPage() {
                     value={noteSem}
                     onChange={(e) => setNoteSem(e.target.value)}
                   >
-                    {["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"].map(
-                      (s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ),
-                    )}
+                    {BUILTIN_SEMESTERS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom…</option>
                   </select>
+                  {noteSem === "__custom__" && (
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      step={1}
+                      className="input sc-input"
+                      aria-label="Custom upload semester number"
+                      placeholder="Custom sem #"
+                      value={noteCustomSem}
+                      onChange={(e) => setNoteCustomSem(e.target.value)}
+                    />
+                  )}
                 </label>
                 <label className="sc-field">
                   <span className="sc-field__label">Year</span>

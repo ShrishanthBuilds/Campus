@@ -11,6 +11,7 @@ import type {
   FileReviewDecisionRequest,
   GradeSubmissionRequest,
   LibraryResourceDto,
+  MatchedClassTimetableDto,
   NotificationDto,
   NotificationPreferenceDto,
   PendingStudentVerificationItem,
@@ -98,8 +99,15 @@ export function rejectTeacherRequest(
   });
 }
 
-export function fetchTimetable(): Promise<ApiResult<{ entries: TimetableCellDto[] }>> {
-  return apiRequest<{ entries: TimetableCellDto[] }>("/timetable");
+export function fetchTimetable(): Promise<
+  ApiResult<{
+    entries: TimetableCellDto[];
+    matchedClasses?: MatchedClassTimetableDto[];
+  }>
+> {
+  return apiRequest<{ entries: TimetableCellDto[]; matchedClasses?: MatchedClassTimetableDto[] }>(
+    "/timetable",
+  );
 }
 
 export function fetchCurrentAndNextClass(): Promise<ApiResult<CurrentAndNextClassPayload>> {
@@ -261,7 +269,7 @@ export function createEvent(body: {
   description?: string;
   type: EventTypeDto;
   status?: "draft" | "pending_approval" | "published";
-  branchId: string;
+  branchId?: string;
   semesterId?: string;
   subjectId?: string;
   sectionId?: string;

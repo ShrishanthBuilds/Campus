@@ -20,7 +20,7 @@ describe("LazySceneHost gating", () => {
 
   it("renders CSS fallback Poster3D and no <canvas> on LOW or MID tier", () => {
     document.documentElement.dataset.perf = "mid";
-    const { container } = render(<LazySceneHost scene="assistant" compact />);
+    const { container } = render(<LazySceneHost scene="signin" compact />);
     expect(container.querySelector("canvas")).toBeNull();
     expect(container.querySelector(".sc-poster")).toBeInTheDocument();
   });

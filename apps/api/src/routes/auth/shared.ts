@@ -1,4 +1,4 @@
-import { serialize as serializeCookie } from "cookie";
+import { stringifySetCookie } from "cookie";
 import type { Request } from "express";
 import { z } from "zod";
 import type { AuthenticatedUser, UserRole, WhatsAppAccountSummary } from "@smartcampus/contracts";
@@ -95,7 +95,9 @@ export function toCookieString(
     readonly isProduction: boolean;
   },
 ): string {
-  return serializeCookie(name, value, {
+  return stringifySetCookie({
+    name,
+    value,
     httpOnly: true,
     secure: options.isProduction,
     sameSite: "lax",
@@ -105,7 +107,9 @@ export function toCookieString(
 }
 
 export function clearCookieString(name: string, isProduction: boolean): string {
-  return serializeCookie(name, "", {
+  return stringifySetCookie({
+    name,
+    value: "",
     httpOnly: true,
     secure: isProduction,
     sameSite: "lax",

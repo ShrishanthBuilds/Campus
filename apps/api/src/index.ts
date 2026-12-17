@@ -35,7 +35,6 @@ import { createAdminWhatsAppRouter } from "./routes/admin-whatsapp.js";
 import { createAdminRouter } from "./routes/admin.js";
 import { createApprovalsRouter } from "./routes/approvals.js";
 import { createAssignmentsRouter } from "./routes/assignments.js";
-import { createAssistantRouter } from "./routes/assistant.js";
 import { createClassesRouter } from "./routes/classes.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createEventsRouter } from "./routes/events.js";
@@ -242,11 +241,6 @@ function main(): void {
     prisma,
     webOrigin: config.api.webOrigin,
   });
-  const assistantRouter = createAssistantRouter({
-    prisma,
-    webOrigin: config.api.webOrigin,
-    aiRouter,
-  });
   const whatsappWebhookRouter = createWhatsAppWebhookRouter({
     prisma,
     verifyToken:
@@ -300,7 +294,6 @@ function main(): void {
       notificationsRouter,
       classesRouter,
       friendsRouter,
-      assistantRouter,
       whatsappLinkRouter,
       whatsappWebhookRouter,
     ],
@@ -325,19 +318,51 @@ function main(): void {
     void baileysManager.restoreIfSessionExists();
   });
 
+  let shuttingDown = false;
   const shutdown = (signal: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info("shutting down", { signal });
+
+    // Hard deadline: never hang forever on a stuck connection.
+    const forceExit = setTimeout(() => {
+      logger.warn("graceful shutdown timed out; forcing exit");
+      process.exit(1);
+    }, 10_000);
+    forceExit.unref();
+
     reminderScheduler.stop();
     void baileysManager.shutdown();
-    server.close(() => {
-      void prisma.$disconnect().finally(() => {
-        process.exit(0);
-      });
+
+    server.close((closeError) => {
+      if (closeError) {
+        logger.error("error while closing server", { reason: closeError.message });
+      }
+      void prisma
+        .$disconnect()
+        .catch((err: unknown) => {
+          logger.error("error while disconnecting database", {
+            reason: err instanceof Error ? err.message : "unknown error",
+          });
+        })
+        .finally(() => {
+          clearTimeout(forceExit);
+          process.exit(closeError ? 1 : 0);
+        });
     });
   };
 
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("unhandledRejection", (reason) => {
+    logger.error("unhandled promise rejection", {
+      reason: reason instanceof Error ? reason.message : typeof reason,
+    });
+  });
+  process.on("uncaughtException", (error) => {
+    logger.error("uncaught exception", { reason: error.message });
+    shutdown("uncaughtException");
+  });
 }
 
 try {

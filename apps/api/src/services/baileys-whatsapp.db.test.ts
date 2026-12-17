@@ -198,23 +198,9 @@ describeWithDatabase("Baileys PostgreSQL encrypted auth state & admin routes (da
     assert.equal(adminRes.status, 200);
     const statusJson = (await adminRes.json()) as {
       ok: boolean;
-      data: { transport: string; groupsEnabled: boolean };
+      data: { transport: string };
     };
     assert.equal(statusJson.ok, true);
     assert.equal(statusJson.data.transport, "baileys");
-    assert.equal(statusJson.data.groupsEnabled, false);
-
-    const addGroupRes = await fetch(`${baseUrl}/admin/whatsapp/groups`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${adminSess.token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        groupJid: "1203630987654321@g.us",
-        name: "CSE Sem 5 Official",
-      }),
-    });
-    assert.equal(addGroupRes.status, 201);
   });
 });

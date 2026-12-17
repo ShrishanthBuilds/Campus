@@ -97,7 +97,9 @@
         letter-spacing: 0.04em;
         text-decoration: none;
         box-shadow: 0 10px 30px rgba(4, 24, 48, 0.28);
-        transition: transform 0.2s ease, opacity 0.2s ease;
+        transition:
+          transform 0.2s ease,
+          opacity 0.2s ease;
       }
 
       .open-link:hover {
@@ -153,10 +155,7 @@
         function waveHeight(x, t, layer, ampScale) {
           var s = ampScale;
           if (layer === 0) {
-            return (
-              Math.sin(x * 0.0055 - t * 0.85) * 9 * s +
-              Math.cos(x * 0.011 + t * 0.65) * 4 * s
-            );
+            return Math.sin(x * 0.0055 - t * 0.85) * 9 * s + Math.cos(x * 0.011 + t * 0.65) * 4 * s;
           }
           if (layer === 1) {
             return (
@@ -315,7 +314,14 @@
           // Soft sun glow slightly left of center
           var sunX = width * 0.34;
           var sunY = height * 0.36;
-          var sunGlow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, Math.min(width, height) * 0.42);
+          var sunGlow = ctx.createRadialGradient(
+            sunX,
+            sunY,
+            8,
+            sunX,
+            sunY,
+            Math.min(width, height) * 0.42,
+          );
           sunGlow.addColorStop(0, "rgba(255, 250, 232, 0.92)");
           sunGlow.addColorStop(0.18, "rgba(255, 235, 190, 0.42)");
           sunGlow.addColorStop(0.55, "rgba(255, 224, 178, 0.12)");
@@ -332,7 +338,7 @@
           // Soft drifting clouds
           for (var i = 0; i < clouds.length; i++) {
             var c = clouds[i];
-            var cx = ((c.x + t * c.speed * 1000) % 1.35 - 0.17) * width;
+            var cx = (((c.x + t * c.speed * 1000) % 1.35) - 0.17) * width;
             var cy = c.y * height;
             ctx.save();
             ctx.fillStyle = "rgba(255, 252, 248, " + c.alpha + ")";
@@ -351,7 +357,7 @@
           ctx.lineCap = "round";
           for (var b = 0; b < birds.length; b++) {
             var bd = birds[b];
-            var bx = ((bd.x + t * bd.speed * 1000) % 1.2 - 0.1) * width;
+            var bx = (((bd.x + t * bd.speed * 1000) % 1.2) - 0.1) * width;
             var by = bd.y * height + Math.sin(t * 2 + bd.phase) * 5;
             var flap = Math.sin(t * 5.2 + bd.phase) * 5 * bd.scale;
             var wing = 11 * bd.scale;
@@ -425,15 +431,27 @@
           ctx.globalAlpha = 0.78;
           ctx.strokeStyle = "#ffffff";
           for (var s = 0; s < 10; s++) {
-            var phase = ((now * 0.00145 + s * 0.113) % 1);
+            var phase = (now * 0.00145 + s * 0.113) % 1;
             var p0 = Math.max(0, phase - 0.13);
             var p1 = Math.min(1, phase + 0.02);
             var spread = ((s % 5) - 2) * 6.5;
 
-            var x0 = (1 - p0) * (1 - p0) * (spoutX + spread) + 2 * (1 - p0) * p0 * (spoutX - curveShift * 0.22 + spread) + p0 * p0 * (spoutX - curveShift + spread * 1.2);
-            var y0 = (1 - p0) * (1 - p0) * lipY + 2 * (1 - p0) * p0 * (lipY + fallH * 0.34) + p0 * p0 * impactY;
-            var x1 = (1 - p1) * (1 - p1) * (spoutX + spread) + 2 * (1 - p1) * p1 * (spoutX - curveShift * 0.22 + spread) + p1 * p1 * (spoutX - curveShift + spread * 1.2);
-            var y1 = (1 - p1) * (1 - p1) * lipY + 2 * (1 - p1) * p1 * (lipY + fallH * 0.34) + p1 * p1 * impactY;
+            var x0 =
+              (1 - p0) * (1 - p0) * (spoutX + spread) +
+              2 * (1 - p0) * p0 * (spoutX - curveShift * 0.22 + spread) +
+              p0 * p0 * (spoutX - curveShift + spread * 1.2);
+            var y0 =
+              (1 - p0) * (1 - p0) * lipY +
+              2 * (1 - p0) * p0 * (lipY + fallH * 0.34) +
+              p0 * p0 * impactY;
+            var x1 =
+              (1 - p1) * (1 - p1) * (spoutX + spread) +
+              2 * (1 - p1) * p1 * (spoutX - curveShift * 0.22 + spread) +
+              p1 * p1 * (spoutX - curveShift + spread * 1.2);
+            var y1 =
+              (1 - p1) * (1 - p1) * lipY +
+              2 * (1 - p1) * p1 * (lipY + fallH * 0.34) +
+              p1 * p1 * impactY;
 
             ctx.lineWidth = 1.6 + (s % 2) * 1.1;
             ctx.beginPath();
@@ -445,7 +463,14 @@
           // Impact foam churning pool & rising mist
           ctx.globalAlpha = 1;
           var impactX = spoutX - curveShift;
-          var foamGrad = ctx.createRadialGradient(impactX, impactY - 6, 4, impactX, impactY - 6, 64);
+          var foamGrad = ctx.createRadialGradient(
+            impactX,
+            impactY - 6,
+            4,
+            impactX,
+            impactY - 6,
+            64,
+          );
           foamGrad.addColorStop(0, "rgba(255, 255, 255, 0.92)");
           foamGrad.addColorStop(0.42, "rgba(224, 242, 254, 0.56)");
           foamGrad.addColorStop(1, "rgba(186, 230, 253, 0)");
@@ -464,7 +489,16 @@
           ctx.restore();
         }
 
-        function drawWaveLayer(seaBaseY, t, layer, ampScale, topColor, midColor, botColor, crestAlpha) {
+        function drawWaveLayer(
+          seaBaseY,
+          t,
+          layer,
+          ampScale,
+          topColor,
+          midColor,
+          botColor,
+          crestAlpha,
+        ) {
           var grad = ctx.createLinearGradient(0, seaBaseY - 24, 0, height);
           grad.addColorStop(0, topColor);
           grad.addColorStop(0.35, midColor);

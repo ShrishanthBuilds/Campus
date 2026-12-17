@@ -1,6 +1,6 @@
 "use client";
 
-export type SceneName = "home" | "signin" | "assistant";
+export type SceneName = "home" | "signin";
 
 export function Poster3D({
   variant,

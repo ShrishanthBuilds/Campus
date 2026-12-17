@@ -12,7 +12,7 @@ import { LoadingScreen } from "../../components/LoadingScreen";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const DEPARTMENTS = ["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"] as const;
-const SEMESTERS = ["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"] as const;
+const SEMESTERS = Array.from({ length: 12 }, (_, idx) => `Sem ${idx + 1}`);
 const YEARS = ["2024", "2025", "2026", "2027", "2028"] as const;
 
 interface PeriodSlot {
@@ -234,10 +234,36 @@ function formatUtcHHMM(iso: string): string {
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
+/**
+ * Build the teacher grid from the backend's combined timetable across all of
+ * the teacher's classes. Each cell shows the class on top and the teacher's
+ * subject below.
+ */
+function buildTeacherGridFromTimetable(
+  entries: readonly TimetableCellDto[],
+  matchedClasses: readonly { readonly sectionId: string; readonly className: string }[],
+): GridMap {
+  const classNameBySection = new Map<string, string>();
+  for (const mc of matchedClasses) classNameBySection.set(mc.sectionId, mc.className);
+  const next: GridMap = {};
+  for (const cell of entries) {
+    const dayName = DAYS[cell.dayOfWeek - 1];
+    if (!dayName) continue;
+    const slotId = `${formatUtcHHMM(cell.startsAt)}-${formatUtcHHMM(cell.endsAt)}`;
+    next[`${dayName}|${slotId}`] = {
+      subject: `${cell.subject.name} (${cell.subject.code})`,
+      teacher: classNameBySection.get(cell.sectionId) ?? "Class",
+    };
+  }
+  return next;
+}
+
 export default function TimetablePage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [dept, setDept] = useState<string>("AIML");
   const [sem, setSem] = useState<string>("Sem 3");
+  const [customSemMode, setCustomSemMode] = useState(false);
+  const [customSemInput, setCustomSemInput] = useState("13");
   const [year, setYear] = useState<string>("2026");
   const [profileSynced, setProfileSynced] = useState(false);
   const [grid, setGrid] = useState<GridMap>({});
@@ -273,6 +299,12 @@ export default function TimetablePage() {
         }
         if (ov?.semester) {
           activeSem = ov.semester;
+          if (SEMESTERS.includes(ov.semester)) {
+            setCustomSemMode(false);
+          } else {
+            setCustomSemMode(true);
+            setCustomSemInput(ov.semester.replace(/\D+/g, "") || "13");
+          }
           setSem(ov.semester);
         }
         if (ov?.batchYear) {
@@ -283,14 +315,14 @@ export default function TimetablePage() {
       }
 
       if (u?.role === "teacher") {
-        setGrid(loadTeacherGrid(u.id));
-        if (typeof window !== "undefined") {
-          try {
-            const rawMatched = window.localStorage.getItem(`${MATCHED_CLASSES_PREFIX}${u.id}`);
-            if (rawMatched) setMatchedClasses(JSON.parse(rawMatched) as string[]);
-          } catch {
-            // Ignore storage errors
-          }
+        const ttRes = await fetchTimetable();
+        if (!active) return;
+        if (ttRes.ok) {
+          const matched = ttRes.data.matchedClasses ?? [];
+          setGrid(buildTeacherGridFromTimetable(ttRes.data.entries, matched));
+          setMatchedClasses(matched.map((mc) => mc.className));
+        } else {
+          setGrid(loadTeacherGrid(u.id));
         }
         setLoading(false);
         return;
@@ -495,8 +527,21 @@ export default function TimetablePage() {
       }
     }
 
-    setMatchedClasses(matchedList);
-    if (typeof window !== "undefined") {
+    // Re-read the combined teacher timetable from the backend so the grid
+    // reflects what the server stored (across all of the teacher's classes).
+    const refreshed = await fetchTimetable();
+    if (refreshed.ok) {
+      const serverMatched = refreshed.data.matchedClasses ?? [];
+      setGrid(buildTeacherGridFromTimetable(refreshed.data.entries, serverMatched));
+      if (serverMatched.length > 0) {
+        setMatchedClasses(serverMatched.map((mc) => mc.className));
+      } else {
+        setMatchedClasses(matchedList);
+      }
+    } else {
+      setMatchedClasses(matchedList);
+    }
+    if (res.ok && typeof window !== "undefined") {
       try {
         window.localStorage.setItem(
           `${MATCHED_CLASSES_PREFIX}${user.id}`,
@@ -507,7 +552,9 @@ export default function TimetablePage() {
       }
     }
     setNotice(
-      `Timetable matched (${matchedCount}/${entries.length} periods)! Access granted to: ${matchedList.join(", ")}.`,
+      res.ok
+        ? res.data.message
+        : `Timetable updated (${matchedCount}/${entries.length} periods) across: ${matchedList.join(", ")}.`,
     );
     setApplying(false);
   }
@@ -536,7 +583,7 @@ export default function TimetablePage() {
                 : user?.role === "student"
                   ? `Showing your ${dept} · ${sem} (${year}) class timetable set by your CR.`
                   : isTeacher
-                    ? "Your own Teacher Timetable (Class on top, Subject below). Upload or edit manually, then press Apply to match with department class timetables."
+                    ? "Your combined teaching timetable across all your classes (Class on top, Subject below). Add periods manually or upload a file, then press Apply to save and sync with the backend."
                     : "1-hour periods (Monday – Saturday) with a 15-minute break. Scoped per Department, Semester & Year."}
             </p>
           </div>
@@ -560,9 +607,16 @@ export default function TimetablePage() {
               <select
                 className="input sc-input"
                 aria-label="Semester"
-                value={sem}
+                value={customSemMode ? "__custom__" : sem}
                 onChange={(e) => {
-                  setSem(e.target.value);
+                  if (e.target.value === "__custom__") {
+                    setCustomSemMode(true);
+                    const num = Math.max(1, Number.parseInt(customSemInput || "13", 10) || 13);
+                    setSem(`Sem ${num}`);
+                  } else {
+                    setCustomSemMode(false);
+                    setSem(e.target.value);
+                  }
                   setEditingKey(null);
                 }}
               >
@@ -571,7 +625,29 @@ export default function TimetablePage() {
                     {s}
                   </option>
                 ))}
+                <option value="__custom__">Custom…</option>
               </select>
+              {customSemMode && (
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  step={1}
+                  className="input sc-input"
+                  aria-label="Custom semester number"
+                  placeholder="Sem #"
+                  style={{ width: "92px" }}
+                  value={customSemInput}
+                  onChange={(e) => {
+                    setCustomSemInput(e.target.value);
+                    const num = Number.parseInt(e.target.value, 10);
+                    if (Number.isFinite(num) && num >= 1 && num <= 99) {
+                      setSem(`Sem ${num}`);
+                      setEditingKey(null);
+                    }
+                  }}
+                />
+              )}
               <select
                 className="input sc-input"
                 aria-label="Year"

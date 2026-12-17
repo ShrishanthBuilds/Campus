@@ -30,7 +30,12 @@ export function ClassSettingsModal({
   readonly onDeleted: () => Promise<void>;
 }) {
   const canEditInfo =
-    cls.isTeacherInClass || (cls.isCrInClass && cls.permissions.whoCanEditInfo === "teachers_cr");
+    cls.isTeacherInClass ||
+    (cls.isCrInClass &&
+      (cls.permissions.whoCanEditInfo === "teachers_cr" ||
+        cls.permissions.whoCanEditInfo === "everyone")) ||
+    ((cls.myMembershipStatus === "active" || cls.myMembershipStatus === "approved") &&
+      cls.permissions.whoCanEditInfo === "everyone");
   const isTeacher = cls.isTeacherInClass;
 
   const [name, setName] = useState(cls.name);
@@ -267,6 +272,7 @@ export function ClassSettingsModal({
                     >
                       <option value="teachers_only">Teachers only</option>
                       <option value="teachers_cr">Teachers &amp; CR</option>
+                      <option value="everyone">Teachers, CR &amp; Students (+ student)</option>
                     </select>
                   </label>
                 </div>

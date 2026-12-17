@@ -359,6 +359,11 @@ describe("Backend class scoping, CR controls, join logs, notes privacy, teacher 
     const prisma = {
       classRoom: {
         findMany: async () => [{ id: CLASS_ID }],
+        findUnique: async () => ({
+          id: OTHER_CLASS_ID,
+          collegeId: COLLEGE_ID,
+          branchId: BRANCH_ID,
+        }),
       },
       branch: {
         findUnique: async () => ({ id: BRANCH_ID, collegeId: COLLEGE_ID }),
@@ -454,6 +459,163 @@ describe("Backend class scoping, CR controls, join logs, notes privacy, teacher 
       assert.equal(evRes.status, 403);
     } finally {
       cServer.close();
+    }
+  });
+
+  it("allows enrolled students to edit class info when whoCanEditInfo is everyone while blocking permission edits", async () => {
+    const studentPrincipal: AuthPrincipal = {
+      userId: STUDENT_ID,
+      role: "student",
+      collegeIds: [COLLEGE_ID],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [SECTION_ID],
+      subjectIds: [],
+    };
+    let updatedName: string | undefined;
+
+    const prisma = {
+      user: {
+        findUnique: async () => mockUserRow(studentPrincipal),
+      },
+      classRoom: {
+        findUnique: async () => ({
+          id: CLASS_ID,
+          name: "AIML-A",
+          collegeId: COLLEGE_ID,
+          branchId: BRANCH_ID,
+          teacherId: TEACHER_ID,
+          teachers: [{ teacherId: TEACHER_ID }],
+          crId: CR_ID,
+          whoCanEditInfo: "everyone",
+        }),
+        update: async ({ data }: { data: { name?: string } }) => {
+          updatedName = data.name;
+          return { id: CLASS_ID, name: data.name ?? "AIML-A" };
+        },
+      },
+      classMembership: {
+        findUnique: async () => ({ status: "active" }),
+      },
+    } as unknown as PrismaClient;
+
+    const app = buildApp(studentPrincipal, prisma);
+    const server = app.listen(0);
+    const port = (server.address() as { port: number }).port;
+    try {
+      const okRes = await fetch(`http://127.0.0.1:${port}/classes/${CLASS_ID}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "AIML-A Updated" }),
+      });
+      assert.equal(okRes.status, 200);
+      assert.equal(updatedName, "AIML-A Updated");
+
+      const blockedRes = await fetch(`http://127.0.0.1:${port}/classes/${CLASS_ID}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ whoCanEditInfo: "teachers_only" }),
+      });
+      assert.equal(blockedRes.status, 403);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("allows teachers to create class-targeted events even without matching branchIds", async () => {
+    const otherBranchId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const teacherPrincipal: AuthPrincipal = {
+      userId: TEACHER_ID,
+      role: "teacher",
+      collegeIds: [COLLEGE_ID],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+    let createdEventData: Record<string, unknown> | null = null;
+    const notifiedUsers: string[] = [];
+
+    const prisma = {
+      user: {
+        findUnique: async () => ({
+          ...mockUserRow(teacherPrincipal),
+          taughtClasses: [{ id: CLASS_ID }],
+        }),
+      },
+      classRoom: {
+        findMany: async () => [{ id: CLASS_ID }],
+        findUnique: async () => ({
+          id: CLASS_ID,
+          collegeId: COLLEGE_ID,
+          branchId: otherBranchId,
+          crId: CR_ID,
+        }),
+      },
+      branch: {
+        findUnique: async () => ({ id: otherBranchId, collegeId: COLLEGE_ID }),
+      },
+      event: {
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          createdEventData = data;
+          return {
+            id: "ev-class-1",
+            title: data["title"],
+            description: null,
+            type: data["type"],
+            status: data["status"],
+            branchId: data["branchId"],
+            semesterId: null,
+            subjectId: null,
+            sectionId: null,
+            classId: data["classId"],
+            location: null,
+            organizer: null,
+            isPostponed: false,
+            startsAt: data["startsAt"],
+            endsAt: null,
+            expiresAt: data["expiresAt"],
+            createdById: TEACHER_ID,
+            approvedById: TEACHER_ID,
+            approvedAt: new Date("2026-12-16T10:00:00Z"),
+            subject: null,
+          };
+        },
+      },
+      auditLog: { create: async () => ({}) },
+      classMembership: {
+        findMany: async () => [{ studentId: STUDENT_ID }],
+      },
+      notificationPreference: { findMany: async () => [] },
+      notification: {
+        create: async ({ data }: { data: { userId: string } }) => {
+          notifiedUsers.push(data.userId);
+          return { id: "n-1" };
+        },
+      },
+    } as unknown as PrismaClient;
+
+    const app = buildApp(teacherPrincipal, prisma);
+    const server = app.listen(0);
+    const port = (server.address() as { port: number }).port;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/events`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: "Class Workshop",
+          type: "academic",
+          classId: CLASS_ID,
+          startsAt: "2026-12-20T09:00:00.000Z",
+        }),
+      });
+      assert.equal(res.status, 201);
+      assert.equal(createdEventData?.["branchId"], otherBranchId);
+      assert.equal(createdEventData?.["classId"], CLASS_ID);
+      assert.equal(createdEventData?.["status"], "published");
+      assert.deepEqual(notifiedUsers.sort(), [CR_ID, STUDENT_ID].sort());
+    } finally {
+      server.close();
     }
   });
 });

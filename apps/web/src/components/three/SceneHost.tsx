@@ -3,7 +3,6 @@
 import { useEffect, useRef } from "react";
 import type { SceneHandle } from "./core";
 import type { SceneName } from "./Poster3D";
-import { mountAssistantScene } from "./scenes/assistant";
 import { mountHomeScene } from "./scenes/home";
 import { mountSigninScene } from "./scenes/signin";
 
@@ -35,12 +34,7 @@ export default function SceneHost({
       currentHandle = null;
     }
 
-    const mountFn =
-      scene === "home"
-        ? mountHomeScene
-        : scene === "signin"
-          ? mountSigninScene
-          : mountAssistantScene;
+    const mountFn = scene === "home" ? mountHomeScene : mountSigninScene;
 
     let handle: SceneHandle;
     try {

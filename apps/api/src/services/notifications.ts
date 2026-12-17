@@ -254,8 +254,25 @@ export async function resolveTargetStudentIds(
     readonly branchId: string;
     readonly semesterId?: string | null;
     readonly sectionId?: string | null;
+    readonly classId?: string | null;
   },
 ): Promise<string[]> {
+  if (scope.classId) {
+    const [memberships, cls] = await Promise.all([
+      prisma.classMembership.findMany({
+        where: { classId: scope.classId, status: { in: ["active", "approved"] } },
+        select: { studentId: true },
+      }),
+      prisma.classRoom.findUnique({
+        where: { id: scope.classId },
+        select: { crId: true },
+      }),
+    ]);
+    const ids = new Set(memberships.map((m) => m.studentId));
+    if (cls?.crId) ids.add(cls.crId);
+    return [...ids];
+  }
+
   const enrollments = await prisma.enrollment.findMany({
     where: {
       status: "active",
