@@ -96,7 +96,7 @@ powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.
 if errorlevel 1 (
     echo [4/6] Starting Python AI Service on 127.0.0.1:8010... >> "%LOG_FILE%"
     if exist "services\ai\.venv\Scripts\python.exe" (
-        "services\ai\.venv\Scripts\python.exe" -c "import docx, openpyxl, pypdf, pptx, fastapi, uvicorn" >nul 2>&1
+        "services\ai\.venv\Scripts\python.exe" -c "import docx, openpyxl, pypdf, pptx, fastapi, uvicorn, rapidocr_onnxruntime" >nul 2>&1
         if errorlevel 1 (
             echo [4/6] Installing Python AI dependencies in .venv... >> "%LOG_FILE%"
             "services\ai\.venv\Scripts\python.exe" -m pip install -q -e "%~dp0services\ai" >> "%LOG_FILE%" 2>&1

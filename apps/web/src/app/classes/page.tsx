@@ -31,6 +31,7 @@ import {
   sendClassMessage,
   uploadClassTimetableFile,
 } from "../../lib/api";
+import type { ProgressStageEvent } from "../../lib/api/client";
 import {
   ClassScheduleGrid,
   type ClassScheduleEntryPayload,
@@ -166,6 +167,7 @@ function ClassesWorkspaceContent() {
   const [classNotes, setClassNotes] = useState<LibraryResourceDto[]>([]);
   const [classEvents, setClassEvents] = useState<EventDto[]>([]);
   const [uploadingTimetable, setUploadingTimetable] = useState(false);
+  const [uploadStage, setUploadStage] = useState<ProgressStageEvent | null>(null);
   const [pendingTimetableConfirm, setPendingTimetableConfirm] = useState<{
     sourceName: string | null;
     aiPowered: boolean;
@@ -336,9 +338,14 @@ function ClassesWorkspaceContent() {
     if (!file || !selectedClass) return;
     setError(null);
     setNotice(null);
+    setUploadStage({ stage: "reading", label: `Reading "${file.name}"…` });
     setUploadingTimetable(true);
-    const res = await uploadClassTimetableFile(selectedClass.id, file, { previewOnly: true });
+    const res = await uploadClassTimetableFile(selectedClass.id, file, {
+      previewOnly: true,
+      onStage: (ev) => setUploadStage(ev),
+    });
     setUploadingTimetable(false);
+    setUploadStage(null);
     if (!res.ok) {
       setError(res.error.message);
       return;
@@ -983,6 +990,7 @@ function ClassesWorkspaceContent() {
                 selectedClass.isTeacherInClass || selectedClass.isCrInClass || user.role === "admin"
               }
               uploading={uploadingTimetable}
+              uploadStage={uploadStage}
               saving={savingManualTimetable}
               onUploadFile={(e) => void handleTimetableUpload(e)}
               onSaveEntries={handleSaveClassScheduleEntries}
@@ -1201,6 +1209,7 @@ function ClassesWorkspaceContent() {
           title="Apply this schedule?"
           summary={`Extracted ${pendingTimetableConfirm.items.length} periods from "${pendingTimetableConfirm.sourceName ?? "uploaded file"}". Confirm to apply it to ${selectedClass.name}.`}
           aiPowered={pendingTimetableConfirm.aiPowered}
+          aiBadgeLabel="AI Extracted"
           items={pendingTimetableConfirm.items}
           busy={applyingTimetable}
           onCancel={() => setPendingTimetableConfirm(null)}

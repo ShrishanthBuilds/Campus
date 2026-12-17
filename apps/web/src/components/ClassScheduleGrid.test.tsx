@@ -52,4 +52,38 @@ describe("ClassScheduleGrid", () => {
     fireEvent.click(screen.getByText("Deep Learning"));
     expect(screen.getByRole("button", { name: "Remove Class" })).toBeInTheDocument();
   });
+
+  it("shows AI is thinking only during ai_thinking stage, not during file reading or OCR", () => {
+    const { rerender } = render(
+      <ClassScheduleGrid
+        classNameTitle="III SEM"
+        entries={[]}
+        canModify
+        uploading
+        uploadStage={{ stage: "reading", label: 'Reading & running OCR on "schedule.png"…' }}
+        saving={false}
+        onUploadFile={vi.fn()}
+        onSaveEntries={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+
+    expect(screen.getByText("Reading file…")).toBeInTheDocument();
+    expect(screen.queryByText(/AI is thinking/i)).not.toBeInTheDocument();
+
+    rerender(
+      <ClassScheduleGrid
+        classNameTitle="III SEM"
+        entries={[]}
+        canModify
+        uploading
+        uploadStage={{ stage: "ai_thinking", label: "AI is thinking… analyzing schedule periods" }}
+        saving={false}
+        onUploadFile={vi.fn()}
+        onSaveEntries={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+
+    expect(screen.getByText("AI is thinking…")).toBeInTheDocument();
+    expect(screen.getByText("AI is thinking… analyzing schedule periods")).toBeInTheDocument();
+  });
 });

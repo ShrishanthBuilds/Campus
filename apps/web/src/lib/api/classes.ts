@@ -8,7 +8,7 @@ import type {
   RemoveClassMemberResponse,
   UpdateClassBody,
 } from "@smartcampus/contracts";
-import { apiBaseUrl, apiRequest } from "./client";
+import { apiRequest, streamProgressRequest, type ProgressStageEvent } from "./client";
 
 export interface ClassTeacherCandidateDto {
   readonly id: string;
@@ -193,27 +193,26 @@ export interface ClassTimetableUploadResponse {
 export async function uploadClassTimetableFile(
   classId: string,
   file: File,
-  options?: { readonly previewOnly?: boolean },
+  options?: {
+    readonly previewOnly?: boolean;
+    readonly onStage?: (event: ProgressStageEvent) => void;
+  },
 ): Promise<ApiResult<ClassTimetableUploadResponse>> {
-  try {
-    const form = new FormData();
-    form.append("file", file);
-    if (options?.previewOnly) {
-      form.append("previewOnly", "true");
-    }
-    const qs = options?.previewOnly ? "?preview=true" : "";
-    const res = await fetch(`${apiBaseUrl()}/classes/${classId}/timetable-upload${qs}`, {
-      method: "POST",
-      credentials: "include",
-      body: form,
-    });
-    return (await res.json()) as ApiResult<ClassTimetableUploadResponse>;
-  } catch {
-    return {
-      ok: false,
-      error: { code: "INTERNAL_ERROR", message: "Unable to upload schedule file." },
-    };
+  const form = new FormData();
+  form.append("file", file);
+  if (options?.previewOnly) {
+    form.append("previewOnly", "true");
   }
+  const qs = options?.previewOnly ? "?preview=true" : "";
+  return streamProgressRequest<ClassTimetableUploadResponse>(
+    `/classes/${classId}/timetable-upload${qs}`,
+    {
+      method: "POST",
+      body: form,
+      fallbackErrorMessage: "Unable to upload schedule file.",
+    },
+    options?.onStage,
+  );
 }
 
 export function saveClassTimetableEntries(

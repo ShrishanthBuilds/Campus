@@ -89,6 +89,9 @@ export function createApp(options: AppOptions): Express {
       threshold: 1024,
       filter: (req, res) => {
         if (req.headers["x-no-compression"]) return false;
+        if (String(req.query?.["stream"] ?? "") === "true") return false;
+        const ct = String(res.getHeader("Content-Type") ?? "");
+        if (ct.includes("application/x-ndjson") || ct.includes("text/event-stream")) return false;
         return compression.filter(req, res);
       },
     }),

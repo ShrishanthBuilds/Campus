@@ -167,3 +167,117 @@ export async function fetchApiHealth(signal?: AbortSignal): Promise<HealthPayloa
     return null;
   }
 }
+
+export interface ProgressStageEvent {
+  readonly stage: "reading" | "ai_thinking" | "parsing";
+  readonly label: string;
+}
+
+/**
+ * Send a request with `?stream=true` expecting newline-delimited stage/result events,
+ * while transparently accepting standard JSON responses (such as errors or mocks).
+ */
+export async function streamProgressRequest<T>(
+  path: string,
+  init: RequestInit & { readonly fallbackErrorMessage?: string },
+  onStage?: (event: ProgressStageEvent) => void,
+): Promise<ApiResult<T>> {
+  bindAuthCacheInvalidation();
+  const sep = path.includes("?") ? "&" : "?";
+  const url = `${apiBaseUrl()}${path}${sep}stream=true`;
+  const { fallbackErrorMessage, ...fetchInit } = init;
+  try {
+    const response = await fetch(url, {
+      ...fetchInit,
+      credentials: "include",
+      cache: "no-store",
+      headers: {
+        Accept: "application/x-ndjson, application/json",
+        ...(fetchInit.headers ?? {}),
+      },
+    });
+
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.includes("application/x-ndjson") || !response.body) {
+      const text = await response.text();
+      try {
+        const parsed = JSON.parse(text) as ApiResult<T>;
+        if ((fetchInit.method ?? "GET").toUpperCase() !== "GET") {
+          invalidateAfterMutation(path);
+        }
+        return parsed;
+      } catch {
+        return {
+          ok: false,
+          error: {
+            code: "INTERNAL_ERROR",
+            message: fallbackErrorMessage ?? "Unexpected response from the SmartCampus API",
+          },
+        };
+      }
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalResult: ApiResult<T> | null = null;
+
+    const handleLine = (rawLine: string) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      try {
+        const msg = JSON.parse(line) as {
+          type?: string;
+          stage?: ProgressStageEvent["stage"];
+          label?: string;
+          payload?: ApiResult<T>;
+        };
+        if (msg.type === "stage" && msg.stage && msg.label) {
+          onStage?.({ stage: msg.stage, label: msg.label });
+        } else if (msg.type === "result" && msg.payload) {
+          finalResult = msg.payload;
+        }
+      } catch {
+        // Ignore malformed partial chunk
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newlineIdx = buffer.indexOf("\n");
+      while (newlineIdx !== -1) {
+        handleLine(buffer.slice(0, newlineIdx));
+        buffer = buffer.slice(newlineIdx + 1);
+        newlineIdx = buffer.indexOf("\n");
+      }
+    }
+    if (buffer.trim()) {
+      handleLine(buffer);
+    }
+
+    if (finalResult) {
+      if ((fetchInit.method ?? "GET").toUpperCase() !== "GET") {
+        invalidateAfterMutation(path);
+      }
+      return finalResult;
+    }
+
+    return {
+      ok: false,
+      error: {
+        code: "INTERNAL_ERROR",
+        message: fallbackErrorMessage ?? "Stream ended without a final response.",
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      error: {
+        code: "INTERNAL_ERROR",
+        message: fallbackErrorMessage ?? "Unable to reach the SmartCampus API",
+      },
+    };
+  }
+}

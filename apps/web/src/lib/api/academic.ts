@@ -22,7 +22,7 @@ import type {
   TimetableVersionDto,
   UpdateResourceMetadataRequest,
 } from "@smartcampus/contracts";
-import { apiBaseUrl, apiRequest } from "./client";
+import { apiBaseUrl, apiRequest, streamProgressRequest, type ProgressStageEvent } from "./client";
 
 export function fetchPendingStudentVerifications(): Promise<
   ApiResult<{ items: PendingStudentVerificationItem[] }>
@@ -493,23 +493,35 @@ export interface TeacherAutoArrangePayload {
   readonly previewOnly: boolean;
 }
 
-export function autoArrangeTeacherTimetable(body: {
-  readonly previewOnly?: boolean;
-  readonly currentEntries?: ReadonlyArray<{
-    readonly day: string;
-    readonly timeSlot: string;
-    readonly classLabel: string;
-    readonly subject: string;
-    readonly room?: string;
-  }>;
-}): Promise<ApiResult<TeacherAutoArrangePayload>> {
-  return apiRequest<TeacherAutoArrangePayload>("/timetable/teacher/auto-arrange", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+export function autoArrangeTeacherTimetable(
+  body: {
+    readonly previewOnly?: boolean;
+    readonly currentEntries?: ReadonlyArray<{
+      readonly day: string;
+      readonly timeSlot: string;
+      readonly classLabel: string;
+      readonly subject: string;
+      readonly room?: string;
+    }>;
+  },
+  options?: { readonly onStage?: (event: ProgressStageEvent) => void },
+): Promise<ApiResult<TeacherAutoArrangePayload>> {
+  return streamProgressRequest<TeacherAutoArrangePayload>(
+    "/timetable/teacher/auto-arrange",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      fallbackErrorMessage: "Unable to auto-arrange schedules.",
+    },
+    options?.onStage,
+  );
 }
 
-export async function extractTeacherTimetableUpload(file: File): Promise<
+export async function extractTeacherTimetableUpload(
+  file: File,
+  options?: { readonly onStage?: (event: ProgressStageEvent) => void },
+): Promise<
   ApiResult<{
     sourceName: string;
     aiPowered: boolean;
@@ -522,29 +534,25 @@ export async function extractTeacherTimetableUpload(file: File): Promise<
     }>;
   }>
 > {
-  try {
-    const form = new FormData();
-    form.append("file", file);
-    const res = await fetch(`${apiBaseUrl()}/timetable/teacher/extract-upload`, {
-      method: "POST",
-      credentials: "include",
-      body: form,
-    });
-    return (await res.json()) as ApiResult<{
-      sourceName: string;
-      aiPowered: boolean;
-      entries: Array<{
-        readonly day: string;
-        readonly timeSlot: string;
-        readonly subject: string;
-        readonly room: string | null;
-        readonly teacherName: string | null;
-      }>;
+  const form = new FormData();
+  form.append("file", file);
+  return streamProgressRequest<{
+    sourceName: string;
+    aiPowered: boolean;
+    entries: Array<{
+      readonly day: string;
+      readonly timeSlot: string;
+      readonly subject: string;
+      readonly room: string | null;
+      readonly teacherName: string | null;
     }>;
-  } catch {
-    return {
-      ok: false,
-      error: { code: "INTERNAL_ERROR", message: "Unable to extract schedule file." },
-    };
-  }
+  }>(
+    "/timetable/teacher/extract-upload",
+    {
+      method: "POST",
+      body: form,
+      fallbackErrorMessage: "Unable to extract schedule file.",
+    },
+    options?.onStage,
+  );
 }

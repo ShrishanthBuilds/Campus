@@ -2,6 +2,7 @@
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import type { ClassRoomDto } from "@smartcampus/contracts";
+import type { ProgressStageEvent } from "../lib/api/client";
 import {
   buildPeriodRowsForEntries,
   getSubjectTint,
@@ -28,6 +29,7 @@ export function ClassScheduleGrid({
   entries,
   canModify,
   uploading,
+  uploadStage,
   saving,
   onUploadFile,
   onSaveEntries,
@@ -36,6 +38,7 @@ export function ClassScheduleGrid({
   readonly entries: ClassRoomDto["timetableEntries"];
   readonly canModify: boolean;
   readonly uploading: boolean;
+  readonly uploadStage?: ProgressStageEvent | null;
   readonly saving: boolean;
   readonly onUploadFile: (e: ChangeEvent<HTMLInputElement>) => void;
   readonly onSaveEntries: (
@@ -170,7 +173,13 @@ export function ClassScheduleGrid({
         {canModify && (
           <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
             <label className="btn sc-btn-primary" style={{ cursor: "pointer" }}>
-              {uploading ? "AI is thinking…" : "Upload Schedule Photo / File"}
+              {uploading
+                ? uploadStage?.stage === "ai_thinking"
+                  ? "AI is thinking…"
+                  : uploadStage?.stage === "parsing"
+                    ? "Parsing schedule…"
+                    : "Reading file…"
+                : "Upload Schedule Photo / File"}
               <input
                 type="file"
                 accept=".txt,.csv,.md,.pdf,.doc,.docx,image/*"
@@ -204,12 +213,18 @@ export function ClassScheduleGrid({
           style={{
             alignItems: "center",
             gap: "0.6rem",
-            borderColor: "rgba(45, 212, 191, 0.45)",
-            background: "rgba(20, 184, 166, 0.12)",
+            borderColor:
+              uploadStage?.stage === "ai_thinking"
+                ? "rgba(45, 212, 191, 0.55)"
+                : "rgba(148, 163, 184, 0.35)",
+            background:
+              uploadStage?.stage === "ai_thinking"
+                ? "rgba(20, 184, 166, 0.14)"
+                : "rgba(148, 163, 184, 0.08)",
           }}
         >
           <span className="sc-btn-spinner" aria-hidden="true" />
-          <strong>AI is thinking… extracting periods from uploaded schedule</strong>
+          <strong>{uploadStage?.label ?? "Reading uploaded schedule…"}</strong>
         </div>
       )}
 

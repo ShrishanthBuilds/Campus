@@ -489,7 +489,7 @@ export default function SchedulePage() {
     setUploadedFileName(file.name);
     setMatchError(null);
     setNotice(null);
-    setAiThinkingLabel(`AI is thinking… reading "${file.name}"`);
+    setAiThinkingLabel(`Reading "${file.name}"…`);
 
     try {
       let extractedEntries: Array<{
@@ -502,7 +502,10 @@ export default function SchedulePage() {
       let aiPowered = false;
 
       if (isCr && crClass) {
-        const res = await uploadClassTimetableFile(crClass.id, file, { previewOnly: true });
+        const res = await uploadClassTimetableFile(crClass.id, file, {
+          previewOnly: true,
+          onStage: (ev) => setAiThinkingLabel(ev.label),
+        });
         if (!res.ok) {
           setMatchError(res.error.message);
           setAiThinkingLabel(null);
@@ -511,7 +514,9 @@ export default function SchedulePage() {
         extractedEntries = res.data.entries;
         aiPowered = Boolean(res.data.aiPowered);
       } else {
-        const res = await extractTeacherTimetableUpload(file);
+        const res = await extractTeacherTimetableUpload(file, {
+          onStage: (ev) => setAiThinkingLabel(ev.label),
+        });
         if (!res.ok) {
           setMatchError(res.error.message);
           setAiThinkingLabel(null);
@@ -570,7 +575,7 @@ export default function SchedulePage() {
     if (!user) return;
     setMatchError(null);
     setNotice(null);
-    setAiThinkingLabel("AI is thinking… comparing all classes' schedules");
+    setAiThinkingLabel("Loading joined class schedules…");
 
     const currentEntries = Object.entries(grid).map(([slotKey, cell]) => {
       const [day = "", timeSlot = ""] = slotKey.split("|");
@@ -583,10 +588,15 @@ export default function SchedulePage() {
       };
     });
 
-    const res = await autoArrangeTeacherTimetable({
-      previewOnly: true,
-      currentEntries,
-    });
+    const res = await autoArrangeTeacherTimetable(
+      {
+        previewOnly: true,
+        currentEntries,
+      },
+      {
+        onStage: (ev) => setAiThinkingLabel(ev.label),
+      },
+    );
     setAiThinkingLabel(null);
 
     if (!res.ok) {
@@ -1150,6 +1160,7 @@ export default function SchedulePage() {
           title={pendingConfirm.title}
           summary={pendingConfirm.summary}
           aiPowered={pendingConfirm.aiPowered}
+          aiBadgeLabel={pendingConfirm.kind === "upload" ? "AI Extracted" : "AI Arranged"}
           items={pendingConfirm.items}
           conflicts={pendingConfirm.conflicts}
           busy={confirmBusy}

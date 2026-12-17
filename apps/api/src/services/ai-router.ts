@@ -66,6 +66,11 @@ export interface ExecuteTaskOptions {
   readonly maxAttempts?: number;
   readonly allowTimeoutRetry?: boolean;
   readonly baseBackoffMs?: number;
+  readonly allowTextOnlyFallback?: boolean;
+  readonly onAiStart?: (info: {
+    readonly providerType: AiProviderType;
+    readonly modelId: string;
+  }) => void;
 }
 
 const DEFAULT_MAX_ATTEMPTS = 8;
@@ -651,23 +656,43 @@ export class AiRouterService {
         continue;
       }
 
-      this.logger.info("ai.provider.selected", {
-        requestId,
-        providerId: provider.id,
-        providerType: pt,
-        modelId: target.modelId,
-        isFallback,
-        eligibleKeyCount: keys.length,
-      });
+      const modelCapsById = new Map<string, AiCapabilities>();
+      for (const m of provider.models) {
+        modelCapsById.set(m.modelId, m.capabilities as unknown as AiCapabilities);
+      }
+      const getCaps = (id: string): AiCapabilities =>
+        modelCapsById.get(id) ?? AI_PROVIDER_CATALOG[pt].defaultCapabilities;
 
-      const candidateModels = [target.modelId];
+      const rawCandidates = [target.modelId];
       for (const m of provider.models) {
         if (m.modelId === target.modelId) continue;
         const capErr = validateCapabilitiesForTask(
           taskType,
           m.capabilities as unknown as AiCapabilities,
         );
-        if (capErr === null) candidateModels.push(m.modelId);
+        if (capErr === null) rawCandidates.push(m.modelId);
+      }
+
+      const needsVision = Boolean(req.imageBase64 && req.imageMimeType);
+      const allowTextOnlyFallback = execOptions?.allowTextOnlyFallback === true;
+      const visionCandidates = needsVision
+        ? rawCandidates.filter((id) => getCaps(id).vision)
+        : rawCandidates;
+      const candidateModels =
+        visionCandidates.length > 0
+          ? visionCandidates
+          : needsVision && !allowTextOnlyFallback
+            ? []
+            : rawCandidates;
+
+      if (candidateModels.length === 0) {
+        this.logger.warn("ai.provider.skipped_no_vision", {
+          requestId,
+          providerId: provider.id,
+          providerType: pt,
+          targetModelId: target.modelId,
+        });
+        continue;
       }
 
       let modelIndex = 0;
@@ -677,7 +702,8 @@ export class AiRouterService {
       for (let keyIdx = 0; keyIdx < keyLoop.length && !providerAborted; keyIdx += 1) {
         if (attempts >= maxAttempts) break;
         const key = keyLoop[keyIdx]!;
-        const currentModelId = candidateModels[modelIndex] ?? target.modelId;
+        const currentModelId = candidateModels[modelIndex] ?? candidateModels[0] ?? target.modelId;
+        const currentSupportsVision = getCaps(currentModelId).vision;
         const apiKey = key ? decryptAiSecret(key.encryptedSecret, this.masterKey) : "";
 
         if (key) {
@@ -697,10 +723,28 @@ export class AiRouterService {
         });
 
         let sameKeyRetriesRemaining = 1;
+        let disableJsonModeOnRetry = false;
         while (attempts < maxAttempts) {
           attempts += 1;
           const started = Date.now();
           try {
+            const payloadReq: Omit<AiCompletionRequest, "modelId"> =
+              needsVision && !currentSupportsVision
+                ? {
+                    ...(req.systemPrompt !== undefined ? { systemPrompt: req.systemPrompt } : {}),
+                    userPrompt: req.userPrompt,
+                    ...(disableJsonModeOnRetry
+                      ? { jsonMode: false }
+                      : req.jsonMode !== undefined
+                        ? { jsonMode: req.jsonMode }
+                        : {}),
+                    ...(req.maxTokens !== undefined ? { maxTokens: req.maxTokens } : {}),
+                    ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+                  }
+                : disableJsonModeOnRetry
+                  ? { ...req, jsonMode: false }
+                  : req;
+            execOptions?.onAiStart?.({ providerType: pt, modelId: currentModelId });
             const result = await driver.complete(
               {
                 providerType: pt,
@@ -708,7 +752,7 @@ export class AiRouterService {
                 baseUrl: provider.baseUrl,
                 organizationId: provider.organizationId,
               },
-              { ...req, modelId: currentModelId },
+              { ...payloadReq, modelId: currentModelId },
             );
             const latencyMs = Date.now() - started;
             const successAt = this.now();
@@ -798,17 +842,35 @@ export class AiRouterService {
               },
             });
 
-            // Non-rotatable client/request/safety errors fail immediately
+            // Non-rotatable client/request/safety errors fail immediately unless recoverable (e.g. json_validate_failed or image mismatch)
             if (
               classified.category === "REQUEST_INVALID" ||
               classified.category === "CONTEXT_LIMIT" ||
               classified.category === "SAFETY_REJECTION"
             ) {
+              if (
+                classified.category === "REQUEST_INVALID" &&
+                classified.providerErrorCode === "json_validate_failed" &&
+                req.jsonMode &&
+                !disableJsonModeOnRetry &&
+                attempts < maxAttempts
+              ) {
+                disableJsonModeOnRetry = true;
+                continue;
+              }
               if (key) {
                 this.inFlightByKey.set(
                   key.id,
                   Math.max(0, (this.inFlightByKey.get(key.id) ?? 1) - 1),
                 );
+              }
+              if (
+                classified.category === "REQUEST_INVALID" &&
+                needsVision &&
+                idx + 1 < targets.length
+              ) {
+                providerAborted = true;
+                break;
               }
               throw driverErr;
             }

@@ -10,6 +10,8 @@ import type {
 import { type AuthenticatedRequest } from "../../authz/authorize.js";
 import { requireAuth } from "../../auth/session-middleware.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
+import { extractUploadedScheduleText } from "../../lib/extract-upload-text.js";
+import { createProgressResponder } from "../../lib/progress-stream.js";
 import { success } from "@smartcampus/contracts";
 import { validate, validated } from "../../lib/validation.js";
 import { dispatchNotificationToUsers } from "../../services/notifications.js";
@@ -632,86 +634,82 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
         String(req.query?.["preview"] ?? "") === "true" ||
         String((req.body as Record<string, unknown> | undefined)?.["previewOnly"] ?? "") === "true";
 
-      let extractedText = "";
-      const mime = uploaded.mimetype || "application/octet-stream";
-      const isPlainText =
-        mime.startsWith("text/") || /\.(txt|csv|md|tsv|json)$/i.test(uploaded.originalname);
+      const progress = createProgressResponder(req, res);
+      try {
+        const mime = uploaded.mimetype || "application/octet-stream";
+        progress.sendStage(
+          "reading",
+          mime.startsWith("image/")
+            ? `Reading & running OCR on "${uploaded.originalname}"…`
+            : `Reading "${uploaded.originalname}"…`,
+        );
 
-      if (isPlainText) {
-        extractedText = uploaded.buffer.toString("utf8");
-      } else if (!mime.startsWith("image/")) {
-        const aiBase =
-          options.aiServiceUrl ?? process.env["AI_SERVICE_URL"] ?? "http://127.0.0.1:8000";
-        try {
-          const aiHeaders: Record<string, string> = { "Content-Type": "application/json" };
-          const aiToken = process.env["AI_INTERNAL_TOKEN"];
-          if (aiToken) {
-            aiHeaders["X-Internal-Token"] = aiToken;
-          }
-          const aiRes = await fetch(`${aiBase}/extract-text`, {
-            method: "POST",
-            headers: aiHeaders,
-            body: JSON.stringify({
-              filename: uploaded.originalname,
-              mime_type: mime,
-              content_base64: uploaded.buffer.toString("base64"),
-            }),
-          });
-          if (aiRes.ok) {
-            const data = (await aiRes.json()) as { text?: string };
-            extractedText = data.text ?? "";
-          }
-        } catch {
-          // Fallback below if AI service is unavailable
+        const extractedText = await extractUploadedScheduleText({
+          buffer: uploaded.buffer,
+          filename: uploaded.originalname,
+          mimeType: mime,
+          aiServiceUrl: options.aiServiceUrl,
+        });
+
+        let aiStarted = false;
+        const aiExtracted = await extractTimetableEntriesWithAi({
+          aiRouter: options.aiRouter,
+          extractedText,
+          imageBuffer: uploaded.buffer,
+          mimeType: mime,
+          filename: uploaded.originalname,
+          onAiStart: () => {
+            aiStarted = true;
+            progress.sendStage("ai_thinking", "AI is thinking… analyzing schedule periods");
+          },
+        });
+        if (!aiStarted && extractedText.trim().length > 0) {
+          progress.sendStage("parsing", "Parsing detected schedule text…");
         }
-      }
+        const entries =
+          aiExtracted.entries.length > 0
+            ? aiExtracted.entries
+            : parseClassTimetableText(extractedText);
 
-      const aiExtracted = await extractTimetableEntriesWithAi({
-        aiRouter: options.aiRouter,
-        extractedText,
-        imageBuffer: uploaded.buffer,
-        mimeType: mime,
-        filename: uploaded.originalname,
-      });
-      const entries =
-        aiExtracted.entries.length > 0
-          ? aiExtracted.entries
-          : parseClassTimetableText(extractedText);
+        const now = new Date();
+        if (previewOnly) {
+          progress.sendResult(
+            200,
+            success({
+              classId: cls.id,
+              sourceName: uploaded.originalname,
+              updatedAt: now.toISOString(),
+              entries,
+              aiPowered: aiExtracted.aiPowered,
+              previewOnly: true,
+            }),
+          );
+          return;
+        }
 
-      const now = new Date();
-      if (previewOnly) {
-        res.status(200).json(
+        const updated = await options.prisma.classRoom.update({
+          where: { id: cls.id },
+          data: {
+            timetableJson: entries as unknown as object,
+            timetableSourceName: uploaded.originalname,
+            timetableUpdatedAt: now,
+          },
+        });
+
+        progress.sendResult(
+          200,
           success({
             classId: cls.id,
-            sourceName: uploaded.originalname,
+            sourceName: updated.timetableSourceName,
             updatedAt: now.toISOString(),
             entries,
             aiPowered: aiExtracted.aiPowered,
-            previewOnly: true,
+            previewOnly: false,
           }),
         );
-        return;
+      } catch (err) {
+        progress.sendError(err);
       }
-
-      const updated = await options.prisma.classRoom.update({
-        where: { id: cls.id },
-        data: {
-          timetableJson: entries as unknown as object,
-          timetableSourceName: uploaded.originalname,
-          timetableUpdatedAt: now,
-        },
-      });
-
-      res.status(200).json(
-        success({
-          classId: cls.id,
-          sourceName: updated.timetableSourceName,
-          updatedAt: now.toISOString(),
-          entries,
-          aiPowered: aiExtracted.aiPowered,
-          previewOnly: false,
-        }),
-      );
     },
   );
 

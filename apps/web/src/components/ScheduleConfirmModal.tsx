@@ -13,6 +13,7 @@ export function ScheduleConfirmModal({
   title = "Apply this schedule?",
   summary,
   aiPowered,
+  aiBadgeLabel = "AI Arranged",
   items,
   conflicts = [],
   confirmLabel = "Apply Schedule",
@@ -23,6 +24,7 @@ export function ScheduleConfirmModal({
   readonly title?: string;
   readonly summary: string;
   readonly aiPowered?: boolean;
+  readonly aiBadgeLabel?: string;
   readonly items: readonly ScheduleConfirmItem[];
   readonly conflicts?: readonly string[];
   readonly confirmLabel?: string;
@@ -59,7 +61,7 @@ export function ScheduleConfirmModal({
             <h2 className="card__title" style={{ margin: 0 }}>
               {title}
             </h2>
-            {aiPowered ? <span className="badge badge--ok">AI Arranged</span> : null}
+            {aiPowered ? <span className="badge badge--ok">{aiBadgeLabel}</span> : null}
           </div>
           <button type="button" className="btn btn--secondary" disabled={busy} onClick={onCancel}>
             Close

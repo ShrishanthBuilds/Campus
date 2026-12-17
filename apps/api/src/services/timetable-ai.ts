@@ -49,17 +49,37 @@ function normalizeDay(raw: string | undefined): string | null {
   return DAY_NAMES.find((d) => d.toLowerCase().startsWith(trimmed.slice(0, 3))) ?? null;
 }
 
+function parseClockPart(hourRaw: number, minRaw: number, meridiem?: string): number {
+  let hour = hourRaw;
+  const med = meridiem?.toLowerCase();
+  if (med === "pm" && hour < 12) {
+    hour += 12;
+  } else if (med === "am" && hour === 12) {
+    hour = 0;
+  } else if (!med && hour >= 1 && hour <= 6) {
+    // Academic class schedules between 1:00 and 6:59 are afternoon PM slots
+    hour += 12;
+  }
+  return hour * 60 + minRaw;
+}
+
 function normalizeTimeSlot(raw: string | undefined): string {
   if (!raw) return "09:00-10:00";
-  const match = /(\d{1,2})[:.](\d{2})\s*[-–to]+\s*(\d{1,2})[:.](\d{2})/i.exec(raw);
+  const match =
+    /(\d{1,2})[:.](\d{2})\s*(AM|PM)?\s*(?:-|–|—|\bto\b)\s*(\d{1,2})[:.](\d{2})\s*(AM|PM)?/i.exec(
+      raw,
+    );
   if (!match) {
     return raw.trim().replace(/\s+/g, "");
   }
-  const sh = String(Number(match[1])).padStart(2, "0");
-  const sm = match[2]!;
-  const eh = String(Number(match[3])).padStart(2, "0");
-  const em = match[4]!;
-  return `${sh}:${sm}-${eh}:${em}`;
+  const startMins = parseClockPart(Number(match[1]), Number(match[2]), match[3]);
+  let endMins = parseClockPart(Number(match[4]), Number(match[5]), match[6]);
+  if (!match[3] && !match[6] && endMins <= startMins && endMins < 12 * 60) {
+    endMins += 12 * 60;
+  }
+  const fmt = (total: number) =>
+    `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  return `${fmt(startMins)}-${fmt(endMins)}`;
 }
 
 function parseJsonObjectSafe(rawText: string): Record<string, unknown> | null {
@@ -83,6 +103,17 @@ function parseJsonObjectSafe(rawText: string): Record<string, unknown> | null {
   }
 }
 
+const BREAK_LETTER_RE = /^[a-z]$/i;
+const BREAK_WORD_RE = /^(?:tea\s*break|lunch\s*break|recess|break)$/i;
+
+function isBreakSlotArtifact(subject: string, timeSlot: string): boolean {
+  const clean = subject.trim();
+  if (BREAK_WORD_RE.test(clean)) return true;
+  if (BREAK_LETTER_RE.test(clean)) return true;
+  const isKnownBreakWindow = timeSlot === "11:00-11:15" || timeSlot === "13:15-14:00";
+  return isKnownBreakWindow && clean.length <= 2;
+}
+
 function normalizeExtractedEntries(rawItems: readonly unknown[]): ParsedClassTimetableEntry[] {
   const seen = new Set<string>();
   const out: ParsedClassTimetableEntry[] = [];
@@ -90,7 +121,8 @@ function normalizeExtractedEntries(rawItems: readonly unknown[]): ParsedClassTim
     if (!item || typeof item !== "object") continue;
     const rec = item as Record<string, unknown>;
     const day = normalizeDay(typeof rec["day"] === "string" ? rec["day"] : undefined);
-    const subject = typeof rec["subject"] === "string" ? rec["subject"].trim() : "";
+    const rawSubject = typeof rec["subject"] === "string" ? rec["subject"] : "";
+    const subject = rawSubject.replace(/^[-–—•.\s]+|[-–—•.\s]+$/g, "").trim();
     if (!day || !subject) continue;
     const timeSlot = normalizeTimeSlot(
       typeof rec["timeSlot"] === "string"
@@ -99,6 +131,7 @@ function normalizeExtractedEntries(rawItems: readonly unknown[]): ParsedClassTim
           ? rec["time"]
           : undefined,
     );
+    if (isBreakSlotArtifact(subject, timeSlot)) continue;
     const key = `${day}|${timeSlot}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -127,29 +160,37 @@ export async function extractTimetableEntriesWithAi(options: {
   readonly imageBuffer?: Buffer | undefined;
   readonly mimeType: string;
   readonly filename: string;
+  readonly onAiStart?: () => void;
 }): Promise<{
   readonly entries: ParsedClassTimetableEntry[];
   readonly aiPowered: boolean;
 }> {
   const isImage = options.mimeType.startsWith("image/");
-  if (options.aiRouter && (isImage || options.extractedText.trim().length > 0)) {
+  const hasExtractedText = options.extractedText.trim().length > 0;
+  if (options.aiRouter && (isImage || hasExtractedText)) {
     try {
       const promptParts = [
-        `Extract the weekly class timetable from "${options.filename}".`,
-        'Return strict JSON: { "entries": [{ "day": "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday", "timeSlot": "HH:MM-HH:MM" (24h format e.g. "09:00-10:00"), "subject": "Subject Name", "room": "Room or null", "teacherName": "Teacher name or null" }] }.',
-        "Skip break/lunch rows. Include every class period you can identify.",
+        `Extract EVERY weekly class period from "${options.filename}".`,
+        'Return strict JSON: { "entries": [{ "day": "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday", "timeSlot": "HH:MM-HH:MM" (strict 24h format e.g. "09:00-10:00", "14:00-14:50", "14:00-16:30"), "subject": "Subject", "room": "Room or null", "teacherName": "Faculty name or null" }] }.',
+        [
+          "Rules:",
+          "1. When OCR text contains `[x=start..end%]` column ranges, match each period cell's center/span strictly to the time-slot header column above it (never shift a column right!). Keep every period column (including the first 9:00-10:00 column through the last afternoon column). If an activity/lab spans multiple headers (`11:15-13:15` or `14:00-16:30`), emit that full merged `timeSlot`.",
+          "2. Convert afternoon 12h times cleanly to 24h (`12:15 PM`->`12:15`, `1:15 PM`->`13:15`, `2:00 PM`->`14:00`, `2:50 PM`->`14:50`, `3:50 PM`->`15:50`, `4:30 PM`->`16:30`). Strip decorative dashes like `--SPORTS--` -> `SPORTS`.",
+          "3. Skip pure break columns (`11:00-11:15` TEA BREAK and `13:15-14:00` LUNCH BREAK) completely and NEVER emit vertically stacked single letters (`T`, `E`, `A`, `B`, `R`, `K`, `L`, `U`, `N`, `C`, `H`).",
+          "4. Use `ROOM NO` (e.g. `LH-305`) and the subject/faculty legend (`NAME OF THE STAFF`) to fill `room` and `teacherName` for every matching subject, and separate run-together words cleanly (`CLUB ACTIVITY`, `AICTE ACTIVITY`, `Community Project`).",
+        ].join("\n"),
       ];
-      if (options.extractedText.trim().length > 0) {
-        promptParts.push(`Document text:\n${options.extractedText.slice(0, 12_000)}`);
+      if (hasExtractedText) {
+        promptParts.push(`Document / OCR layout text:\n${options.extractedText.slice(0, 14_000)}`);
       }
       const res = await options.aiRouter.executeTaskCompletion(
         "pdf_understanding",
         {
           systemPrompt:
-            'You are SmartCampus AI timetable extractor. Always return valid JSON matching { "entries": [...] }.',
+            'You are SmartCampus AI timetable extractor. Respond with ONLY valid JSON matching { "entries": [...] } and no extra prose or markdown.',
           userPrompt: promptParts.join("\n\n"),
           jsonMode: true,
-          maxTokens: 2400,
+          maxTokens: 8000,
           temperature: 0.1,
           ...(isImage && options.imageBuffer
             ? {
@@ -158,7 +199,11 @@ export async function extractTimetableEntriesWithAi(options: {
               }
             : {}),
         },
-        { maxAttempts: 2 },
+        {
+          maxAttempts: 2,
+          allowTextOnlyFallback: hasExtractedText,
+          ...(options.onAiStart ? { onAiStart: () => options.onAiStart?.() } : {}),
+        },
       );
 
       const parsed = parseJsonObjectSafe(res.text);
@@ -187,6 +232,7 @@ export async function autoArrangeTeacherTimetableWithAi(options: {
   readonly teacherName: string;
   readonly classes: readonly ClassTimetableInput[];
   readonly assignments: readonly TeacherAssignmentSummary[];
+  readonly onAiStart?: () => void;
   readonly currentDraftEntries?: ReadonlyArray<{
     readonly day: string;
     readonly timeSlot: string;
@@ -228,7 +274,10 @@ export async function autoArrangeTeacherTimetableWithAi(options: {
           maxTokens: 2400,
           temperature: 0.1,
         },
-        { maxAttempts: 2 },
+        {
+          maxAttempts: 2,
+          ...(options.onAiStart ? { onAiStart: () => options.onAiStart?.() } : {}),
+        },
       );
 
       const parsed = parseJsonObjectSafe(res.text);

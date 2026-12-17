@@ -40,7 +40,7 @@ const DAY_NAMES = [
 
 export function parseClassTimetableText(text: string): ParsedClassTimetableEntry[] {
   const entries: ParsedClassTimetableEntry[] = [];
-  const normalized = text.replace(/\r/g, "\n");
+  const normalized = text.replace(/\[x=[\d.]+%\]\s*/gi, "").replace(/\r/g, "\n");
   const lines = normalized
     .split("\n")
     .map((l) => l.trim())

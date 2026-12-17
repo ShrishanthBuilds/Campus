@@ -12,6 +12,8 @@ import { resolvePrincipal, type PrismaClient } from "@smartcampus/database";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireCapability, type AuthenticatedRequest } from "../authz/authorize.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../lib/errors.js";
+import { extractUploadedScheduleText } from "../lib/extract-upload-text.js";
+import { createProgressResponder } from "../lib/progress-stream.js";
 import { validate, validated } from "../lib/validation.js";
 import type { AiRouterService } from "../services/ai-router.js";
 import {
@@ -1084,55 +1086,50 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         throw new BadRequestError("Please choose a schedule photo, PDF, or text file.");
       }
 
-      let extractedText = "";
-      const mime = uploaded.mimetype || "application/octet-stream";
-      const isPlainText =
-        mime.startsWith("text/") || /\.(txt|csv|md|tsv|json)$/i.test(uploaded.originalname);
+      const progress = createProgressResponder(req, res);
+      try {
+        const mime = uploaded.mimetype || "application/octet-stream";
+        progress.sendStage(
+          "reading",
+          mime.startsWith("image/")
+            ? `Reading & running OCR on "${uploaded.originalname}"…`
+            : `Reading "${uploaded.originalname}"…`,
+        );
 
-      if (isPlainText) {
-        extractedText = uploaded.buffer.toString("utf8");
-      } else if (!mime.startsWith("image/")) {
-        const aiBase =
-          options.aiServiceUrl ?? process.env["AI_SERVICE_URL"] ?? "http://127.0.0.1:8000";
-        try {
-          const aiHeaders: Record<string, string> = { "Content-Type": "application/json" };
-          const aiToken = process.env["AI_INTERNAL_TOKEN"];
-          if (aiToken) {
-            aiHeaders["X-Internal-Token"] = aiToken;
-          }
-          const aiRes = await fetch(`${aiBase}/extract-text`, {
-            method: "POST",
-            headers: aiHeaders,
-            body: JSON.stringify({
-              filename: uploaded.originalname,
-              mime_type: mime,
-              content_base64: uploaded.buffer.toString("base64"),
-            }),
-          });
-          if (aiRes.ok) {
-            const data = (await aiRes.json()) as { text?: string };
-            extractedText = data.text ?? "";
-          }
-        } catch {
-          // Ignore AI extraction network error; fallback handled below
+        const extractedText = await extractUploadedScheduleText({
+          buffer: uploaded.buffer,
+          filename: uploaded.originalname,
+          mimeType: mime,
+          aiServiceUrl: options.aiServiceUrl,
+        });
+
+        let aiStarted = false;
+        const extracted = await extractTimetableEntriesWithAi({
+          aiRouter: options.aiRouter,
+          extractedText,
+          imageBuffer: uploaded.buffer,
+          mimeType: mime,
+          filename: uploaded.originalname,
+          onAiStart: () => {
+            aiStarted = true;
+            progress.sendStage("ai_thinking", "AI is thinking… analyzing schedule periods");
+          },
+        });
+        if (!aiStarted && extractedText.trim().length > 0) {
+          progress.sendStage("parsing", "Parsing detected schedule text…");
         }
+
+        progress.sendResult(
+          200,
+          success({
+            sourceName: uploaded.originalname,
+            entries: extracted.entries,
+            aiPowered: extracted.aiPowered,
+          }),
+        );
+      } catch (err) {
+        progress.sendError(err);
       }
-
-      const extracted = await extractTimetableEntriesWithAi({
-        aiRouter: options.aiRouter,
-        extractedText,
-        imageBuffer: uploaded.buffer,
-        mimeType: mime,
-        filename: uploaded.originalname,
-      });
-
-      res.status(200).json(
-        success({
-          sourceName: uploaded.originalname,
-          entries: extracted.entries,
-          aiPowered: extracted.aiPowered,
-        }),
-      );
     },
   );
 
@@ -1249,26 +1246,36 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         subjectCode: a.subjectCode,
       }));
 
-      const arranged = await autoArrangeTeacherTimetableWithAi({
-        aiRouter: options.aiRouter,
-        teacherName: teacherUser?.name ?? "Faculty",
-        classes: classInputs,
-        assignments: assignmentSummaries,
-        ...(body.currentEntries ? { currentDraftEntries: body.currentEntries } : {}),
-      });
+      const progress = createProgressResponder(req, res);
+      try {
+        progress.sendStage("reading", "Loading joined class schedules…");
+        const arranged = await autoArrangeTeacherTimetableWithAi({
+          aiRouter: options.aiRouter,
+          teacherName: teacherUser?.name ?? "Faculty",
+          classes: classInputs,
+          assignments: assignmentSummaries,
+          onAiStart: () => {
+            progress.sendStage("ai_thinking", "AI is thinking… comparing all classes' schedules");
+          },
+          ...(body.currentEntries ? { currentDraftEntries: body.currentEntries } : {}),
+        });
 
-      res.status(200).json(
-        success({
-          arranged: arranged.entries.length > 0,
-          aiPowered: arranged.aiPowered,
-          matchedCount: arranged.entries.length,
-          matchedClasses: arranged.matchedClasses,
-          conflictedSkipped: arranged.conflictedSkipped,
-          entries: arranged.entries,
-          summary: arranged.summary,
-          previewOnly: body.previewOnly,
-        }),
-      );
+        progress.sendResult(
+          200,
+          success({
+            arranged: arranged.entries.length > 0,
+            aiPowered: arranged.aiPowered,
+            matchedCount: arranged.entries.length,
+            matchedClasses: arranged.matchedClasses,
+            conflictedSkipped: arranged.conflictedSkipped,
+            entries: arranged.entries,
+            summary: arranged.summary,
+            previewOnly: body.previewOnly,
+          }),
+        );
+      } catch (err) {
+        progress.sendError(err);
+      }
     },
   );
 

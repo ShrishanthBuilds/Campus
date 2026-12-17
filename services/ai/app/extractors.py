@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import zipfile
 from dataclasses import dataclass
+from typing import Any
 
 from docx import Document as DocxDocument
 from openpyxl import load_workbook
@@ -202,12 +203,86 @@ def extract_text(data: bytes) -> ExtractionResult:
     )
 
 
-def _run_ocr_on_image_bytes(image_bytes: bytes) -> str:
-    """Run local Tesseract OCR on image bytes when OCR_ENGINE is enabled and available."""
-    settings = get_settings()
-    engine = (settings.ocr_engine or "").strip().lower()
-    if engine in {"none", "off", "disabled"}:
+_RAPID_OCR_INSTANCE: Any = None
+_RAPID_OCR_INIT_FAILED = False
+
+
+def _get_rapid_ocr() -> Any | None:
+    """Lazily initialize RapidOCR once per process when rapidocr_onnxruntime is installed."""
+    global _RAPID_OCR_INSTANCE, _RAPID_OCR_INIT_FAILED
+    if _RAPID_OCR_INIT_FAILED:
+        return None
+    if _RAPID_OCR_INSTANCE is not None:
+        return _RAPID_OCR_INSTANCE
+    try:
+        from rapidocr_onnxruntime import RapidOCR  # type: ignore[import-untyped]
+
+        _RAPID_OCR_INSTANCE = RapidOCR(use_cls=False)
+        return _RAPID_OCR_INSTANCE
+    except Exception:
+        _RAPID_OCR_INIT_FAILED = True
+        return None
+
+
+def _run_rapidocr_on_image_bytes(image_bytes: bytes) -> str:
+    """Extract layout-preserving OCR lines with X-column coordinates using RapidOCR."""
+    ocr = _get_rapid_ocr()
+    if ocr is None:
         return ""
+    try:
+        import numpy as np
+
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            rgb = img.convert("RGB")
+            w0, h0 = rgb.size
+            scale = 2 if max(w0, h0) < 1800 else 1
+            if scale > 1:
+                rgb = rgb.resize((w0 * scale, h0 * scale), Image.Resampling.LANCZOS)
+            width = float(rgb.width)
+            arr = np.array(rgb)
+        raw_result, _ = ocr(arr, use_cls=False)
+    except Exception:
+        return ""
+
+    if not raw_result:
+        return ""
+
+    boxes: list[tuple[float, float, float, float, str]] = []
+    for item in raw_result:
+        if not item or len(item) < 2:
+            continue
+        quad, text = item[0], str(item[1]).strip()
+        if not text:
+            continue
+        xs = [float(p[0]) for p in quad]
+        ys = [float(p[1]) for p in quad]
+        x1, x2, y1, y2 = min(xs), max(xs), min(ys), max(ys)
+        cy = (y1 + y2) / 2.0
+        boxes.append((cy, x1, x2, max(1.0, y2 - y1), text))
+
+    if not boxes:
+        return ""
+
+    boxes.sort(key=lambda b: (b[0], b[1]))
+    rows: list[list[tuple[float, float, float, float, str]]] = []
+    for b in boxes:
+        if not rows or abs(b[0] - rows[-1][0][0]) > max(14.0, b[3] * 0.72):
+            rows.append([b])
+        else:
+            rows[-1].append(b)
+
+    lines: list[str] = []
+    for row in rows:
+        row.sort(key=lambda b: b[1])
+        parts = [
+            f"[x={round((b[1] / width) * 100)}..{round((b[2] / width) * 100)}%] {b[4]}" for b in row
+        ]
+        lines.append(" | ".join(parts))
+    return "\n".join(lines).strip()
+
+
+def _run_tesseract_ocr(image_bytes: bytes) -> str:
+    """Run local Tesseract OCR on image bytes when available."""
     tesseract_bin = shutil.which("tesseract")
     if not tesseract_bin:
         return ""
@@ -239,6 +314,19 @@ def _run_ocr_on_image_bytes(image_bytes: bytes) -> str:
         if tmp_path and os.path.exists(tmp_path):
             with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
+
+
+def _run_ocr_on_image_bytes(image_bytes: bytes) -> str:
+    """Run local OCR (RapidOCR primary, Tesseract fallback) when OCR_ENGINE is enabled."""
+    settings = get_settings()
+    engine = (settings.ocr_engine or "").strip().lower()
+    if engine in {"none", "off", "disabled"}:
+        return ""
+    if engine != "tesseract":
+        rapid_text = _run_rapidocr_on_image_bytes(image_bytes)
+        if rapid_text:
+            return rapid_text
+    return _run_tesseract_ocr(image_bytes)
 
 
 def extract_pdf_first_image_b64(data: bytes, max_pages: int = 3) -> tuple[str, str] | None:

@@ -55,20 +55,50 @@ export function normalizeScheduleTimeSlot(raw: string): string {
   return `${m[1]!.padStart(2, "0")}:${m[2]}-${m[3]!.padStart(2, "0")}:${m[4]}`;
 }
 
+function startMinutesOfSlot(slotId: string): number {
+  const m = slotId.match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return 9999;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
 export function buildPeriodRowsForEntries(
   entries: ReadonlyArray<{ readonly timeSlot: string }>,
 ): PeriodSlot[] {
   const known = new Set(DEFAULT_PERIOD_SLOTS.map((s) => s.id));
+  const usedIds = new Set<string>();
   const extraIds = new Set<string>();
+  let hasCustomAfternoon = false;
+
   for (const e of entries) {
     const id = normalizeScheduleTimeSlot(e.timeSlot);
-    if (id && !known.has(id)) {
+    if (!id) continue;
+    usedIds.add(id);
+    if (!known.has(id)) {
       extraIds.add(id);
+      if (startMinutesOfSlot(id) >= 13 * 60 + 30) {
+        hasCustomAfternoon = true;
+      }
     }
   }
-  const extraRows: PeriodSlot[] = [...extraIds].sort().map((id) => ({
+
+  const baseRows = DEFAULT_PERIOD_SLOTS.filter((slot) => {
+    if (
+      hasCustomAfternoon &&
+      !slot.isBreak &&
+      startMinutesOfSlot(slot.id) >= 14 * 60 &&
+      !usedIds.has(slot.id)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const extraRows: PeriodSlot[] = [...extraIds].map((id) => ({
     id,
     label: id.replace("-", " – "),
   }));
-  return [...DEFAULT_PERIOD_SLOTS, ...extraRows];
+
+  return [...baseRows, ...extraRows].sort(
+    (a, b) => startMinutesOfSlot(a.id) - startMinutesOfSlot(b.id) || a.id.localeCompare(b.id),
+  );
 }
