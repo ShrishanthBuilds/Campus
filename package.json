@@ -51,7 +51,8 @@
     "typecheck:solution": "npm run db:generate && tsc -b tsconfig.json --force --pretty",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test",
     "verify:ci": "npm run format:check && npm run lint && npm run typecheck:solution && npm test",
-    "verify:ai": "npm run lint:ai && npm run typecheck:ai && npm run test:ai"
+    "verify:ai": "npm run lint:ai && npm run typecheck:ai && npm run test:ai",
+    "archive:safe": "git archive --format=zip --prefix=Campus/ HEAD -o ../SmartCampus-project.zip"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

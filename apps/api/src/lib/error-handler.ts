@@ -12,6 +12,7 @@ import { ZodError } from "zod";
 import { ApiError } from "./errors.js";
 import type { Logger } from "./logger.js";
 import { requestIdOf } from "./request-context.js";
+import { reportExceptionToSentry } from "./sentry.js";
 import { toValidationIssues } from "./validation.js";
 
 export interface MappedError {
@@ -44,6 +45,16 @@ export function createErrorHandler(logger: Logger) {
       requestId,
       errorType: err instanceof Error ? err.name : typeof err,
     });
+    reportExceptionToSentry(
+      err,
+      {
+        requestId,
+        method: req.method,
+        path: req.path,
+        service: "api",
+      },
+      logger,
+    );
 
     const body: ApiFailure = failure(
       "INTERNAL_ERROR",

@@ -5,7 +5,6 @@ import 'src/ui/page_transitions.dart';
 
 import 'src/api_client.dart';
 import 'src/models.dart';
-import 'src/screens/assistant_screen.dart';
 import 'src/screens/dashboard_tab.dart';
 import 'src/screens/events_calendar_screens.dart';
 import 'src/screens/notes_screen.dart';
@@ -289,7 +288,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'AI-powered academic notes, live schedule, campus events, and WhatsApp assistant.',
+                      'AI-powered academic notes, live schedule, and campus events.',
                     ),
                     const SizedBox(height: 16),
                     SegmentedButton<_AuthMode>(
@@ -436,7 +435,6 @@ class _AppHomeShellState extends State<AppHomeShell> {
   Widget build(BuildContext context) {
     final isStaff =
         widget.user.role == 'teacher' ||
-        widget.user.role == 'hod' ||
         widget.user.role == 'admin';
 
     final pages = <Widget>[
@@ -535,11 +533,6 @@ class _AppHomeShellState extends State<AppHomeShell> {
                 Navigator.of(context).pop();
                 setState(() => _tabIndex = 3);
               },
-            ),
-            ListTile(
-              leading: const Icon(Icons.smart_toy_outlined),
-              title: const Text('AI Bot'),
-              onTap: () => _openRoute(AssistantScreen(api: widget.api)),
             ),
             ListTile(
               leading: const Icon(Icons.notifications_outlined),

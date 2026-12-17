@@ -12,7 +12,7 @@
 - **Production Deployment:** `docs/PRODUCTION_DEPLOYMENT.md`
 - **Owner Setup Guide:** `docs/OWNER_SETUP_GUIDE.md`
 - **Test Coverage Matrix:** `docs/TEST_COVERAGE_MATRIX.md`
-- **Full Technical Reference:** `project.txt`
+- **Archived Historical Reports & Context Notes:** `docs/archive/` (`PROJECT_REPORT.txt`, `PROJECT_CONTEXT_FOR_AI.txt`, `project.txt`, `skills.txt`)
 
 ## Recent Security & Reliability Hardening (2026-12-05)
 

@@ -250,6 +250,16 @@ function main(): void {
   const app = createApp({
     serviceName: SERVICE_NAME,
     version: VERSION,
+    checkDatabase: async () => {
+      await prisma.$queryRawUnsafe("SELECT 1");
+      return true;
+    },
+    checkAiService: async () => {
+      const res = await fetch(`${config.ai.baseUrl}/health`, {
+        signal: AbortSignal.timeout(2500),
+      });
+      return res.ok;
+    },
     capabilities: {
       storageDriver: config.storage.driver === "s3" && s3Creds ? "s3" : "local",
       pushFcm: pushAdapter instanceof FcmPushNotificationAdapter,

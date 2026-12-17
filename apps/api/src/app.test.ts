@@ -91,4 +91,35 @@ describe("api", () => {
     assert.equal(body.ok, false);
     assert.equal(body.error.code, "BAD_REQUEST");
   });
+
+  it("exposes /health/live and /health/ready probes with 503 when degraded", async () => {
+    const liveRes = await fetch(`${baseUrl}/health/live`);
+    assert.equal(liveRes.status, 200);
+
+    const readyRes = await fetch(`${baseUrl}/health/ready`);
+    assert.equal(readyRes.status, 200);
+
+    const degradedApp = createApp({
+      serviceName: "api",
+      version: "test",
+      webOrigin: "http://localhost:3000",
+      checkDatabase: async () => false,
+      checkAiService: async () => true,
+    }).listen(0, "127.0.0.1");
+    await once(degradedApp, "listening");
+    const addr = degradedApp.address() as AddressInfo;
+    try {
+      const degradedRes = await fetch(`http://127.0.0.1:${addr.port}/health/ready`);
+      assert.equal(degradedRes.status, 503);
+      const body = (await degradedRes.json()) as {
+        status: string;
+        checks: { database: string; aiService: string };
+      };
+      assert.equal(body.status, "degraded");
+      assert.equal(body.checks.database, "down");
+      assert.equal(body.checks.aiService, "ok");
+    } finally {
+      await new Promise<void>((resolve) => degradedApp.close(() => resolve()));
+    }
+  });
 });

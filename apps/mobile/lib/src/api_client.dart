@@ -252,15 +252,6 @@ class SmartCampusApiClient {
     );
   }
 
-  Future<ApiResponse<String>> askAssistant(String message) {
-    return _request(
-      'POST',
-      '/assistant/chat',
-      body: <String, dynamic>{'message': message},
-      parse: (data) => data['reply'] as String? ?? 'No reply received.',
-    );
-  }
-
   Future<ApiResponse<List<PendingStudentItem>>> getPendingStudents() {
     return _request(
       'GET',
@@ -282,48 +273,6 @@ class SmartCampusApiClient {
       body: action == 'reject'
           ? <String, dynamic>{'reason': 'Rejected during mobile verification'}
           : <String, dynamic>{},
-      parse: (_) => true,
-    );
-  }
-
-  Future<ApiResponse<bool>> requestHodPromotion(String branchId, {String? note}) {
-    return _request(
-      'POST',
-      '/teachers/request-hod',
-      body: <String, dynamic>{
-        'branchId': branchId,
-        if (note != null && note.isNotEmpty) 'note': note,
-      },
-      parse: (_) => true,
-    );
-  }
-
-  Future<ApiResponse<List<Map<String, dynamic>>>> getMyHodRequests() {
-    return _request(
-      'GET',
-      '/teachers/hod-requests',
-      parse: (data) => (data['requests'] as List<dynamic>? ?? <dynamic>[])
-          .cast<Map<String, dynamic>>(),
-    );
-  }
-
-  Future<ApiResponse<List<Map<String, dynamic>>>> getPendingHodRequests() {
-    return _request(
-      'GET',
-      '/approvals/hod-requests',
-      parse: (data) => (data['items'] as List<dynamic>? ?? <dynamic>[])
-          .cast<Map<String, dynamic>>(),
-    );
-  }
-
-  Future<ApiResponse<bool>> decideHodRequest(String requestId, bool approve) {
-    final action = approve ? 'approve' : 'reject';
-    return _request(
-      'POST',
-      '/approvals/hod-requests/$requestId/$action',
-      body: approve
-          ? <String, dynamic>{}
-          : <String, dynamic>{'reason': 'Declined by Admin'},
       parse: (_) => true,
     );
   }
