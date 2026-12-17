@@ -114,10 +114,18 @@ if errorlevel 1 (
     echo [4/6] Python AI Service already healthy on 8010. >> "%LOG_FILE%"
 )
 
-:: 5. Start Node/Express API Server (port 4010) hidden in background
+:: 5. Start Node/Express API Server (port 4010) hidden in background (restart if dist/index.js changed)
+set "API_NEEDS_START=0"
 powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:4010/health' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { exit 0 } } catch {}; exit 1" >nul 2>&1
 if errorlevel 1 (
+    set "API_NEEDS_START=1"
+) else (
+    powershell -NoProfile -Command "$m=if(Test-Path 'apps\api\dist\index.js'){(Get-Item 'apps\api\dist\index.js').LastWriteTimeUtc.Ticks.ToString()}else{''}; $run=if(Test-Path 'var\logs\api.mtime'){Get-Content 'var\logs\api.mtime' -Raw}else{''}; if($m.Trim() -ne $run.Trim()){ Get-NetTCPConnection -LocalPort 4010 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null }; exit 0 } else { exit 1 }" >nul 2>&1
+    if not errorlevel 1 set "API_NEEDS_START=1"
+)
+if "%API_NEEDS_START%"=="1" (
     echo [5/6] Starting Node API Server on 127.0.0.1:4010... >> "%LOG_FILE%"
+    powershell -NoProfile -Command "if(Test-Path 'apps\api\dist\index.js'){ (Get-Item 'apps\api\dist\index.js').LastWriteTimeUtc.Ticks.ToString() | Set-Content 'var\logs\api.mtime' }" >nul 2>&1
     powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList 'dist/index.js' -WorkingDirectory '%~dp0apps\api' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\api.log' -RedirectStandardError '%~dp0var\logs\api.err.log'"
 ) else (
     echo [5/6] Node API Server already healthy on 4010. >> "%LOG_FILE%"
