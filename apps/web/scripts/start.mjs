@@ -7,7 +7,7 @@ const nextBin = require.resolve("next/dist/bin/next");
 
 const port = process.env.PORT?.trim() || "3010";
 const host =
-  process.env.HOSTNAME?.trim() ||
+  process.env.HOST?.trim() ||
   (process.env.NODE_ENV === "production" || process.env.PORT || process.env.RENDER
     ? "0.0.0.0"
     : "127.0.0.1");
