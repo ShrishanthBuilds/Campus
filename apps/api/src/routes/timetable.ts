@@ -15,6 +15,12 @@ import { BadRequestError, ConflictError, NotFoundError } from "../lib/errors.js"
 import { extractUploadedScheduleText } from "../lib/extract-upload-text.js";
 import { createProgressResponder } from "../lib/progress-stream.js";
 import { validate, validated } from "../lib/validation.js";
+import {
+  fetchSectionsAndEntriesForTeacher,
+  fetchTeacherAssignments,
+  findSameDayTimetableSlots,
+  type TeacherAssignmentScope,
+} from "../repositories/timetable-repository.js";
 import type { AiRouterService } from "../services/ai-router.js";
 import {
   autoArrangeTeacherTimetableWithAi,
@@ -23,7 +29,6 @@ import {
 import {
   listVisibleTimetable,
   resolveCurrentAndNextClass,
-  TIMETABLE_SELECT,
   toTimetableCellDto,
 } from "../services/timetable.js";
 import {
@@ -101,23 +106,7 @@ async function assertNoTimetableConflict(
     readonly endsAt: Date;
   },
 ): Promise<void> {
-  const sameDay = await prisma.timetableEntry.findMany({
-    where: {
-      dayOfWeek: params.dayOfWeek,
-      ...(params.excludeId === undefined ? {} : { id: { not: params.excludeId } }),
-      OR: [
-        { sectionId: params.sectionId },
-        ...(params.teacherId === null ? [] : [{ teacherId: params.teacherId }]),
-      ],
-    },
-    select: {
-      id: true,
-      sectionId: true,
-      teacherId: true,
-      startsAt: true,
-      endsAt: true,
-    },
-  });
+  const sameDay = await findSameDayTimetableSlots(prisma, params);
 
   for (const existing of sameDay) {
     if (!timesOverlap(params.startsAt, params.endsAt, existing.startsAt, existing.endsAt)) {
@@ -132,20 +121,6 @@ async function assertNoTimetableConflict(
   }
 }
 
-interface TeacherAssignmentScope {
-  readonly subjectId: string;
-  readonly sectionId: string;
-  readonly branchId: string;
-  readonly branchCode: string;
-  readonly branchName: string;
-  readonly sectionName: string;
-  readonly sectionCode: string | null;
-  readonly semesterId: string;
-  readonly semesterName: string;
-  readonly subjectCode: string;
-  readonly subjectName: string;
-}
-
 function normalizeToken(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -155,43 +130,11 @@ function teacherClassLabel(a: TeacherAssignmentScope): string {
   return `${a.branchCode} · ${a.semesterName} (${sectionLabel})`;
 }
 
-/**
- * All teaching assignments of a teacher, with the branch/semester/section/subject
- * labels needed to combine the teacher's timetable across every class.
- */
 async function loadTeacherAssignments(
   prisma: PrismaClient,
   teacherId: string,
 ): Promise<TeacherAssignmentScope[]> {
-  const rows = await prisma.teacherAssignment.findMany({
-    where: { teacherId },
-    include: {
-      subject: { select: { id: true, name: true, code: true } },
-      semester: { select: { id: true, name: true } },
-      section: {
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          branchId: true,
-          branch: { select: { code: true, name: true } },
-        },
-      },
-    },
-  });
-  return rows.map((row) => ({
-    subjectId: row.subjectId,
-    sectionId: row.sectionId,
-    branchId: row.section.branchId,
-    branchCode: row.section.branch.code,
-    branchName: row.section.branch.name,
-    sectionName: row.section.name,
-    sectionCode: row.section.code,
-    semesterId: row.semesterId,
-    semesterName: row.semester.name,
-    subjectCode: row.subject.code,
-    subjectName: row.subject.name,
-  }));
+  return fetchTeacherAssignments(prisma, teacherId);
 }
 
 /** Whether a manually entered class label refers to the assignment's class. */
@@ -274,26 +217,11 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         return;
       }
 
-      const [sections, fullSectionEntries] = await Promise.all([
-        options.prisma.section.findMany({
-          where: { id: { in: matchedSectionIds } },
-          select: {
-            id: true,
-            name: true,
-            code: true,
-            branch: { select: { code: true } },
-            semester: { select: { name: true } },
-          },
-        }),
-        options.prisma.timetableEntry.findMany({
-          where: {
-            sectionId: { in: matchedSectionIds },
-            ...(query.dayOfWeek === undefined ? {} : { dayOfWeek: query.dayOfWeek }),
-          },
-          orderBy: [{ dayOfWeek: "asc" }, { startsAt: "asc" }],
-          select: TIMETABLE_SELECT,
-        }),
-      ]);
+      const { sections, entries: fullSectionEntries } = await fetchSectionsAndEntriesForTeacher(
+        options.prisma,
+        matchedSectionIds,
+        query.dayOfWeek,
+      );
 
       const sectionMap = new Map(sections.map((s) => [s.id, s]));
       const bySection = new Map<string, TimetableCellDto[]>();

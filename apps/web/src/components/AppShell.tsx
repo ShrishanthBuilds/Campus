@@ -14,6 +14,7 @@ import {
   markNotificationRead,
   recordGuestVisit,
 } from "../lib/api";
+import { apiBaseUrl } from "../lib/api/client";
 import { EnsureQueryProvider, queryKeys } from "../lib/query-client";
 import { resolveNotificationHref } from "../lib/notification-nav";
 import { CosmicDotCanvas } from "./CosmicDotCanvas";
@@ -253,6 +254,21 @@ function AppShellInner({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
   }, [queryClient]);
+
+  useEffect(() => {
+    if (!user || user.id.startsWith("preview-") || typeof EventSource === "undefined") return;
+    const es = new EventSource(`${apiBaseUrl()}/notifications/stream`, { withCredentials: true });
+    const onNotif = () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationsAll });
+    };
+    es.addEventListener("notification.created", onNotif);
+    es.addEventListener("file.status", onNotif);
+    return () => {
+      es.removeEventListener("notification.created", onNotif);
+      es.removeEventListener("file.status", onNotif);
+      es.close();
+    };
+  }, [user, queryClient]);
 
   async function handleNotificationClick(n: NotificationDto) {
     setNotifMenuOpen(false);

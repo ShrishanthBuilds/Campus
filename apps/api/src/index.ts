@@ -27,6 +27,7 @@ import { createSessionMiddleware } from "./auth/session-middleware.js";
 import { createLogger } from "./lib/logger.js";
 import { createAcademicRouter } from "./routes/academic.js";
 import { createAdminAiRouter } from "./routes/admin-ai.js";
+import { createAdminJobsRouter } from "./routes/admin-jobs.js";
 import { createAdminWhatsAppRouter } from "./routes/admin-whatsapp.js";
 import { createAdminRouter } from "./routes/admin.js";
 import { createApprovalsRouter } from "./routes/approvals.js";
@@ -44,11 +45,13 @@ import { createWhatsAppWebhookRouter } from "./routes/whatsapp-webhook.js";
 import { AiRouterService } from "./services/ai-router.js";
 import { BaileysWhatsAppManager } from "./services/baileys-whatsapp.js";
 import { IngestionPipelineService } from "./services/ingestion.js";
+import { JobQueueService } from "./services/job-queue.js";
 import {
   FcmPushNotificationAdapter,
   NoopPushNotificationAdapter,
   startReminderScheduler,
 } from "./services/notifications.js";
+import { sharedRealtimeBus } from "./services/realtime-bus.js";
 import { MetaWhatsAppOutboundAdapter } from "./services/whatsapp-bot.js";
 
 const SERVICE_NAME = "api";
@@ -173,10 +176,24 @@ function main(): void {
     }),
     aiRouter,
   });
+  const jobQueue = new JobQueueService({
+    databaseUrl: process.env["DATABASE_URL"],
+    logger,
+    prisma,
+    ingestion: ingestionService,
+    pushAdapter,
+    realtimeBus: sharedRealtimeBus,
+  });
+  const adminJobsRouter = createAdminJobsRouter({
+    prisma,
+    webOrigin: config.api.webOrigin,
+    jobQueue,
+  });
   const filesRouter = createFilesRouter({
     prisma,
     storage: storageService,
     ingestion: ingestionService,
+    jobQueue,
     maxUploadBytes: config.storage.maxUploadBytes,
     webOrigin: config.api.webOrigin,
   });
@@ -278,6 +295,7 @@ function main(): void {
       approvalsRouter,
       adminRouter,
       adminAiRouter,
+      adminJobsRouter,
       adminWhatsAppRouter,
       academicRouter,
       assignmentsRouter,
@@ -309,6 +327,8 @@ function main(): void {
       nodeEnv: config.nodeEnv,
     });
     void baileysManager.restoreIfSessionExists();
+    void sharedRealtimeBus.connectDatabase(process.env["DATABASE_URL"]);
+    void jobQueue.start(process.env["WORKER_INLINE"] !== "false");
   });
 
   // Also bind IPv6 loopback (::1) when listening on 127.0.0.1 so browsers that
@@ -336,6 +356,8 @@ function main(): void {
     forceExit.unref();
 
     reminderScheduler.stop();
+    void jobQueue.stop();
+    void sharedRealtimeBus.close();
     void baileysManager.shutdown();
     serverIpv6?.close();
 

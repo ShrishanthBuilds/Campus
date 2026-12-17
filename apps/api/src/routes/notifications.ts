@@ -13,6 +13,7 @@ import {
   toNotificationDto,
   type PushNotificationAdapter,
 } from "../services/notifications.js";
+import { sharedRealtimeBus } from "../services/realtime-bus.js";
 
 export interface NotificationsRouterOptions {
   readonly prisma: PrismaClient;
@@ -113,6 +114,32 @@ export function createNotificationsRouter(options: NotificationsRouterOptions): 
       }
     },
   );
+
+  router.get("/notifications/stream", requireAuth, (req, res) => {
+    const principal = (req as AuthenticatedRequest).principal!;
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+    res.write(`event: connected\ndata: ${JSON.stringify({ userId: principal.userId })}\n\n`);
+
+    const unsubscribe = sharedRealtimeBus.subscribeUser(principal.userId, (evt) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${evt.event}\ndata: ${JSON.stringify(evt.payload)}\n\n`);
+    });
+    const keepalive = setInterval(() => {
+      if (!res.writableEnded) {
+        res.write(": keepalive\n\n");
+      }
+    }, 20_000);
+    keepalive.unref();
+
+    req.on("close", () => {
+      clearInterval(keepalive);
+      unsubscribe();
+    });
+  });
 
   router.post(
     "/notifications/:id/read",

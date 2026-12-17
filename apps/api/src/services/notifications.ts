@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import type { NotificationDto, NotificationTypeDto } from "@smartcampus/contracts";
 import type { Prisma, PrismaClient } from "@smartcampus/database";
+import { sharedRealtimeBus } from "./realtime-bus.js";
 
 export interface PushMessagePayload {
   readonly fcmToken: string;
@@ -229,7 +230,7 @@ export async function dispatchNotificationToUsers(
       }
     }
 
-    await prisma.notification.create({
+    const createdRow = await prisma.notification.create({
       data: {
         userId,
         type: input.type,
@@ -244,6 +245,21 @@ export async function dispatchNotificationToUsers(
         sentPushAt,
       },
     });
+    if (createdRow && createdRow.createdAt instanceof Date) {
+      sharedRealtimeBus.emitUserEvent(userId, "notification.created", {
+        notification: toNotificationDto(createdRow),
+      });
+    } else {
+      sharedRealtimeBus.emitUserEvent(userId, "notification.created", {
+        notification: {
+          userId,
+          type: input.type,
+          title: input.title,
+          body: input.body,
+          classId: input.classId ?? null,
+        },
+      });
+    }
     createdCount += 1;
   }
 

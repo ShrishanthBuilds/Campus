@@ -1,0 +1,17 @@
+node_modules
+**/node_modules
+**/.next
+**/dist
+.git
+.env
+.env.*
+storage-data
+apps/api/data
+apps/mobile
+apps/desktop
+services/ai/.venv
+services/ai/.pytest_cache
+services/ai/.ruff_cache
+services/ai/.mypy_cache
+*.zip
+*.log

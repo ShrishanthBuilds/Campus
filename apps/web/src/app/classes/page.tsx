@@ -22,7 +22,7 @@ import {
   sendClassMessage,
   uploadClassTimetableFile,
 } from "../../lib/api";
-import type { ProgressStageEvent } from "../../lib/api/client";
+import { apiBaseUrl, type ProgressStageEvent } from "../../lib/api/client";
 import { EnsureQueryProvider, queryKeys } from "../../lib/query-client";
 import {
   ClassScheduleGrid,
@@ -61,6 +61,7 @@ function ClassesWorkspaceContent() {
 
   const [selectedClassId, setSelectedClassId] = useState<string | null>(queryClassId);
   const [activeTab, setActiveTab] = useState<ClassWorkspaceTab>(queryTab);
+  const [sseConnected, setSseConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -128,9 +129,48 @@ function ClassesWorkspaceContent() {
     [classes, selectedClassId],
   );
 
+  useEffect(() => {
+    setSseConnected(false);
+    if (!selectedClass || typeof EventSource === "undefined") return;
+    const streamUrl = `${apiBaseUrl()}/classes/${encodeURIComponent(selectedClass.id)}/stream`;
+    const es = new EventSource(streamUrl, { withCredentials: true });
+    const onConnected = () => setSseConnected(true);
+    const onClassMessage = (evt: MessageEvent) => {
+      setSseConnected(true);
+      try {
+        const parsed = JSON.parse(String(evt.data)) as { message?: ClassMessageDto };
+        const incoming = parsed.message;
+        if (!incoming) return;
+        queryClient.setQueryData(
+          queryKeys.classMessages(selectedClass.id),
+          (old: { messages: ClassMessageDto[]; canSendMessages: boolean } | undefined) => {
+            if (!old) return { messages: [incoming], canSendMessages: true };
+            if (old.messages.some((m) => m.id === incoming.id)) return old;
+            return { ...old, messages: [...old.messages, incoming] };
+          },
+        );
+      } catch {
+        // Ignore malformed SSE event payload
+      }
+    };
+    const onFileStatus = () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.classNotes(selectedClass.id) });
+    };
+    es.addEventListener("connected", onConnected);
+    es.addEventListener("class.message", onClassMessage);
+    es.addEventListener("file.status", onFileStatus);
+    return () => {
+      es.removeEventListener("connected", onConnected);
+      es.removeEventListener("class.message", onClassMessage);
+      es.removeEventListener("file.status", onFileStatus);
+      es.close();
+    };
+  }, [selectedClass, queryClient]);
+
   const messagesQuery = useQuery({
     queryKey: queryKeys.classMessages(selectedClass?.id ?? ""),
     enabled: Boolean(selectedClass),
+    refetchInterval: sseConnected ? false : 800,
     queryFn: async () => {
       const res = await fetchClassMessages(selectedClass!.id);
       if (!res.ok) return { messages: [] as ClassMessageDto[], canSendMessages: true };
@@ -186,7 +226,9 @@ function ClassesWorkspaceContent() {
         queryKeys.classMessages(selectedClass!.id),
         (old: { messages: ClassMessageDto[]; canSendMessages: boolean } | undefined) =>
           old
-            ? { ...old, messages: [...old.messages, msg] }
+            ? old.messages.some((m) => m.id === msg.id)
+              ? old
+              : { ...old, messages: [...old.messages, msg] }
             : { messages: [msg], canSendMessages: true },
       );
     },

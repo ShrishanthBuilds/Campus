@@ -443,16 +443,11 @@ export function ClassScheduleGrid({
                         ) : canModify ? (
                           <button
                             type="button"
-                            className="btn btn--secondary"
-                            style={{
-                              width: "100%",
-                              padding: "0.35rem",
-                              fontSize: "0.75rem",
-                              opacity: 0.78,
-                            }}
+                            aria-label="+ Add Period"
+                            className="btn btn--secondary w-full !min-h-8 !px-2 !py-1 text-xs opacity-80"
                             onClick={() => openNewCell(day, slot.id)}
                           >
-                            + Add Period
+                            + Add
                           </button>
                         ) : (
                           <span className="muted" style={{ fontSize: "0.78rem" }}>

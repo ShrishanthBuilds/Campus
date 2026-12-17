@@ -18,6 +18,10 @@ import { AI_TASK_TYPES } from "@smartcampus/contracts";
 import type { PrismaClient } from "@smartcampus/database";
 import { createLogger, type Logger } from "../lib/logger.js";
 import {
+  findActiveAdminUserIds,
+  persistDiscoveredProviderModels,
+} from "../repositories/ai-provider-repository.js";
+import {
   AI_PROVIDER_CATALOG,
   AiDriverError,
   AiDriverRegistry,
@@ -287,15 +291,11 @@ export class AiRouterService {
 
   private async notifyAdminsOfAiAlert(title: string, body: string): Promise<void> {
     try {
-      const admins = await this.prisma.user.findMany({
-        where: { isActive: true, accountStatus: "active", role: { name: "admin" } },
-        select: { id: true },
-        take: 20,
-      });
-      if (admins.length === 0) return;
+      const adminIds = await findActiveAdminUserIds(this.prisma);
+      if (adminIds.length === 0) return;
       await this.prisma.notification.createMany({
-        data: admins.map((a) => ({
-          userId: a.id,
+        data: adminIds.map((userId) => ({
+          userId,
           type: "system",
           title,
           body: redactAiSecrets(body).slice(0, 400),
@@ -328,40 +328,7 @@ export class AiRouterService {
       organizationId: provider.organizationId,
     });
 
-    const discoveredIds = new Set(discovered.map((m) => m.modelId));
-    for (const model of discovered) {
-      await this.prisma.aiModelConfig.upsert({
-        where: { providerId_modelId: { providerId, modelId: model.modelId } },
-        create: {
-          providerId,
-          modelId: model.modelId,
-          displayName: model.displayName,
-          capabilities: model.capabilities as unknown as object,
-          contextWindow: model.contextWindow,
-          isAvailable: true,
-          isEnabled: true,
-          isManual: false,
-        },
-        update: {
-          displayName: model.displayName,
-          capabilities: model.capabilities as unknown as object,
-          contextWindow: model.contextWindow,
-          isAvailable: true,
-        },
-      });
-    }
-
-    // Mark previously discovered (non-manual) models absent from API as unavailable
-    if (discovered.length > 0) {
-      await this.prisma.aiModelConfig.updateMany({
-        where: {
-          providerId,
-          isManual: false,
-          modelId: { notIn: [...discoveredIds] },
-        },
-        data: { isAvailable: false },
-      });
-    }
+    await persistDiscoveredProviderModels(this.prisma, providerId, discovered);
 
     return discovered;
   }

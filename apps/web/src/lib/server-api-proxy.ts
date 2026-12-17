@@ -164,6 +164,10 @@ export async function proxyApiRequest(
   const targetUrl = `${resolved.baseUrl}${upstreamPathWithQuery.startsWith("/") ? "" : "/"}${upstreamPathWithQuery}`;
   const method = request.method.toUpperCase();
   const headers = buildForwardHeaders(request);
+  const isSseStream =
+    method === "GET" &&
+    ((request.headers.get("accept") ?? "").includes("text/event-stream") ||
+      upstreamPathWithQuery.split("?")[0]?.endsWith("/stream") === true);
   const timeoutMs = options?.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
 
   const hasBody = method !== "GET" && method !== "HEAD" && request.body !== null;
@@ -184,7 +188,7 @@ export async function proxyApiRequest(
       headers,
       cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: isSseStream ? request.signal : AbortSignal.timeout(timeoutMs),
     };
     if (bufferedBody !== undefined) {
       fetchInit.body = bufferedBody;

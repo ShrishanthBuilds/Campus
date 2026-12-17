@@ -1,3 +1,4 @@
+import { wrapUntrustedDocumentData } from "../lib/quotas.js";
 import type { AiRouterService } from "./ai-router.js";
 import {
   parseClassTimetableText,
@@ -181,7 +182,9 @@ export async function extractTimetableEntriesWithAi(options: {
         ].join("\n"),
       ];
       if (hasExtractedText) {
-        promptParts.push(`Document / OCR layout text:\n${options.extractedText.slice(0, 14_000)}`);
+        promptParts.push(
+          wrapUntrustedDocumentData(options.extractedText.slice(0, 14_000), "schedule"),
+        );
       }
       const res = await options.aiRouter.executeTaskCompletion(
         "pdf_understanding",

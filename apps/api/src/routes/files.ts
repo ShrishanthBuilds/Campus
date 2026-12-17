@@ -14,13 +14,17 @@ import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireCapability, type AuthenticatedRequest } from "../authz/authorize.js";
 import { getCrClassIds, getTeacherClassIds } from "../lib/class-scope.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../lib/errors.js";
+import { enforceUserQuota } from "../lib/quotas.js";
 import { validate, validated } from "../lib/validation.js";
 import { toFileRecordDto, type IngestionPipelineService } from "../services/ingestion.js";
+import type { JobQueueService } from "../services/job-queue.js";
+import { sharedRealtimeBus } from "../services/realtime-bus.js";
 
 export interface FilesRouterOptions {
   readonly prisma: PrismaClient;
   readonly storage: FileStorageService;
   readonly ingestion: IngestionPipelineService;
+  readonly jobQueue?: JobQueueService;
   readonly maxUploadBytes: number;
   readonly webOrigin: string;
 }
@@ -70,6 +74,12 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
         throw new BadRequestError('Missing multipart file field "file"');
       }
 
+      await enforceUserQuota(options.prisma, {
+        scope: "upload",
+        userId: principal.userId,
+        maxPerDay: 50,
+      });
+
       const branchId =
         typeof (req.body as { branchId?: unknown })?.branchId === "string"
           ? (req.body as { branchId: string }).branchId
@@ -101,6 +111,37 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
         }
       }
 
+      const wantAsync =
+        String(req.query?.["async"] ?? "") === "true" ||
+        String((req.body as { async?: unknown })?.async ?? "") === "true";
+
+      if (wantAsync && options.jobQueue?.isStarted()) {
+        const jobId = await options.jobQueue.enqueueFileIngestion({
+          principal,
+          filename: uploaded.originalname,
+          declaredMimeType: uploaded.mimetype || "application/octet-stream",
+          base64Bytes: uploaded.buffer.toString("base64"),
+          ...(branchId === undefined ? {} : { branchId }),
+          ...(resolvedClassId === undefined ? {} : { classId: resolvedClassId }),
+          ...(req.ip === undefined ? {} : { ipAddress: req.ip }),
+        });
+        if (jobId) {
+          const payload = {
+            queued: true,
+            jobId,
+            status: "queued",
+            filename: uploaded.originalname,
+            classId: resolvedClassId ?? null,
+          };
+          sharedRealtimeBus.emitUserEvent(principal.userId, "file.status", payload);
+          if (resolvedClassId) {
+            sharedRealtimeBus.emitClassEvent(resolvedClassId, "file.status", payload);
+          }
+          res.status(202).json(success(payload));
+          return;
+        }
+      }
+
       const outcome = await options.ingestion.ingest(
         principal,
         {
@@ -120,6 +161,17 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
           data: { classId: resolvedClassId },
         });
         (outcome.file as { classId?: string | null }).classId = resolvedClassId;
+      }
+
+      const statusPayload = {
+        filename: uploaded.originalname,
+        status: outcome.outcome,
+        fileId: outcome.file?.id ?? null,
+        classId: resolvedClassId ?? null,
+      };
+      sharedRealtimeBus.emitUserEvent(principal.userId, "file.status", statusPayload);
+      if (resolvedClassId) {
+        sharedRealtimeBus.emitClassEvent(resolvedClassId, "file.status", statusPayload);
       }
 
       if (outcome.outcome === "rejected") {

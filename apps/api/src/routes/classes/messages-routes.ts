@@ -5,6 +5,7 @@ import { type AuthenticatedRequest } from "../../authz/authorize.js";
 import { requireAuth } from "../../auth/session-middleware.js";
 import { ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { validate, validated } from "../../lib/validation.js";
+import { sharedRealtimeBus } from "../../services/realtime-bus.js";
 import { classParamSchema, isClassTeacher, type ClassesRouteContext } from "./shared.js";
 
 const sendMessageBodySchema = z.object({
@@ -187,7 +188,48 @@ export function registerClassMessageRoutes(router: Router, ctx: ClassesRouteCont
         createdAt: created.createdAt.toISOString(),
       };
 
+      sharedRealtimeBus.emitClassEvent(cls.id, "class.message", { message: dto });
       res.status(201).json(success({ message: dto }));
+    },
+  );
+
+  router.get(
+    "/classes/:classId/stream",
+    requireAuth(),
+    attachPrincipal,
+    validate({ params: classParamSchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      const { params } = validated<{ params: z.infer<typeof classParamSchema> }>(req);
+
+      const { cls } = await resolveClassMemberAccess(
+        params.classId,
+        principal.userId,
+        principal.role,
+      );
+
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders?.();
+      res.write(`event: connected\ndata: ${JSON.stringify({ classId: cls.id })}\n\n`);
+
+      const unsubscribe = sharedRealtimeBus.subscribeClass(cls.id, (evt) => {
+        if (res.writableEnded) return;
+        res.write(`event: ${evt.event}\ndata: ${JSON.stringify(evt.payload)}\n\n`);
+      });
+      const keepalive = setInterval(() => {
+        if (!res.writableEnded) {
+          res.write(": keepalive\n\n");
+        }
+      }, 20_000);
+      keepalive.unref();
+
+      req.on("close", () => {
+        clearInterval(keepalive);
+        unsubscribe();
+      });
     },
   );
 }

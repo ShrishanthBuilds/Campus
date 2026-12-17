@@ -28,6 +28,18 @@ export interface PageRequest {
   readonly limit: number;
 }
 
+/** Cursor pagination request and slice helper. */
+export interface CursorRequest {
+  readonly cursor: string | undefined;
+  readonly limit: number;
+}
+
+export interface CursorSlice<T> {
+  readonly items: readonly T[];
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
+}
+
 /**
  * The query schema of a list endpoint.
  *
@@ -46,6 +58,35 @@ export function paginationQuerySchema(limits: PaginationLimits): z.ZodType<{
       .max(limits.maxPageSize)
       .default(limits.defaultPageSize),
   });
+}
+
+/** Cursor pagination query schema (`cursor` UUID or opaque id + `limit`). */
+export function cursorQuerySchema(limits: PaginationLimits): z.ZodType<{
+  cursor?: string;
+  limit: number;
+}> {
+  return z.object({
+    cursor: z.string().trim().min(1).max(128).optional(),
+    limit: z.coerce.number().int().min(1).max(limits.maxPageSize).default(limits.defaultPageSize),
+  });
+}
+
+/**
+ * Turn `limit + 1` rows fetched from Prisma into a cursor page slice.
+ */
+export function toCursorSlice<T>(
+  rows: readonly T[],
+  limit: number,
+  getCursor: (row: T) => string,
+): CursorSlice<T> {
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  const last = items[items.length - 1];
+  return {
+    items,
+    nextCursor: hasMore && last !== undefined ? getCursor(last) : null,
+    hasMore,
+  };
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   requestIdOf,
 } from "./lib/request-context.js";
 import { requestLogger } from "./lib/request-logger.js";
+import { buildOpenApiDocument, renderDocsHtml } from "./openapi.js";
 import { createHealthRouter, type HealthRouterOptions } from "./routes/health.js";
 
 export interface AppOptions extends HealthRouterOptions {
@@ -68,11 +69,18 @@ export function createApp(options: AppOptions): Express {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
 
-  app.use((_req: Request, res: Response, next: NextFunction) => {
+  app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    if (req.path === "/docs") {
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+      );
+    } else {
+      res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    }
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     if (process.env["NODE_ENV"] === "production") {
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
@@ -90,6 +98,12 @@ export function createApp(options: AppOptions): Express {
       filter: (req, res) => {
         if (req.headers["x-no-compression"]) return false;
         if (String(req.query?.["stream"] ?? "") === "true") return false;
+        if (
+          req.path.endsWith("/stream") ||
+          (req.headers.accept ?? "").includes("text/event-stream")
+        ) {
+          return false;
+        }
         const ct = String(res.getHeader("Content-Type") ?? "");
         if (ct.includes("application/x-ndjson") || ct.includes("text/event-stream")) return false;
         return compression.filter(req, res);
@@ -143,6 +157,14 @@ export function createApp(options: AppOptions): Express {
   }
 
   app.use(createHealthRouter(options));
+
+  app.get("/openapi.json", (_req: Request, res: Response) => {
+    res.status(200).json(buildOpenApiDocument());
+  });
+
+  app.get("/docs", (_req: Request, res: Response) => {
+    res.status(200).type("html").send(renderDocsHtml());
+  });
 
   for (const router of options.routers ?? []) {
     app.use(router);
