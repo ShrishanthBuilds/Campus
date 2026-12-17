@@ -7,35 +7,17 @@ import {
 } from "@smartcampus/database";
 import { createTestFixture, type TestFixture } from "@smartcampus/database/testing";
 import { createApp } from "../app.js";
-import {
-  OtpDeliveryError,
-  type OtpDeliveryAdapter,
-  type SendOtpParams,
-} from "../auth/otp-delivery.js";
 import { createSessionMiddleware } from "../auth/session-middleware.js";
 import { createAdminRouter } from "./admin.js";
 import { createApprovalsRouter } from "./approvals.js";
 import { createOnboardingRouter } from "./onboarding.js";
-import { createWhatsAppLinkRouter } from "./whatsapp-link.js";
 
 const testDatabaseUrl = process.env["TEST_DATABASE_URL"];
 const describeWithDatabase = testDatabaseUrl === undefined ? describe.skip : describe;
 
-class FakeOtpDeliveryAdapter implements OtpDeliveryAdapter {
-  readonly sent: SendOtpParams[] = [];
-
-  async sendOtp(params: SendOtpParams): Promise<void> {
-    if (params.phoneE164.endsWith("0000")) {
-      throw new OtpDeliveryError("provider_error", "Simulated delivery failure");
-    }
-    this.sent.push(params);
-  }
-}
-
-describeWithDatabase("Phase 2.4 onboarding, approvals, admin & WhatsApp linking (database)", () => {
+describeWithDatabase("Phase 2.4 onboarding, approvals & admin (database)", () => {
   let prisma: PrismaClient;
   let fixture: TestFixture;
-  let otpAdapter: FakeOtpDeliveryAdapter;
   let baseUrl: string;
   let server: ReturnType<ReturnType<typeof createApp>["listen"]>;
   const currentNow = new Date();
@@ -53,7 +35,6 @@ describeWithDatabase("Phase 2.4 onboarding, approvals, admin & WhatsApp linking 
   before(async () => {
     prisma = createDatabaseClient({ connectionString: testDatabaseUrl as string });
     fixture = await createTestFixture(prisma);
-    otpAdapter = new FakeOtpDeliveryAdapter();
 
     const college = await prisma.college.findUniqueOrThrow({ where: { id: fixture.collegeId } });
     universityId = college.universityId;
@@ -71,18 +52,6 @@ describeWithDatabase("Phase 2.4 onboarding, approvals, admin & WhatsApp linking 
         createOnboardingRouter({ prisma, webOrigin: "http://localhost:3000" }),
         createApprovalsRouter({ prisma, webOrigin: "http://localhost:3000" }),
         createAdminRouter({ prisma, webOrigin: "http://localhost:3000" }),
-        createWhatsAppLinkRouter({
-          prisma,
-          otpDeliveryAdapter: otpAdapter,
-          otpHmacSecret: "test-otp-hmac-secret-at-least-32-characters",
-          otpTtlMinutes: 10,
-          otpMaxAttempts: 3,
-          otpResendCooldownSeconds: 60,
-          otpMaxResends: 2,
-          webOrigin: "http://localhost:3000",
-          now: () => currentNow,
-          generateOtp: () => "739201",
-        }),
       ],
     });
 
@@ -255,74 +224,5 @@ describeWithDatabase("Phase 2.4 onboarding, approvals, admin & WhatsApp linking 
       body: JSON.stringify({ branchIds: [fixture.branchAlphaId, fixture.branchBetaId] }),
     });
     assert.equal(adminGrant.status, 200);
-  });
-
-  it("links, verifies, blocks duplicates, unlinks, and relinks WhatsApp numbers via OTP", async () => {
-    const token1 = await bearerFor(fixture.studentId);
-    const token2 = await bearerFor(fixture.otherStudentId);
-    const phone = `+9199887${fixture.suffix
-      .slice(0, 5)
-      .replace(/[^0-9]/g, "3")
-      .padEnd(5, "4")}`;
-
-    const reqRes = await fetch(`${baseUrl}/auth/whatsapp/link/request`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token1}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ phoneNumber: phone, channel: "whatsapp" }),
-    });
-    assert.equal(reqRes.status, 201);
-    const reqText = await reqRes.text();
-    // OTP must never be exposed in HTTP responses
-    assert.equal(reqText.includes("739201"), false);
-    const reqData = (JSON.parse(reqText) as { data: { verificationId: string } }).data;
-    assert.equal(otpAdapter.sent[otpAdapter.sent.length - 1]?.otp, "739201");
-
-    // Wrong OTP fails with 400
-    const badVerify = await fetch(`${baseUrl}/auth/whatsapp/link/verify`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token1}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ verificationId: reqData.verificationId, otp: "000000" }),
-    });
-    assert.equal(badVerify.status, 400);
-
-    // Correct OTP links account
-    const okVerify = await fetch(`${baseUrl}/auth/whatsapp/link/verify`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token1}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ verificationId: reqData.verificationId, otp: "739201" }),
-    });
-    assert.equal(okVerify.status, 200);
-
-    // Duplicate linking by second user fails with 409
-    const dupReq = await fetch(`${baseUrl}/auth/whatsapp/link/request`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token2}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ phoneNumber: phone, channel: "sms" }),
-    });
-    assert.equal(dupReq.status, 409);
-
-    // Unlink first user, then second user can link
-    const unlinkRes = await fetch(`${baseUrl}/auth/whatsapp/unlink`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token1}`, "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    assert.equal(unlinkRes.status, 200);
-
-    const relinkReq = await fetch(`${baseUrl}/auth/whatsapp/link/request`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token2}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ phoneNumber: phone, channel: "sms" }),
-    });
-    assert.equal(relinkReq.status, 201);
-    const relinkId = ((await relinkReq.json()) as { data: { verificationId: string } }).data
-      .verificationId;
-
-    const relinkVerify = await fetch(`${baseUrl}/auth/whatsapp/link/verify`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token2}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ verificationId: relinkId, otp: "739201" }),
-    });
-    assert.equal(relinkVerify.status, 200);
   });
 });

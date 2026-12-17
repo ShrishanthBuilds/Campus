@@ -94,69 +94,11 @@ class ProfileWhatsAppScreen extends StatefulWidget {
   State<ProfileWhatsAppScreen> createState() => _ProfileWhatsAppScreenState();
 }
 
-const List<({String iso, String name, String dial})> _worldCountryCodes = [
-  (iso: 'IN', name: 'India', dial: '+91'),
-  (iso: 'US', name: 'United States', dial: '+1'),
-  (iso: 'GB', name: 'United Kingdom', dial: '+44'),
-  (iso: 'CA', name: 'Canada', dial: '+1'),
-  (iso: 'AU', name: 'Australia', dial: '+61'),
-  (iso: 'AE', name: 'United Arab Emirates', dial: '+971'),
-  (iso: 'SG', name: 'Singapore', dial: '+65'),
-  (iso: 'DE', name: 'Germany', dial: '+49'),
-  (iso: 'FR', name: 'France', dial: '+33'),
-  (iso: 'JP', name: 'Japan', dial: '+81'),
-  (iso: 'KR', name: 'South Korea', dial: '+82'),
-  (iso: 'SA', name: 'Saudi Arabia', dial: '+966'),
-  (iso: 'NP', name: 'Nepal', dial: '+977'),
-  (iso: 'BD', name: 'Bangladesh', dial: '+880'),
-  (iso: 'LK', name: 'Sri Lanka', dial: '+94'),
-  (iso: 'MY', name: 'Malaysia', dial: '+60'),
-  (iso: 'ID', name: 'Indonesia', dial: '+62'),
-  (iso: 'BR', name: 'Brazil', dial: '+55'),
-  (iso: 'ZA', name: 'South Africa', dial: '+27'),
-  (iso: 'NG', name: 'Nigeria', dial: '+234'),
-];
-
 class _ProfileWhatsAppScreenState extends State<ProfileWhatsAppScreen> {
-  final _phoneCtrl = TextEditingController();
-  final _otpCtrl = TextEditingController();
-  String _selectedDial = '+91';
-  String? _linkedPhone;
-  String? _statusMessage;
-  bool _busy = false;
-
-  String _fullPhoneE164() {
-    final raw = _phoneCtrl.text.trim();
-    if (raw.startsWith('+')) return raw;
-    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
-    return '$_selectedDial$digits';
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _phoneCtrl.dispose();
-    _otpCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    final res = await widget.api.getWhatsAppPhone();
-    if (!mounted) return;
-    setState(() {
-      _linkedPhone = res.ok ? res.data : null;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile & WhatsApp')),
+      appBar: AppBar(title: const Text('Profile & Effects')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -218,112 +160,6 @@ class _ProfileWhatsAppScreenState extends State<ProfileWhatsAppScreen> {
                 ),
               );
             },
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('WhatsApp Linking', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Text(
-                    _linkedPhone != null
-                        ? 'Verified number: $_linkedPhone'
-                        : 'No verified WhatsApp number linked yet.',
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 128,
-                        child: DropdownButtonFormField<String>(
-                          value: _selectedDial,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Code',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: _worldCountryCodes
-                              .map(
-                                (c) => DropdownMenuItem<String>(
-                                  value: c.dial,
-                                  child: Text('${c.iso} ${c.dial}'),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) setState(() => _selectedDial = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _phoneCtrl,
-                          keyboardType: TextInputType.phone,
-                          decoration: const InputDecoration(
-                            labelText: 'Phone Number',
-                            hintText: '9876543210',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            setState(() => _busy = true);
-                            final res = await widget.api.requestWhatsAppOtp(_fullPhoneE164());
-                            if (!mounted) return;
-                            setState(() {
-                              _busy = false;
-                              _statusMessage =
-                                  res.ok ? 'OTP sent! Enter the code below.' : res.errorMessage;
-                            });
-                          },
-                    child: const Text('Send OTP'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _otpCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: '6-digit OTP',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            setState(() => _busy = true);
-                            final res = await widget.api.verifyWhatsAppOtp(
-                              _fullPhoneE164(),
-                              _otpCtrl.text.trim(),
-                            );
-                            if (!mounted) return;
-                            setState(() {
-                              _busy = false;
-                              _statusMessage =
-                                  res.ok ? 'WhatsApp number verified!' : res.errorMessage;
-                            });
-                            if (res.ok) await _load();
-                          },
-                    child: const Text('Verify OTP'),
-                  ),
-                  if (_statusMessage != null) ...[
-                    const SizedBox(height: 8),
-                    Text(_statusMessage!),
-                  ],
-                ],
-              ),
-            ),
           ),
         ],
       ),

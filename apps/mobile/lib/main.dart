@@ -548,7 +548,7 @@ class _AppHomeShellState extends State<AppHomeShell> {
             ),
             ListTile(
               leading: const Icon(Icons.person_outline),
-              title: const Text('Profile & WhatsApp'),
+              title: const Text('Profile & Effects'),
               onTap: () => _openRoute(
                 ProfileWhatsAppScreen(api: widget.api, user: widget.user),
               ),

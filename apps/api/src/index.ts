@@ -22,11 +22,7 @@ import {
   GoogleOAuthProviderAdapter,
   UnconfiguredOAuthProviderAdapter,
 } from "./auth/google-oauth.js";
-import {
-  UnconfiguredOtpDeliveryAdapter,
-  WhatsAppCloudOtpDeliveryAdapter,
-  WhatsAppTransportOtpDeliveryAdapter,
-} from "./auth/otp-delivery.js";
+import { WhatsAppCloudOtpDeliveryAdapter } from "./auth/otp-delivery.js";
 import { createSessionMiddleware } from "./auth/session-middleware.js";
 import { createLogger } from "./lib/logger.js";
 import { createAcademicRouter } from "./routes/academic.js";
@@ -44,7 +40,6 @@ import { createLibraryRouter } from "./routes/library.js";
 import { createNotificationsRouter } from "./routes/notifications.js";
 import { createOnboardingRouter } from "./routes/onboarding.js";
 import { createTimetableRouter } from "./routes/timetable.js";
-import { createWhatsAppLinkRouter } from "./routes/whatsapp-link.js";
 import { createWhatsAppWebhookRouter } from "./routes/whatsapp-webhook.js";
 import { AiRouterService } from "./services/ai-router.js";
 import { BaileysWhatsAppManager } from "./services/baileys-whatsapp.js";
@@ -199,10 +194,6 @@ function main(): void {
     webOrigin: config.api.webOrigin,
     manager: baileysManager,
   });
-  const otpDeliveryAdapter = new WhatsAppTransportOtpDeliveryAdapter(
-    baileysManager,
-    metaOtpFallback ?? new UnconfiguredOtpDeliveryAdapter(),
-  );
   const whatsappOutbound =
     whatsappToken !== undefined &&
     whatsappToken !== "" &&
@@ -256,17 +247,6 @@ function main(): void {
     ingestion: ingestionService,
   });
 
-  const whatsappLinkRouter = createWhatsAppLinkRouter({
-    prisma,
-    otpDeliveryAdapter,
-    otpHmacSecret: authSecrets.otpHmacSecret,
-    otpTtlMinutes: config.auth.otpTtlMinutes,
-    otpMaxAttempts: config.auth.otpMaxAttempts,
-    otpResendCooldownSeconds: config.auth.otpResendCooldownSeconds,
-    otpMaxResends: config.auth.otpMaxResends,
-    webOrigin: config.api.webOrigin,
-  });
-
   const app = createApp({
     serviceName: SERVICE_NAME,
     version: VERSION,
@@ -298,7 +278,6 @@ function main(): void {
       notificationsRouter,
       classesRouter,
       friendsRouter,
-      whatsappLinkRouter,
       whatsappWebhookRouter,
     ],
   });

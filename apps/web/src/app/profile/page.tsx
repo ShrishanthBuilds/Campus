@@ -559,6 +559,41 @@ export default function ProfilePage() {
             />
           </label>
 
+          <div
+            className="row"
+            style={{
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "0.75rem",
+            }}
+          >
+            <div>
+              <strong style={{ fontSize: "0.92rem" }}>Profile Visibility</strong>
+              <div className="muted" style={{ fontSize: "0.8rem" }}>
+                {isProfilePublic
+                  ? "Public: Anyone in your classes can view your profile."
+                  : "Private: Hidden from classmates; visible only to your Teacher and Admin."}
+              </div>
+            </div>
+            <div className="row" style={{ gap: "0.45rem" }}>
+              <button
+                type="button"
+                className={`btn ${isProfilePublic ? "sc-btn-primary" : "btn--secondary"}`}
+                onClick={() => setIsProfilePublic(true)}
+              >
+                Public
+              </button>
+              <button
+                type="button"
+                className={`btn ${!isProfilePublic ? "sc-btn-primary" : "btn--secondary"}`}
+                onClick={() => setIsProfilePublic(false)}
+              >
+                Private
+              </button>
+            </div>
+          </div>
+
           <div className="row" style={{ justifyContent: "flex-end" }}>
             <button className="btn sc-btn-primary" type="submit" disabled={saving}>
               {saving ? "Saving..." : "Save Profile"}

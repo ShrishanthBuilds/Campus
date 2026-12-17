@@ -198,35 +198,6 @@ class SmartCampusApiClient {
     return _request('POST', '/notifications/read-all', parse: (_) => true);
   }
 
-  Future<ApiResponse<String?>> getWhatsAppPhone() {
-    return _request(
-      'GET',
-      '/whatsapp-link/status',
-      parse: (data) {
-        final acct = data['account'] as Map<String, dynamic>?;
-        return acct?['phoneE164'] as String?;
-      },
-    );
-  }
-
-  Future<ApiResponse<bool>> requestWhatsAppOtp(String phoneNumber) {
-    return _request(
-      'POST',
-      '/whatsapp-link/request-otp',
-      body: <String, dynamic>{'phoneNumber': phoneNumber, 'channel': 'whatsapp'},
-      parse: (_) => true,
-    );
-  }
-
-  Future<ApiResponse<bool>> verifyWhatsAppOtp(String phoneNumber, String otp) {
-    return _request(
-      'POST',
-      '/whatsapp-link/verify-otp',
-      body: <String, dynamic>{'phoneNumber': phoneNumber, 'otp': otp},
-      parse: (_) => true,
-    );
-  }
-
   Future<ApiResponse<UserProfile>> loginWithPassword(
     String email,
     String password,

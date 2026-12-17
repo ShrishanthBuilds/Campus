@@ -61,8 +61,8 @@ export default function SettingsPage() {
         </h1>
         <p className="muted" style={{ margin: 0 }}>
           {user?.role === "admin"
-            ? "Manage appearance, API keys, AI providers, and WhatsApp integration."
-            : "Manage appearance, account sign out, and WhatsApp integration."}
+            ? "Manage appearance, API keys, AI providers, and account settings."
+            : "Manage appearance and account sign out."}
         </p>
       </section>
 
@@ -164,22 +164,6 @@ export default function SettingsPage() {
               </div>
             </section>
           )}
-
-          <section className="card stack">
-            <h2 className="card__title" style={{ margin: 0 }}>
-              WhatsApp Linking &amp; Alerts
-            </h2>
-            <p className="muted" style={{ margin: 0 }}>
-              {user.whatsappAccount?.isVerified
-                ? `Linked to ${user.whatsappAccount.phoneE164}`
-                : "Link your WhatsApp number via OTP for schedule & campus alerts."}
-            </p>
-            <div>
-              <Link className="btn btn--secondary" href="/profile/whatsapp">
-                Manage WhatsApp
-              </Link>
-            </div>
-          </section>
         </div>
       )}
     </div>

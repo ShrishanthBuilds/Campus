@@ -5,7 +5,6 @@ import type {
   AuthMePayload,
   ForgotPasswordPayload,
   ForgotPasswordRequest,
-  OtpChannel,
   PasswordAuthPayload,
   PasswordLoginRequest,
   PasswordRegisterRequest,
@@ -15,9 +14,6 @@ import type {
   StudentRegistrationRequest,
   TeacherAccessStatusPayload,
   UserProfileDetailPayload,
-  WhatsAppLinkRequestResponse,
-  WhatsAppLinkVerifyResponse,
-  WhatsAppUnlinkResponse,
 } from "@smartcampus/contracts";
 import { apiBaseUrl, apiRequest } from "./client";
 
@@ -313,33 +309,6 @@ export function submitTeacherAccessRequest(branchId: string): Promise<ApiResult<
   return apiRequest<unknown>("/teachers/request-access", {
     method: "POST",
     body: JSON.stringify({ branchId }),
-  });
-}
-
-export function requestWhatsAppOtp(
-  phoneNumber: string,
-  channel: OtpChannel,
-): Promise<ApiResult<WhatsAppLinkRequestResponse>> {
-  return apiRequest<WhatsAppLinkRequestResponse>("/auth/whatsapp/link/request", {
-    method: "POST",
-    body: JSON.stringify({ phoneNumber, channel }),
-  });
-}
-
-export function verifyWhatsAppOtp(
-  verificationId: string,
-  otp: string,
-): Promise<ApiResult<WhatsAppLinkVerifyResponse>> {
-  return apiRequest<WhatsAppLinkVerifyResponse>("/auth/whatsapp/link/verify", {
-    method: "POST",
-    body: JSON.stringify({ verificationId, otp }),
-  });
-}
-
-export function unlinkWhatsApp(): Promise<ApiResult<WhatsAppUnlinkResponse>> {
-  return apiRequest<WhatsAppUnlinkResponse>("/auth/whatsapp/unlink", {
-    method: "POST",
-    body: JSON.stringify({}),
   });
 }
 
