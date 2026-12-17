@@ -23,11 +23,11 @@ const ROLE_HERO_CONFIG: Record<HeroRoleKey, HeroConfig> = {
   },
   cr: {
     roleTitle: "CR",
-    tagline: "Represent your class with notes, timetable, events, and assignment updates.",
+    tagline: "Represent your class with notes, schedule, events, and assignment updates.",
   },
   student: {
     roleTitle: "Student",
-    tagline: "Access your classes, notes, timetable, events, and SC AI anytime.",
+    tagline: "Access your classes, notes, schedule, events, and assignments anytime.",
   },
 };
 
@@ -327,7 +327,7 @@ export function RoleHeroBanner({
                   className={`badge ${currentSlot ? "badge--ok" : "badge--pending"}`}
                   style={{ fontSize: "0.72rem", letterSpacing: "0.03em" }}
                 >
-                  {currentSlot ? "● LIVE NOW" : nextSlot ? "UP NEXT" : "TIMETABLE"}
+                  {currentSlot ? "● LIVE NOW" : nextSlot ? "UP NEXT" : "SCHEDULE"}
                 </span>
                 <span style={{ fontSize: "0.82rem", fontWeight: 600, opacity: 0.85 }}>
                   {currentSlot
@@ -337,8 +337,8 @@ export function RoleHeroBanner({
                       : "Today"}
                 </span>
               </div>
-              <Link href="/timetable" className="sc-text-btn" style={{ fontSize: "0.82rem" }}>
-                Timetable →
+              <Link href="/schedule" className="sc-text-btn" style={{ fontSize: "0.82rem" }}>
+                Schedule →
               </Link>
             </div>
 
@@ -359,7 +359,7 @@ export function RoleHeroBanner({
               </div>
             ) : (
               <div className="muted" style={{ fontSize: "0.85rem" }}>
-                No class scheduled right now. Open Timetable to review weekly slots.
+                No class scheduled right now. Open Schedule to review weekly slots.
               </div>
             )}
           </div>

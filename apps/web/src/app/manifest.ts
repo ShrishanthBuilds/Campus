@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Campus",
     short_name: "Campus",
     description:
-      "AI-Powered Collaboration — college notes, live timetable, campus events, and WhatsApp academic assistant.",
+      "AI-Powered Collaboration — college notes, live schedule, campus events, and WhatsApp academic assistant.",
     start_url: "/",
     display: "standalone",
     background_color: "#0b0714",

@@ -146,6 +146,7 @@ export function toNotificationDto(row: {
   branchId: string | null;
   semesterId: string | null;
   sectionId: string | null;
+  classId?: string | null;
   eventId: string | null;
   readAt: Date | null;
   createdAt: Date;
@@ -159,6 +160,7 @@ export function toNotificationDto(row: {
     branchId: row.branchId,
     semesterId: row.semesterId,
     sectionId: row.sectionId,
+    classId: row.classId ?? null,
     eventId: row.eventId,
     readAt: row.readAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

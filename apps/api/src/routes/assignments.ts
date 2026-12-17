@@ -268,20 +268,12 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           },
         });
 
-        let targetUserIds: string[] = [];
-        if (created.classId) {
-          const members = await options.prisma.classMembership.findMany({
-            where: { classId: created.classId, status: "approved" },
-            select: { studentId: true },
-          });
-          targetUserIds = members.map((m) => m.studentId);
-        } else {
-          targetUserIds = await resolveTargetStudentIds(options.prisma, {
-            branchId: created.branchId,
-            semesterId: created.semesterId,
-            sectionId: created.sectionId,
-          });
-        }
+        const targetUserIds = await resolveTargetStudentIds(options.prisma, {
+          branchId: created.branchId,
+          semesterId: created.semesterId,
+          sectionId: created.sectionId,
+          classId: created.classId,
+        });
         if (targetUserIds.length > 0) {
           await dispatchNotificationToUsers(options.prisma, pushAdapter, {
             userIds: targetUserIds,

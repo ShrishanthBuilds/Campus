@@ -464,7 +464,7 @@ export default function OnboardingPage() {
                   How will you use SmartCampus AI?
                 </h1>
                 <p className="muted" style={{ margin: 0 }}>
-                  Choose your role so we can tailor your timetable, notes, and approvals.
+                  Choose your role so we can tailor your schedule, notes, and approvals.
                 </p>
                 <div className="grid-2">
                   <button
@@ -480,7 +480,7 @@ export default function OnboardingPage() {
                   >
                     <strong>Student</strong>
                     <span className="muted" style={{ fontSize: "0.84rem" }}>
-                      View live timetable, notes library, exams, and assignment deadlines.
+                      View live schedule, notes library, exams, and assignment deadlines.
                     </span>
                   </button>
                   <button

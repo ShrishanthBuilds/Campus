@@ -211,7 +211,7 @@ export async function uploadClassTimetableFile(
   } catch {
     return {
       ok: false,
-      error: { code: "INTERNAL_ERROR", message: "Unable to upload timetable file." },
+      error: { code: "INTERNAL_ERROR", message: "Unable to upload schedule file." },
     };
   }
 }

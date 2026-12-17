@@ -216,12 +216,12 @@ export async function autoArrangeTeacherTimetableWithAi(options: {
         "general_assistance",
         {
           systemPrompt:
-            "You are SmartCampus AI timetable coordinator. Compare all provided class timetables and build one conflict-free weekly teaching timetable for this teacher. Output strict JSON only.",
+            "You are SmartCampus AI schedule coordinator. Compare all provided class schedules and build one conflict-free weekly teaching schedule for this teacher. Output strict JSON only.",
           userPrompt: [
             `Teacher: ${options.teacherName}`,
             `Assigned subjects/sections: ${JSON.stringify(options.assignments)}`,
             `Existing draft entries: ${JSON.stringify(options.currentDraftEntries ?? [])}`,
-            `All class timetables to compare:\n${JSON.stringify(compactClasses)}`,
+            `All class schedules to compare:\n${JSON.stringify(compactClasses)}`,
             'Return strict JSON: { "entries": [{ "day": "Monday", "timeSlot": "09:00-10:00", "classId": "...", "classLabel": "...", "subject": "...", "room": null }], "conflictedSkipped": ["..."], "summary": "concise 1-sentence summary" }. Never place two classes in the exact same day and timeSlot.',
           ].join("\n\n"),
           jsonMode: true,
@@ -365,8 +365,8 @@ export async function autoArrangeTeacherTimetableWithAi(options: {
     conflictedSkipped: skipped,
     summary:
       arranged.length > 0
-        ? `Compared ${activeClasses.length} class timetables and arranged ${arranged.length} slots across ${classSet.size} classes.`
-        : "No matching slots found across uploaded class timetables yet.",
+        ? `Compared ${activeClasses.length} class schedules and arranged ${arranged.length} slots across ${classSet.size} classes.`
+        : "No matching slots found across uploaded class schedules yet.",
     aiPowered: false,
   };
 }

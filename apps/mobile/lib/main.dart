@@ -289,7 +289,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'AI-powered academic notes, live timetable, campus events, and WhatsApp assistant.',
+                      'AI-powered academic notes, live schedule, campus events, and WhatsApp assistant.',
                     ),
                     const SizedBox(height: 16),
                     SegmentedButton<_AuthMode>(
@@ -530,7 +530,7 @@ class _AppHomeShellState extends State<AppHomeShell> {
             ),
             ListTile(
               leading: const Icon(Icons.schedule_outlined),
-              title: const Text('Timetable'),
+              title: const Text('Schedule'),
               onTap: () {
                 Navigator.of(context).pop();
                 setState(() => _tabIndex = 3);
@@ -579,7 +579,7 @@ class _AppHomeShellState extends State<AppHomeShell> {
           NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'Notes'),
           NavigationDestination(icon: Icon(Icons.event_outlined), label: 'Events'),
-          NavigationDestination(icon: Icon(Icons.schedule_outlined), label: 'Timetable'),
+          NavigationDestination(icon: Icon(Icons.schedule_outlined), label: 'Schedule'),
         ],
       ),
     );

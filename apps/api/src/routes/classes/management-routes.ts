@@ -619,13 +619,13 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       const isClassCr = principal.role === "cr" && cls.crId === principal.userId;
       if (!isTeacher && !isClassCr) {
         throw new ForbiddenError(
-          "Only a teacher or the appointed CR of this class can update its timetable.",
+          "Only a teacher or the appointed CR of this class can update its schedule.",
         );
       }
 
       const uploaded = req.file;
       if (!uploaded) {
-        throw new BadRequestError("Please choose a timetable file (image, Word, PDF, or text).");
+        throw new BadRequestError("Please choose a schedule file (image, Word, PDF, or text).");
       }
 
       const previewOnly =
@@ -740,7 +740,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       const isClassCr = principal.role === "cr" && cls.crId === principal.userId;
       if (!isTeacher && !isClassCr) {
         throw new ForbiddenError(
-          "Only a teacher or the appointed CR of this class can update its timetable.",
+          "Only a teacher or the appointed CR of this class can update its schedule.",
         );
       }
 
@@ -845,6 +845,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
               type: "system",
               title: "Appointed as Class Representative (CR)",
               body: `Your teacher appointed you as CR for "${cls.name}".`,
+              classId: cls.id,
             },
           });
         }
@@ -952,6 +953,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
             title: body.title,
             body: body.message ?? body.title,
             branchId: cls.branchId ?? null,
+            classId: cls.id,
           },
         );
       }

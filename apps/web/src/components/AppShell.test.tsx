@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchCurrentUser } from "../lib/api";
 import { AppShell } from "./AppShell";
 
+const pushMock = vi.fn();
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push: pushMock }),
 }));
 
 vi.mock("../lib/api", () => ({
@@ -28,10 +30,35 @@ vi.mock("../lib/api", () => ({
   }),
   fetchNotifications: vi.fn().mockResolvedValue({
     ok: true,
-    data: { notifications: [], unreadCount: 0 },
+    data: {
+      notifications: [
+        {
+          id: "n1",
+          userId: "u1",
+          type: "assignment_due",
+          title: "Assignment Due Soon",
+          body: "Submit Lab 3 before Friday.",
+          branchId: "b1",
+          semesterId: null,
+          sectionId: null,
+          classId: "cls-1",
+          eventId: null,
+          readAt: null,
+          createdAt: "2026-12-17T10:00:00.000Z",
+        },
+      ],
+      unreadCount: 1,
+    },
   }),
-  markNotificationRead: vi.fn().mockResolvedValue({ ok: true, data: { notification: {} } }),
-  markAllNotificationsRead: vi.fn().mockResolvedValue({ ok: true, data: { updatedCount: 0 } }),
+  markNotificationRead: vi.fn().mockResolvedValue({
+    ok: true,
+    data: {
+      notification: {
+        id: "n1",
+        readAt: "2026-12-17T10:01:00.000Z",
+      },
+    },
+  }),
   logoutSession: vi.fn().mockResolvedValue({ ok: true, data: { revokedCount: 1 } }),
   recordGuestVisit: vi.fn(),
 }));
@@ -39,9 +66,11 @@ vi.mock("../lib/api", () => ({
 describe("AppShell", () => {
   afterEach(() => {
     cleanup();
+    pushMock.mockReset();
   });
 
-  it("renders top-right Approvals, Notifications, and Profile dropdown while keeping bottom dock clean", async () => {
+  it("renders scrollable Notifications dialog that auto-marks read and redirects on click, plus Schedule nav", async () => {
+    const { markNotificationRead } = await import("../lib/api");
     render(
       <AppShell>
         <div>Dashboard Child</div>
@@ -51,14 +80,29 @@ describe("AppShell", () => {
     await waitFor(() => {
       expect(screen.getByText("Approvals")).toBeInTheDocument();
     });
+    expect(screen.getByRole("link", { name: "Schedule" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Timetable" })).not.toBeInTheDocument();
+
     const notifBtn = screen.getByLabelText("Notifications");
     expect(notifBtn).toBeInTheDocument();
     fireEvent.click(notifBtn);
     await waitFor(() => {
-      expect(screen.getByRole("menu", { name: "Notifications menu" })).toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "Notifications" })).toBeInTheDocument();
     });
     expect(screen.queryByText("Remind")).not.toBeInTheDocument();
+    expect(screen.queryByText("Mark all read")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Read" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Reminder hours before event")).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText("Assignment Due Soon")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("Assignment Due Soon"));
+    await waitFor(() => {
+      expect(markNotificationRead).toHaveBeenCalledWith("n1");
+      expect(pushMock).toHaveBeenCalledWith("/classes?classId=cls-1&tab=assignments");
+    });
+
     expect(screen.getByRole("link", { name: "Classes" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Notes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Events" })).not.toBeInTheDocument();

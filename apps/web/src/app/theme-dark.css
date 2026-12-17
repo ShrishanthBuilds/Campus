@@ -370,6 +370,10 @@ html[data-theme="dark"] .sc-liquid-nav__item.is-active {
     0 0 0 1px rgba(255, 255, 255, 0.45);
 }
 
+html[data-theme="dark"] .sc-liquid-nav__item.is-active .sc-liquid-nav__label {
+  color: #141311;
+}
+
 html[data-theme="dark"] .sc-liquid-nav__item.is-active .sc-liquid-nav__icon {
   filter: none;
 }

@@ -9,7 +9,7 @@ import "./theme-light.css";
 
 export const metadata: Metadata = {
   title: "Campus — AI-Powered Collaboration",
-  description: "AI-powered college collaboration, notes, timetable, and campus resources",
+  description: "AI-powered college collaboration, notes, schedule, and campus resources",
 };
 
 const PREPAINT_TIER_AND_THEME_SCRIPT = `

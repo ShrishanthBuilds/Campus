@@ -106,9 +106,11 @@ export function parseNaturalLanguageIntent(rawText: string): ParsedWhatsAppInten
   const lower = text.toLowerCase();
 
   if (
+    lower === "/schedule" ||
+    lower === "schedule" ||
     lower === "/timetable" ||
     lower === "timetable" ||
-    /\b(next\s+class|current\s+class|today'?s?\s+(?:classes|schedule|timetable)|show\s+(?:my\s+)?timetable)\b/i.test(
+    /\b(next\s+class|current\s+class|today'?s?\s+(?:classes|schedule|timetable)|show\s+(?:my\s+)?(?:schedule|timetable))\b/i.test(
       text,
     )
   ) {
@@ -349,7 +351,7 @@ export async function handleIncomingWhatsAppMessage(
       lines.push(
         entries.length > 0
           ? `You have ${entries.length} scheduled classes this week, none active right now.`
-          : "No timetable classes found for your account.",
+          : "No schedule classes found for your account.",
       );
     }
     const replyText = lines.join("\n");
@@ -565,7 +567,7 @@ export async function handleIncomingWhatsAppMessage(
 
       const aiRes = await deps.aiRouter.executeTaskCompletion("whatsapp_nlu", {
         systemPrompt:
-          "You are the SmartCampus AI WhatsApp assistant. Answer concisely using ONLY the verified SmartCampus context when answering college-specific questions (timetable, exams, events, notes, subjects). Never invent room numbers, exam dates, or other students' private data. Keep replies clear for WhatsApp.",
+          "You are the SmartCampus AI WhatsApp assistant. Answer concisely using ONLY the verified SmartCampus context when answering college-specific questions (schedule, exams, events, notes, subjects). Never invent room numbers, exam dates, or other students' private data. Keep replies clear for WhatsApp.",
         userPrompt,
         maxTokens: 450,
         temperature: 0.2,
@@ -584,7 +586,7 @@ export async function handleIncomingWhatsAppMessage(
   }
 
   const replyText =
-    "SmartCampus AI WhatsApp Bot: ask any academic question, ask for your timetable or upcoming events, send a PDF/DOCX/image to upload notes, or (faculty) 'Tell <student> to <msg>', 'Inform semester <code> that <msg>', or 'Schedule hackathon <title> on YYYY-MM-DD'.";
+    "SmartCampus AI WhatsApp Bot: ask any academic question, ask for your schedule or upcoming events, send a PDF/DOCX/image to upload notes, or (faculty) 'Tell <student> to <msg>', 'Inform semester <code> that <msg>', or 'Schedule hackathon <title> on YYYY-MM-DD'.";
   await outbound.sendText(replyTarget, replyText);
   return { handled: true, verified: true, replyText, action: "help" };
 }

@@ -13,7 +13,7 @@ export interface LiquidNavItem {
 const DEFAULT_TABS: readonly LiquidNavItem[] = [
   { href: "/", label: "Home" },
   { href: "/classes", label: "Classes" },
-  { href: "/timetable", label: "Timetable" },
+  { href: "/schedule", label: "Schedule" },
   { href: "/profile", label: "Profile" },
   { href: "/settings", label: "Settings" },
 ];
@@ -54,7 +54,7 @@ function NavIcon({ href }: { readonly href: string }) {
       </svg>
     );
   }
-  if (href === "/timetable") {
+  if (href === "/schedule" || href === "/timetable") {
     return (
       <svg {...props}>
         <circle cx="12" cy="12" r="9" />

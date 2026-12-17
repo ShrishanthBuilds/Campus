@@ -35,16 +35,26 @@ import { LoadingScreen } from "../../components/LoadingScreen";
 import { NotesWorkspace } from "../../components/NotesWorkspace";
 import { SignInButton } from "../../components/SignInButton";
 import {
-  TimetableConfirmModal,
-  type TimetableConfirmItem,
-} from "../../components/TimetableConfirmModal";
+  ScheduleConfirmModal,
+  type ScheduleConfirmItem,
+} from "../../components/ScheduleConfirmModal";
 import { ClassCreateModal } from "../../components/classes/ClassCreateModal";
 import { ClassInviteQrModal } from "../../components/classes/ClassInviteQrModal";
 import { ClassJoinModal } from "../../components/classes/ClassJoinModal";
 import { ClassSettingsModal } from "../../components/classes/ClassSettingsModal";
 import { AssignmentsWorkspace } from "../../components/AssignmentsWorkspace";
 
-type ClassWorkspaceTab = "chat" | "notes" | "timetable" | "events" | "assignments";
+type ClassWorkspaceTab = "chat" | "notes" | "schedule" | "events" | "assignments";
+
+function parseWorkspaceTab(raw: string | null): ClassWorkspaceTab {
+  if (raw === "notes" || raw === "events" || raw === "assignments" || raw === "schedule") {
+    return raw;
+  }
+  if (raw === "timetable") {
+    return "schedule";
+  }
+  return "chat";
+}
 
 function ClassAvatar({
   name,
@@ -98,12 +108,13 @@ function ClassesWorkspaceContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClassId = searchParams.get("classId");
+  const queryTab = parseWorkspaceTab(searchParams.get("tab"));
 
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [classes, setClasses] = useState<ClassRoomDto[]>([]);
   const [catalog, setCatalog] = useState<AcademicCatalogPayload | null>(null);
   const [selectedClassId, setSelectedClassId] = useState<string | null>(queryClassId);
-  const [activeTab, setActiveTab] = useState<ClassWorkspaceTab>("chat");
+  const [activeTab, setActiveTab] = useState<ClassWorkspaceTab>(queryTab);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -161,7 +172,7 @@ function ClassesWorkspaceContent() {
       room?: string | null;
       teacherName?: string | null;
     }>;
-    items: TimetableConfirmItem[];
+    items: ScheduleConfirmItem[];
   } | null>(null);
   const [applyingTimetable, setApplyingTimetable] = useState(false);
   const [showManualSlotForm, setShowManualSlotForm] = useState(false);
@@ -199,6 +210,16 @@ function ClassesWorkspaceContent() {
   useEffect(() => {
     void refreshAll(queryClassId);
   }, []);
+
+  useEffect(() => {
+    if (queryClassId) {
+      setSelectedClassId(queryClassId);
+    }
+    const rawTab = searchParams.get("tab");
+    if (rawTab) {
+      setActiveTab(parseWorkspaceTab(rawTab));
+    }
+  }, [queryClassId, searchParams]);
 
   const selectedClass = useMemo(
     () => classes.find((c) => c.id === selectedClassId) ?? null,
@@ -243,7 +264,7 @@ function ClassesWorkspaceContent() {
   useEffect(() => {
     if (!selectedClass) return;
     void loadMessages(selectedClass.id);
-    if (activeTab !== "chat" && activeTab !== "timetable") {
+    if (activeTab !== "chat" && activeTab !== "schedule") {
       void loadPanelResources(selectedClass, activeTab);
     }
   }, [selectedClass?.id, activeTab]);
@@ -327,7 +348,7 @@ function ClassesWorkspaceContent() {
     }
     if (res.data.entries.length === 0) {
       setError(
-        `Could not detect timetable periods from "${file.name}". Try a clearer photo or add periods manually.`,
+        `Could not detect schedule periods from "${file.name}". Try a clearer photo or add periods manually.`,
       );
       return;
     }
@@ -364,7 +385,7 @@ function ClassesWorkspaceContent() {
       return;
     }
     setPendingTimetableConfirm(null);
-    setNotice(`Applied timetable for ${selectedClass.name}.`);
+    setNotice(`Applied schedule for ${selectedClass.name}.`);
     await refreshAll(selectedClass.id);
   }
 
@@ -403,7 +424,7 @@ function ClassesWorkspaceContent() {
     setManualSlotSubject("");
     setManualSlotTeacher("");
     setManualSlotRoom("");
-    setNotice(`Updated timetable for ${selectedClass.name}.`);
+    setNotice(`Updated schedule for ${selectedClass.name}.`);
     await refreshAll(selectedClass.id);
   }
 
@@ -428,7 +449,7 @@ function ClassesWorkspaceContent() {
     }
     setShowManualSlotForm(false);
     setEditingSlotIndex(null);
-    setNotice(`Removed timetable slot from ${selectedClass.name}.`);
+    setNotice(`Removed schedule slot from ${selectedClass.name}.`);
     await refreshAll(selectedClass.id);
   }
 
@@ -476,7 +497,7 @@ function ClassesWorkspaceContent() {
             <p className="muted" style={{ margin: "4px 0 0", fontSize: "0.88rem" }}>
               {canCreateClass
                 ? "Create your class groups, share Student or Teacher QR invites, and appoint a Class CR."
-                : "Open a class workspace for group chat, notes, timetable, events, and assignments."}
+                : "Open a class workspace for group chat, notes, schedule, events, and assignments."}
             </p>
           </div>
           <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
@@ -611,8 +632,8 @@ function ClassesWorkspaceContent() {
   }> = [
     { id: "notes", label: "Notes", subtitle: `${selectedClass.fileCount ?? 0} files` },
     {
-      id: "timetable",
-      label: "Timetable",
+      id: "schedule",
+      label: "Schedule",
       subtitle: `${selectedClass.timetableEntries.length} slots`,
     },
     { id: "events", label: "Events", subtitle: `${selectedClass.eventCount ?? 0} active` },
@@ -1003,7 +1024,7 @@ function ClassesWorkspaceContent() {
               )}
               <NotesWorkspace initialBranchId={selectedClass.branchId ?? undefined} />
             </div>
-          ) : activeTab === "timetable" ? (
+          ) : activeTab === "schedule" ? (
             <div className="stack">
               <div
                 className="row"
@@ -1015,14 +1036,14 @@ function ClassesWorkspaceContent() {
                 }}
               >
                 <h2 className="card__title" style={{ margin: 0 }}>
-                  Class Timetable — {selectedClass.name}
+                  Class Schedule — {selectedClass.name}
                 </h2>
                 {(selectedClass.isTeacherInClass ||
                   selectedClass.isCrInClass ||
                   user.role === "admin") && (
                   <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
                     <label className="btn sc-btn-primary" style={{ cursor: "pointer" }}>
-                      {uploadingTimetable ? "AI is thinking…" : "Upload Timetable Photo / File"}
+                      {uploadingTimetable ? "AI is thinking…" : "Upload Schedule Photo / File"}
                       <input
                         type="file"
                         accept=".txt,.csv,.md,.pdf,.doc,.docx,image/*"
@@ -1063,7 +1084,7 @@ function ClassesWorkspaceContent() {
                   }}
                 >
                   <span className="sc-btn-spinner" aria-hidden="true" />
-                  <strong>AI is thinking… extracting periods from uploaded timetable</strong>
+                  <strong>AI is thinking… extracting periods from uploaded schedule</strong>
                 </div>
               )}
 
@@ -1077,7 +1098,7 @@ function ClassesWorkspaceContent() {
                     onSubmit={(e) => void handleSaveManualTimetableSlot(e)}
                   >
                     <strong>
-                      {editingSlotIndex !== null ? "Edit Period" : "Add Timetable Period"}
+                      {editingSlotIndex !== null ? "Edit Period" : "Add Schedule Period"}
                     </strong>
                     <div className="grid-2">
                       <label className="sc-field">
@@ -1161,7 +1182,7 @@ function ClassesWorkspaceContent() {
                 )}
 
               {selectedClass.timetableEntries.length === 0 ? (
-                <p className="muted">No class timetable uploaded yet.</p>
+                <p className="muted">No class schedule uploaded yet.</p>
               ) : (
                 <div className="stack" style={{ gap: "8px" }}>
                   {selectedClass.timetableEntries.map((slot, i) => {
@@ -1425,8 +1446,8 @@ function ClassesWorkspaceContent() {
       )}
 
       {pendingTimetableConfirm && (
-        <TimetableConfirmModal
-          title="Apply this timetable?"
+        <ScheduleConfirmModal
+          title="Apply this schedule?"
           summary={`Extracted ${pendingTimetableConfirm.items.length} periods from "${pendingTimetableConfirm.sourceName ?? "uploaded file"}". Confirm to apply it to ${selectedClass.name}.`}
           aiPowered={pendingTimetableConfirm.aiPowered}
           items={pendingTimetableConfirm.items}

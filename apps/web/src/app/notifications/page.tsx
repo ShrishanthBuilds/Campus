@@ -1,14 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { AuthenticatedUser, NotificationDto } from "@smartcampus/contracts";
-import {
-  fetchCurrentUser,
-  fetchNotifications,
-  markAllNotificationsRead,
-  markNotificationRead,
-} from "../../lib/api";
+import { fetchCurrentUser, fetchNotifications, markNotificationRead } from "../../lib/api";
+import { resolveNotificationHref } from "../../lib/notification-nav";
 
 const PREVIEW_NOTIFICATIONS: NotificationDto[] = [
   {
@@ -28,7 +25,7 @@ const PREVIEW_NOTIFICATIONS: NotificationDto[] = [
     id: "preview-notif-2",
     userId: "preview",
     type: "timetable_change",
-    title: "Class Timetable Synced",
+    title: "Class Schedule Synced",
     body: "Your Monday – Saturday class schedule has been updated for this semester.",
     branchId: null,
     semesterId: null,
@@ -40,12 +37,12 @@ const PREVIEW_NOTIFICATIONS: NotificationDto[] = [
 ];
 
 export default function NotificationsPage() {
+  const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     const meRes = await fetchCurrentUser();
@@ -64,7 +61,7 @@ export default function NotificationsPage() {
       return;
     }
 
-    const nRes = await fetchNotifications(false, 50);
+    const nRes = await fetchNotifications(false, 100);
     if (nRes.ok) {
       setNotifications(nRes.data.notifications);
       setUnreadCount(nRes.data.unreadCount);
@@ -81,46 +78,26 @@ export default function NotificationsPage() {
     void loadAll();
   }, [loadAll]);
 
-  async function handleMarkRead(id: string) {
+  async function handleNotificationClick(n: NotificationDto) {
     setError(null);
-    if (user?.id.startsWith("preview-")) {
+    if (n.readAt === null && user && !user.id.startsWith("preview-")) {
       const nowIso = new Date().toISOString();
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, readAt: nowIso } : n)));
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === n.id ? { ...item, readAt: nowIso } : item)),
+      );
       setUnreadCount((c) => Math.max(0, c - 1));
-      setNotice("Notification marked as read.");
-      return;
-    }
-    const res = await markNotificationRead(id);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("sc-notifications-changed"));
-    }
-    setNotice("Notification marked as read.");
-    await loadAll();
-  }
-
-  async function handleMarkAllRead() {
-    setError(null);
-    if (user?.id.startsWith("preview-")) {
+      const res = await markNotificationRead(n.id);
+      if (res.ok && typeof window !== "undefined") {
+        window.dispatchEvent(new Event("sc-notifications-changed"));
+      }
+    } else if (n.readAt === null && user?.id.startsWith("preview-")) {
       const nowIso = new Date().toISOString();
-      setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })));
-      setUnreadCount(0);
-      setNotice("All notifications marked as read.");
-      return;
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === n.id ? { ...item, readAt: nowIso } : item)),
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
     }
-    const res = await markAllNotificationsRead();
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("sc-notifications-changed"));
-    }
-    setNotice("All notifications marked as read.");
-    await loadAll();
+    router.push(resolveNotificationHref(n));
   }
 
   if (loading) {
@@ -135,9 +112,7 @@ export default function NotificationsPage() {
     return (
       <section className="card stack">
         <h1 className="card__title">Sign in required</h1>
-        <p className="muted">
-          Sign in to view your notifications and manage event reminder preferences.
-        </p>
+        <p className="muted">Sign in to view your notifications.</p>
         <div>
           <Link href="/signin?next=/notifications" className="btn sc-btn-primary">
             Sign In
@@ -164,18 +139,10 @@ export default function NotificationsPage() {
               Notifications ({unreadCount} unread)
             </h1>
           </div>
-          {unreadCount > 0 && (
-            <button
-              type="button"
-              className="btn btn--secondary"
-              style={{ minHeight: "28px", padding: "0.2rem 0.6rem", fontSize: "0.78rem" }}
-              onClick={handleMarkAllRead}
-            >
-              Mark all read
-            </button>
-          )}
+          <span className="muted" style={{ fontSize: "0.78rem" }}>
+            Click a notification to open
+          </span>
         </div>
-        {notice && <div className="sc-alert sc-alert--success">{notice}</div>}
         {error && (
           <p className="error-text" style={{ margin: 0 }}>
             {error}
@@ -183,7 +150,7 @@ export default function NotificationsPage() {
         )}
       </section>
 
-      <section className="stack" style={{ gap: "0.45rem" }}>
+      <section className="stack" style={{ gap: "0.45rem", maxHeight: "70vh", overflowY: "auto" }}>
         {notifications.length === 0 ? (
           <div className="card" style={{ padding: "0.75rem 0.9rem" }}>
             <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
@@ -192,7 +159,19 @@ export default function NotificationsPage() {
           </div>
         ) : (
           notifications.map((n) => (
-            <div key={n.id} className="card" style={{ padding: "0.7rem 0.9rem" }}>
+            <button
+              key={n.id}
+              type="button"
+              className="card"
+              onClick={() => void handleNotificationClick(n)}
+              style={{
+                padding: "0.7rem 0.9rem",
+                textAlign: "left",
+                cursor: "pointer",
+                width: "100%",
+                borderColor: n.readAt === null ? "rgba(20, 184, 166, 0.45)" : undefined,
+              }}
+            >
               <div
                 className="row"
                 style={{ justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}
@@ -200,28 +179,24 @@ export default function NotificationsPage() {
                 <div>
                   <strong style={{ fontSize: "0.9rem" }}>{n.title}</strong>
                   <div className="muted" style={{ fontSize: "0.76rem" }}>
-                    {n.type} · {new Date(n.createdAt).toLocaleString()}
+                    {new Date(n.createdAt).toLocaleString()}
                   </div>
                 </div>
-                <div className="row">
-                  {n.readAt === null ? (
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      style={{ minHeight: "26px", padding: "0.18rem 0.5rem", fontSize: "0.74rem" }}
-                      onClick={() => handleMarkRead(n.id)}
-                    >
-                      Mark read
-                    </button>
-                  ) : (
-                    <span className="badge badge--ok" style={{ fontSize: "0.7rem" }}>
-                      Read
-                    </span>
-                  )}
-                </div>
+                {n.readAt === null ? (
+                  <span
+                    aria-label="Unread"
+                    style={{
+                      width: "9px",
+                      height: "9px",
+                      borderRadius: "999px",
+                      background: "#14b8a6",
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : null}
               </div>
               <p style={{ marginTop: "0.35rem", marginBottom: 0, fontSize: "0.84rem" }}>{n.body}</p>
-            </div>
+            </button>
           ))
         )}
       </section>

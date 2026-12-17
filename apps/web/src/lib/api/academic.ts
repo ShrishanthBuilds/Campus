@@ -544,7 +544,7 @@ export async function extractTeacherTimetableUpload(file: File): Promise<
   } catch {
     return {
       ok: false,
-      error: { code: "INTERNAL_ERROR", message: "Unable to extract timetable file." },
+      error: { code: "INTERNAL_ERROR", message: "Unable to extract schedule file." },
     };
   }
 }

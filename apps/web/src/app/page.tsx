@@ -62,7 +62,7 @@ export default function HomePage() {
                     Campus
                   </h1>
                   <div className="muted" style={{ fontSize: "0.85rem" }}>
-                    AI-Powered Collaboration · Live Timetable, Notes &amp; Events
+                    AI-Powered Collaboration · Live Schedule, Notes &amp; Events
                   </div>
                   <div
                     style={{
@@ -86,9 +86,9 @@ export default function HomePage() {
           <TiltCard className="card stack sc-hover-lift">
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <h2 className="card__title" style={{ margin: 0 }}>
-                Demo Timetable
+                Demo Schedule
               </h2>
-              <Link className="sc-text-btn" href="/timetable">
+              <Link className="sc-text-btn" href="/schedule">
                 Open →
               </Link>
             </div>

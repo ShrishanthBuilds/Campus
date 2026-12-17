@@ -66,7 +66,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) return Center(child: Text(_error!));
-    if (_cells.isEmpty) return const Center(child: Text('No timetable entries found.'));
+    if (_cells.isEmpty) return const Center(child: Text('No schedule entries found.'));
 
     final byDay = <int, List<TimetableCell>>{};
     for (final cell in _cells) {

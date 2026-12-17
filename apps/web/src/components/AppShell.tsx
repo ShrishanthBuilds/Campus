@@ -8,10 +8,10 @@ import {
   fetchCurrentUser,
   fetchNotifications,
   logoutSession,
-  markAllNotificationsRead,
   markNotificationRead,
   recordGuestVisit,
 } from "../lib/api";
+import { resolveNotificationHref } from "../lib/notification-nav";
 import { CosmicDotCanvas } from "./CosmicDotCanvas";
 import { LiquidGlassBottomNav } from "./LiquidGlassBottomNav";
 import { RouteTransitionStage } from "./RouteTransitionStage";
@@ -156,7 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     setNotifMenuOpen(nextOpen);
     if (!nextOpen || !user || user.id.startsWith("preview-")) return;
     setNotifLoading(true);
-    const nRes = await fetchNotifications(false, 6);
+    const nRes = await fetchNotifications(false, 100);
     setNotifLoading(false);
     if (nRes.ok) {
       setRecentNotifications(nRes.data.notifications);
@@ -164,27 +164,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }
 
-  async function handleQuickMarkRead(id: string) {
-    const res = await markNotificationRead(id);
-    if (!res.ok) return;
-    setRecentNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, readAt: res.data.notification.readAt } : n)),
-    );
-    setUnreadCount((c) => Math.max(0, c - 1));
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("sc-notifications-changed"));
+  async function handleNotificationClick(n: NotificationDto) {
+    setNotifMenuOpen(false);
+    if (n.readAt === null && user && !user.id.startsWith("preview-")) {
+      const nowIso = new Date().toISOString();
+      setRecentNotifications((prev) =>
+        prev.map((item) => (item.id === n.id ? { ...item, readAt: nowIso } : item)),
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+      const res = await markNotificationRead(n.id);
+      if (res.ok && typeof window !== "undefined") {
+        window.dispatchEvent(new Event("sc-notifications-changed"));
+      }
     }
-  }
-
-  async function handleQuickMarkAllRead() {
-    const res = await markAllNotificationsRead();
-    if (!res.ok) return;
-    const nowIso = new Date().toISOString();
-    setRecentNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })));
-    setUnreadCount(0);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("sc-notifications-changed"));
-    }
+    router.push(resolveNotificationHref(n));
   }
 
   async function handleSignOut() {
@@ -207,7 +200,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? [
         { href: "/", label: "Home" },
         { href: "/classes", label: "Classes" },
-        { href: "/timetable", label: "Timetable" },
+        { href: "/schedule", label: "Schedule" },
       ]
     : user.role === "admin"
       ? [
@@ -215,17 +208,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           { href: "/admin/users", label: "Users" },
           { href: "/admin/whatsapp", label: "WhatsApp" },
         ]
-      : user.role === "teacher"
-        ? [
-            { href: "/", label: "Home" },
-            { href: "/classes", label: "Classes" },
-            { href: "/timetable", label: "Timetable" },
-          ]
-        : [
-            { href: "/", label: "Home" },
-            { href: "/classes", label: "Classes" },
-            { href: "/timetable", label: "Timetable" },
-          ];
+      : [
+          { href: "/", label: "Home" },
+          { href: "/classes", label: "Classes" },
+          { href: "/schedule", label: "Schedule" },
+        ];
 
   const isTeacherDisplay = user !== null && user.role === "teacher";
 
@@ -353,7 +340,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <button
                       type="button"
                       aria-label="Notifications"
-                      aria-haspopup="menu"
+                      aria-haspopup="dialog"
                       aria-expanded={notifMenuOpen}
                       onClick={() => void toggleNotifMenu()}
                       className="btn btn--secondary"
@@ -397,20 +384,21 @@ export function AppShell({ children }: { children: ReactNode }) {
 
                     {notifMenuOpen && (
                       <div
-                        role="menu"
-                        aria-label="Notifications menu"
+                        role="dialog"
+                        aria-label="Notifications"
                         className="card stack sc-enter"
                         style={{
                           position: "absolute",
                           right: 0,
                           top: "calc(100% + 8px)",
-                          width: "min(280px, calc(100vw - 2rem))",
-                          maxHeight: "310px",
-                          padding: "0.55rem",
-                          gap: "0.4rem",
+                          width: "min(360px, calc(100vw - 1.5rem))",
+                          maxHeight: "420px",
+                          padding: "0.75rem",
+                          gap: "0.55rem",
                           zIndex: 80,
-                          backdropFilter: "blur(16px)",
+                          backdropFilter: "blur(18px)",
                           transformOrigin: "top right",
+                          boxShadow: "0 18px 42px rgba(2, 6, 23, 0.22)",
                         }}
                       >
                         <div
@@ -419,49 +407,57 @@ export function AppShell({ children }: { children: ReactNode }) {
                             justifyContent: "space-between",
                             alignItems: "center",
                             gap: "0.4rem",
+                            paddingBottom: "0.35rem",
+                            borderBottom: "1px solid var(--border)",
                           }}
                         >
-                          <strong style={{ fontSize: "0.82rem" }}>
+                          <strong style={{ fontSize: "0.88rem" }}>
                             Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
                           </strong>
-                          {unreadCount > 0 && (
-                            <button
-                              type="button"
-                              className="sc-text-btn"
-                              style={{ fontSize: "0.72rem" }}
-                              onClick={() => void handleQuickMarkAllRead()}
-                            >
-                              Mark all read
-                            </button>
-                          )}
+                          <span className="muted" style={{ fontSize: "0.72rem" }}>
+                            Click to open
+                          </span>
                         </div>
 
                         <div
                           className="stack"
                           style={{
-                            gap: "0.35rem",
+                            gap: "0.4rem",
                             overflowY: "auto",
-                            maxHeight: "205px",
-                            paddingRight: "0.1rem",
+                            maxHeight: "330px",
+                            paddingRight: "0.15rem",
                           }}
                         >
                           {notifLoading ? (
-                            <p className="muted" style={{ margin: 0, fontSize: "0.76rem" }}>
-                              Loading...
+                            <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
+                              Loading notifications...
                             </p>
                           ) : recentNotifications.length === 0 ? (
-                            <p className="muted" style={{ margin: 0, fontSize: "0.76rem" }}>
+                            <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
                               No notifications right now.
                             </p>
                           ) : (
                             recentNotifications.map((n) => (
-                              <div
+                              <button
                                 key={n.id}
+                                type="button"
                                 className="list-item"
+                                onClick={() => void handleNotificationClick(n)}
                                 style={{
-                                  padding: "0.4rem 0.5rem",
-                                  gap: "0.2rem",
-                                  fontSize: "0.76rem",
+                                  width: "100%",
+                                  textAlign: "left",
+                                  cursor: "pointer",
+                                  padding: "0.52rem 0.62rem",
+                                  gap: "0.22rem",
+                                  fontSize: "0.78rem",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  borderColor:
+                                    n.readAt === null
+                                      ? "rgba(20, 184, 166, 0.45)"
+                                      : "var(--border)",
+                                  background:
+                                    n.readAt === null ? "rgba(20, 184, 166, 0.08)" : undefined,
                                 }}
                               >
                                 <div
@@ -469,12 +465,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                                   style={{
                                     justifyContent: "space-between",
                                     alignItems: "center",
-                                    gap: "0.35rem",
+                                    gap: "0.4rem",
+                                    width: "100%",
                                   }}
                                 >
                                   <strong
                                     style={{
-                                      fontSize: "0.77rem",
+                                      fontSize: "0.8rem",
                                       overflow: "hidden",
                                       textOverflow: "ellipsis",
                                       whiteSpace: "nowrap",
@@ -482,21 +479,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                                   >
                                     {n.title}
                                   </strong>
-                                  {n.readAt === null && (
-                                    <button
-                                      type="button"
-                                      className="sc-text-btn"
-                                      style={{ fontSize: "0.68rem", flexShrink: 0 }}
-                                      onClick={() => void handleQuickMarkRead(n.id)}
-                                    >
-                                      Read
-                                    </button>
-                                  )}
+                                  {n.readAt === null ? (
+                                    <span
+                                      aria-label="Unread"
+                                      style={{
+                                        width: "8px",
+                                        height: "8px",
+                                        borderRadius: "999px",
+                                        background: "#14b8a6",
+                                        flexShrink: 0,
+                                      }}
+                                    />
+                                  ) : null}
                                 </div>
                                 <div
                                   className="muted"
                                   style={{
-                                    fontSize: "0.72rem",
+                                    fontSize: "0.74rem",
+                                    lineHeight: 1.35,
                                     display: "-webkit-box",
                                     WebkitLineClamp: 2,
                                     WebkitBoxOrient: "vertical",
@@ -505,27 +505,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                                 >
                                   {n.body}
                                 </div>
-                              </div>
+                                <span
+                                  className="muted"
+                                  style={{ fontSize: "0.68rem", opacity: 0.78 }}
+                                >
+                                  {new Date(n.createdAt).toLocaleString()}
+                                </span>
+                              </button>
                             ))
                           )}
-                        </div>
-
-                        <div
-                          style={{
-                            borderTop: "1px solid var(--border)",
-                            paddingTop: "0.35rem",
-                            textAlign: "right",
-                          }}
-                        >
-                          <Link
-                            role="menuitem"
-                            href="/notifications"
-                            className="sc-text-btn"
-                            style={{ fontSize: "0.74rem" }}
-                            onClick={() => setNotifMenuOpen(false)}
-                          >
-                            View all notifications →
-                          </Link>
                         </div>
                       </div>
                     )}

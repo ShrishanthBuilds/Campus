@@ -48,15 +48,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifications'),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await widget.api.markAllNotificationsRead();
-              await _load();
-            },
-            child: const Text('Mark all read'),
-          ),
-        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -76,14 +67,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               title: Text(item.title),
                               subtitle: Text(item.body),
                               trailing: item.readAt == null
-                                  ? TextButton(
-                                      onPressed: () async {
-                                        await widget.api.markNotificationRead(item.id);
-                                        await _load();
-                                      },
-                                      child: const Text('Read'),
-                                    )
+                                  ? const Icon(Icons.circle, size: 10, color: Color(0xFF14B8A6))
                                   : const Icon(Icons.done, size: 18),
+                              onTap: () async {
+                                if (item.readAt == null) {
+                                  await widget.api.markNotificationRead(item.id);
+                                  await _load();
+                                }
+                              },
                             ),
                           );
                         },

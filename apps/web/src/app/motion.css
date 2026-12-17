@@ -679,8 +679,7 @@ html[data-motion="reduce"] .sc-reveal {
 .sc-liquid-nav {
   pointer-events: auto;
   width: min(980px, 100%);
-  overflow-x: auto;
-  overflow-y: visible;
+  overflow: visible;
   scrollbar-width: none;
   -ms-overflow-style: none;
   contain: layout style;
@@ -692,6 +691,13 @@ html[data-motion="reduce"] .sc-reveal {
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+}
+
+@media (max-width: 767px) {
+  .sc-liquid-nav {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
 }
 
 .sc-liquid-nav::-webkit-scrollbar {
@@ -791,11 +797,11 @@ html[data-motion="reduce"] .sc-reveal {
   z-index: 2;
   color: #ffffff;
   background: rgba(255, 255, 255, 0.14);
-  transform: translate3d(0, -3px, 0) scale(1.13);
+  transform: translate3d(0, -1px, 0) scale(1.04);
 }
 
 .sc-liquid-nav__item.is-active .sc-liquid-nav__icon {
-  transform: scale(1.16);
+  transform: scale(1.08);
   filter: none;
 }
 

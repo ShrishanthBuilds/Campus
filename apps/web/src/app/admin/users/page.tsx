@@ -334,8 +334,7 @@ export default function AdminUsersPage() {
               Users, Permissions &amp; Performance
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
-              View admins, HODs, teachers, CRs, and students, or click + next to any role to add a
-              person.
+              View admins, teachers, CRs, and students, or click + next to any role to add a person.
             </p>
           </div>
           <div className="row" style={{ flexWrap: "wrap", gap: "8px", alignItems: "center" }}>

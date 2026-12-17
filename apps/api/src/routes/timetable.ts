@@ -357,7 +357,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       const startsAt = new Date(body.startsAt);
       const endsAt = new Date(body.endsAt);
       if (timeOfDaySeconds(startsAt) >= timeOfDaySeconds(endsAt)) {
-        throw new BadRequestError("Timetable entry start time must be before end time");
+        throw new BadRequestError("Schedule entry start time must be before end time");
       }
 
       const [section, subject] = await Promise.all([
@@ -463,7 +463,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         where: { id: params.id },
         include: { branch: { select: { collegeId: true } } },
       });
-      if (existing === null) throw new NotFoundError("Timetable entry not found");
+      if (existing === null) throw new NotFoundError("Schedule entry not found");
 
       assertCanAccess(principal, "timetable.manage", {
         branchId: existing.branchId,
@@ -493,7 +493,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         body.startsAt === undefined ? existing.startsAt : new Date(body.startsAt);
       const nextEndsAt = body.endsAt === undefined ? existing.endsAt : new Date(body.endsAt);
       if (timeOfDaySeconds(nextStartsAt) >= timeOfDaySeconds(nextEndsAt)) {
-        throw new BadRequestError("Timetable entry start time must be before end time");
+        throw new BadRequestError("Schedule entry start time must be before end time");
       }
 
       const nextDay = body.dayOfWeek ?? existing.dayOfWeek;
@@ -555,7 +555,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         where: { id: params.id },
         include: { branch: { select: { collegeId: true } } },
       });
-      if (existing === null) throw new NotFoundError("Timetable entry not found");
+      if (existing === null) throw new NotFoundError("Schedule entry not found");
 
       assertCanAccess(principal, "timetable.manage", {
         branchId: existing.branchId,
@@ -682,8 +682,8 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           {
             userIds: studentIds,
             type: "timetable_change",
-            title: `Timetable updated (v${nextVersion})`,
-            body: body.notes ?? `New timetable published for section ${section.name}.`,
+            title: `Schedule updated (v${nextVersion})`,
+            body: body.notes ?? `New schedule published for section ${section.name}.`,
             branchId: section.branchId,
             semesterId: section.semesterId,
             sectionId: section.id,
@@ -850,7 +850,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
     async (req, res) => {
       const principal = (req as AuthenticatedRequest).principal!;
       if (principal.role !== "teacher") {
-        throw new BadRequestError("Only teachers can apply a teaching timetable");
+        throw new BadRequestError("Only teachers can apply a teaching schedule");
       }
       const { body } = validated<{ body: z.infer<typeof teacherApplySchema> }>(req);
 
@@ -1077,11 +1077,11 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
     async (req, res) => {
       const principal = (req as AuthenticatedRequest).principal!;
       if (principal.role !== "teacher" && principal.role !== "cr" && principal.role !== "admin") {
-        throw new BadRequestError("Only teachers or class CRs can upload timetables.");
+        throw new BadRequestError("Only teachers or class CRs can upload schedules.");
       }
       const uploaded = req.file;
       if (!uploaded) {
-        throw new BadRequestError("Please choose a timetable photo, PDF, or text file.");
+        throw new BadRequestError("Please choose a schedule photo, PDF, or text file.");
       }
 
       let extractedText = "";
@@ -1144,7 +1144,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
     async (req, res) => {
       const principal = (req as AuthenticatedRequest).principal!;
       if (principal.role !== "teacher") {
-        throw new BadRequestError("Only teachers can auto-arrange a teaching timetable");
+        throw new BadRequestError("Only teachers can auto-arrange a teaching schedule");
       }
       const { body } = validated<{ body: z.infer<typeof autoArrangeSchema> }>(req);
 

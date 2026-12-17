@@ -315,6 +315,10 @@ html[data-theme="light"] .sc-liquid-nav__item.is-active {
   box-shadow: 0 4px 14px rgba(84, 64, 42, 0.14);
 }
 
+html[data-theme="light"] .sc-liquid-nav__item.is-active .sc-liquid-nav__label {
+  color: #1a2d42;
+}
+
 html[data-theme="light"] .sc-liquid-nav__item.is-active .sc-liquid-nav__icon {
   filter: none;
 }

@@ -23,7 +23,7 @@ function buildAppMenu() {
       submenu: [
         { label: "Home", accelerator: "CmdOrCtrl+1", click: () => navigateTo("/") },
         { label: "Classes", accelerator: "CmdOrCtrl+2", click: () => navigateTo("/classes") },
-        { label: "Timetable", accelerator: "CmdOrCtrl+3", click: () => navigateTo("/timetable") },
+        { label: "Schedule", accelerator: "CmdOrCtrl+3", click: () => navigateTo("/schedule") },
         { label: "Admin Users", click: () => navigateTo("/admin/users") },
         { type: "separator" },
         { role: "quit" },

@@ -540,6 +540,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             branchId: updated.branchId,
             semesterId: updated.semesterId,
             sectionId: updated.sectionId,
+            classId: updated.classId,
           });
           await dispatchNotificationToUsers(options.prisma, pushAdapter, {
             userIds: studentIds,
@@ -551,6 +552,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             branchId: updated.branchId,
             semesterId: updated.semesterId,
             sectionId: updated.sectionId,
+            classId: updated.classId,
             eventId: updated.id,
           });
         }
@@ -597,6 +599,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           branchId: updated.branchId,
           semesterId: updated.semesterId,
           sectionId: updated.sectionId,
+          classId: updated.classId,
         });
         await dispatchNotificationToUsers(options.prisma, pushAdapter, {
           userIds: studentIds,
@@ -606,6 +609,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           branchId: updated.branchId,
           semesterId: updated.semesterId,
           sectionId: updated.sectionId,
+          classId: updated.classId,
           eventId: updated.id,
         });
 

@@ -2,20 +2,20 @@
 
 import { createPortal } from "react-dom";
 
-export interface TimetableConfirmItem {
+export interface ScheduleConfirmItem {
   readonly day: string;
   readonly timeSlot: string;
   readonly title: string;
   readonly subtitle?: string | null;
 }
 
-export function TimetableConfirmModal({
-  title = "Apply this timetable?",
+export function ScheduleConfirmModal({
+  title = "Apply this schedule?",
   summary,
   aiPowered,
   items,
   conflicts = [],
-  confirmLabel = "Apply Timetable",
+  confirmLabel = "Apply Schedule",
   busy = false,
   onCancel,
   onConfirm,
@@ -23,7 +23,7 @@ export function TimetableConfirmModal({
   readonly title?: string;
   readonly summary: string;
   readonly aiPowered?: boolean;
-  readonly items: readonly TimetableConfirmItem[];
+  readonly items: readonly ScheduleConfirmItem[];
   readonly conflicts?: readonly string[];
   readonly confirmLabel?: string;
   readonly busy?: boolean;

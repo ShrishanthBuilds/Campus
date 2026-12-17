@@ -172,7 +172,7 @@ export default function SettingsPage() {
             <p className="muted" style={{ margin: 0 }}>
               {user.whatsappAccount?.isVerified
                 ? `Linked to ${user.whatsappAccount.phoneE164}`
-                : "Link your WhatsApp number via OTP for timetable & reminder alerts."}
+                : "Link your WhatsApp number via OTP for schedule & campus alerts."}
             </p>
             <div>
               <Link className="btn btn--secondary" href="/profile/whatsapp">
