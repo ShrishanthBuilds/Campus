@@ -1,4 +1,5 @@
 import { Router } from "express";
+import multer from "multer";
 import { z } from "zod";
 import { assertCanAccess } from "@smartcampus/auth";
 import {
@@ -12,6 +13,11 @@ import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireCapability, type AuthenticatedRequest } from "../authz/authorize.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../lib/errors.js";
 import { validate, validated } from "../lib/validation.js";
+import type { AiRouterService } from "../services/ai-router.js";
+import {
+  autoArrangeTeacherTimetableWithAi,
+  extractTimetableEntriesWithAi,
+} from "../services/timetable-ai.js";
 import {
   listVisibleTimetable,
   resolveCurrentAndNextClass,
@@ -29,8 +35,15 @@ export interface TimetableRouterOptions {
   readonly prisma: PrismaClient;
   readonly webOrigin: string;
   readonly pushAdapter?: PushNotificationAdapter;
+  readonly aiRouter?: AiRouterService;
+  readonly aiServiceUrl?: string;
   readonly now?: () => Date;
 }
+
+const teacherUploadMulter = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024 },
+});
 
 const idParamSchema = z.object({ id: z.string().uuid() });
 
@@ -1035,6 +1048,197 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           message: matched
             ? `Teacher timetable updated (${matchedCount}/${body.entries.length} periods) across: ${classList.join(", ")}.`
             : "No periods matched your assigned classes and subjects. Please verify class, subject, and time.",
+        }),
+      );
+    },
+  );
+
+  const autoArrangeSchema = z.object({
+    previewOnly: z.boolean().default(true),
+    currentEntries: z
+      .array(
+        z.object({
+          day: z.string().trim().min(1).max(32),
+          timeSlot: z.string().trim().min(1).max(40),
+          classLabel: z.string().trim().min(1).max(160),
+          subject: z.string().trim().min(1).max(160),
+          room: z.string().trim().max(64).optional(),
+        }),
+      )
+      .max(120)
+      .optional(),
+  });
+
+  router.post(
+    "/timetable/teacher/extract-upload",
+    requireCapability({ capability: "timetable.read", resolvePrincipal: resolve }),
+    csrf,
+    teacherUploadMulter.single("file"),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      if (principal.role !== "teacher" && principal.role !== "cr" && principal.role !== "admin") {
+        throw new BadRequestError("Only teachers or class CRs can upload timetables.");
+      }
+      const uploaded = req.file;
+      if (!uploaded) {
+        throw new BadRequestError("Please choose a timetable photo, PDF, or text file.");
+      }
+
+      let extractedText = "";
+      const mime = uploaded.mimetype || "application/octet-stream";
+      const isPlainText =
+        mime.startsWith("text/") || /\.(txt|csv|md|tsv|json)$/i.test(uploaded.originalname);
+
+      if (isPlainText) {
+        extractedText = uploaded.buffer.toString("utf8");
+      } else if (!mime.startsWith("image/")) {
+        const aiBase =
+          options.aiServiceUrl ?? process.env["AI_SERVICE_URL"] ?? "http://127.0.0.1:8000";
+        try {
+          const aiHeaders: Record<string, string> = { "Content-Type": "application/json" };
+          const aiToken = process.env["AI_INTERNAL_TOKEN"];
+          if (aiToken) {
+            aiHeaders["X-Internal-Token"] = aiToken;
+          }
+          const aiRes = await fetch(`${aiBase}/extract-text`, {
+            method: "POST",
+            headers: aiHeaders,
+            body: JSON.stringify({
+              filename: uploaded.originalname,
+              mime_type: mime,
+              content_base64: uploaded.buffer.toString("base64"),
+            }),
+          });
+          if (aiRes.ok) {
+            const data = (await aiRes.json()) as { text?: string };
+            extractedText = data.text ?? "";
+          }
+        } catch {
+          // Ignore AI extraction network error; fallback handled below
+        }
+      }
+
+      const extracted = await extractTimetableEntriesWithAi({
+        aiRouter: options.aiRouter,
+        extractedText,
+        imageBuffer: uploaded.buffer,
+        mimeType: mime,
+        filename: uploaded.originalname,
+      });
+
+      res.status(200).json(
+        success({
+          sourceName: uploaded.originalname,
+          entries: extracted.entries,
+          aiPowered: extracted.aiPowered,
+        }),
+      );
+    },
+  );
+
+  router.post(
+    "/timetable/teacher/auto-arrange",
+    requireCapability({ capability: "timetable.read", resolvePrincipal: resolve }),
+    csrf,
+    validate({ body: autoArrangeSchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      if (principal.role !== "teacher") {
+        throw new BadRequestError("Only teachers can auto-arrange a teaching timetable");
+      }
+      const { body } = validated<{ body: z.infer<typeof autoArrangeSchema> }>(req);
+
+      const [teacherUser, assignments, classrooms] = await Promise.all([
+        options.prisma.user.findUnique({
+          where: { id: principal.userId },
+          select: { id: true, name: true },
+        }),
+        loadTeacherAssignments(options.prisma, principal.userId),
+        options.prisma.classRoom.findMany({
+          orderBy: { createdAt: "desc" },
+          take: 40,
+          select: {
+            id: true,
+            name: true,
+            branchId: true,
+            semesterId: true,
+            teacherId: true,
+            timetableJson: true,
+            branch: { select: { code: true } },
+            teachers: { select: { teacherId: true } },
+          },
+        }),
+      ]);
+
+      const semIds = [
+        ...new Set(
+          classrooms.map((c) => c.semesterId).filter((id): id is string => typeof id === "string"),
+        ),
+      ];
+      const semRows =
+        semIds.length > 0
+          ? await options.prisma.semester.findMany({
+              where: { id: { in: semIds } },
+              select: { id: true, name: true },
+            })
+          : [];
+      const semNameById = new Map(semRows.map((s) => [s.id, s.name]));
+
+      const classInputs = classrooms.map((cls) => {
+        const rawEntries = Array.isArray(cls.timetableJson) ? cls.timetableJson : [];
+        const entries = rawEntries
+          .filter((item) => item !== null && typeof item === "object" && !Array.isArray(item))
+          .map((item) => {
+            const rec = item as Record<string, unknown>;
+            return {
+              day: typeof rec["day"] === "string" ? rec["day"] : "Monday",
+              timeSlot: typeof rec["timeSlot"] === "string" ? rec["timeSlot"] : "09:00-10:00",
+              subject: typeof rec["subject"] === "string" ? rec["subject"] : "",
+              room: typeof rec["room"] === "string" ? rec["room"] : null,
+              teacherName: typeof rec["teacherName"] === "string" ? rec["teacherName"] : null,
+            };
+          })
+          .filter((e) => e.subject.trim().length > 0);
+
+        const isTeacherAssigned =
+          cls.teacherId === principal.userId ||
+          cls.teachers.some((t) => t.teacherId === principal.userId);
+
+        return {
+          classId: cls.id,
+          className: cls.name,
+          branchCode: cls.branch?.code ?? null,
+          semesterLabel: cls.semesterId ? (semNameById.get(cls.semesterId) ?? null) : null,
+          isTeacherAssigned,
+          entries,
+        };
+      });
+
+      const assignmentSummaries = assignments.map((a) => ({
+        sectionId: a.sectionId,
+        classLabel: teacherClassLabel(a),
+        subjectName: a.subjectName,
+        subjectCode: a.subjectCode,
+      }));
+
+      const arranged = await autoArrangeTeacherTimetableWithAi({
+        aiRouter: options.aiRouter,
+        teacherName: teacherUser?.name ?? "Faculty",
+        classes: classInputs,
+        assignments: assignmentSummaries,
+        ...(body.currentEntries ? { currentDraftEntries: body.currentEntries } : {}),
+      });
+
+      res.status(200).json(
+        success({
+          arranged: arranged.entries.length > 0,
+          aiPowered: arranged.aiPowered,
+          matchedCount: arranged.entries.length,
+          matchedClasses: arranged.matchedClasses,
+          conflictedSkipped: arranged.conflictedSkipped,
+          entries: arranged.entries,
+          summary: arranged.summary,
+          previewOnly: body.previewOnly,
         }),
       );
     },

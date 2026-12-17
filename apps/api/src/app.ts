@@ -94,9 +94,29 @@ export function createApp(options: AppOptions): Express {
     }),
   );
 
+  const allowedOrigins = new Set<string>();
+  try {
+    const parsedOrigin = new URL(options.webOrigin);
+    allowedOrigins.add(parsedOrigin.origin);
+    if (parsedOrigin.hostname === "localhost" || parsedOrigin.hostname === "127.0.0.1") {
+      const portPart = parsedOrigin.port ? `:${parsedOrigin.port}` : "";
+      allowedOrigins.add(`${parsedOrigin.protocol}//localhost${portPart}`);
+      allowedOrigins.add(`${parsedOrigin.protocol}//127.0.0.1${portPart}`);
+      allowedOrigins.add(`${parsedOrigin.protocol}//[::1]${portPart}`);
+    }
+  } catch {
+    allowedOrigins.add(options.webOrigin);
+  }
+
   app.use(
     cors({
-      origin: options.webOrigin,
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.has(origin)) {
+          callback(null, origin ?? true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", requestIdHeader],

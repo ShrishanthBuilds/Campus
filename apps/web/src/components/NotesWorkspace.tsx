@@ -511,24 +511,43 @@ export function NotesWorkspace({
             <button
               type="button"
               className="btn sc-btn-primary"
-              onClick={() => {
+              onClick={async () => {
                 setBrowseTriggered(true);
-                const localMatches = loadLocalNotes().filter((n) => {
-                  const deptMatch = !n.branchId || n.branchId === browseDept;
-                  const semMatch =
-                    !n.semesterId ||
-                    (n.semesterId.includes(resolvedBrowseSem) && n.semesterId.includes(browseYear));
-                  const subjMatch =
-                    !browseSubject.trim() ||
-                    (n.subjectName ?? "")
-                      .toLowerCase()
-                      .includes(browseSubject.trim().toLowerCase()) ||
-                    (n.generatedName ?? "")
-                      .toLowerCase()
-                      .includes(browseSubject.trim().toLowerCase());
-                  return deptMatch && semMatch && subjMatch;
-                });
-                setResources(localMatches);
+                setSearching(true);
+                setError(null);
+                try {
+                  const res = await fetchLibraryResources({
+                    ...(browseSubject.trim() ? { q: browseSubject.trim() } : {}),
+                    ...(initialBranchId ? { branchId: initialBranchId } : {}),
+                  });
+                  const localMatches = loadLocalNotes().filter((n) => {
+                    const deptMatch = !n.branchId || n.branchId === browseDept;
+                    const semMatch =
+                      !n.semesterId ||
+                      (n.semesterId.includes(resolvedBrowseSem) &&
+                        n.semesterId.includes(browseYear));
+                    const subjMatch =
+                      !browseSubject.trim() ||
+                      (n.subjectName ?? "")
+                        .toLowerCase()
+                        .includes(browseSubject.trim().toLowerCase()) ||
+                      (n.generatedName ?? "")
+                        .toLowerCase()
+                        .includes(browseSubject.trim().toLowerCase());
+                    return deptMatch && semMatch && subjMatch;
+                  });
+                  if (res.ok) {
+                    const remoteIds = new Set(res.data.resources.map((r) => r.id));
+                    setResources([
+                      ...localMatches.filter((n) => !remoteIds.has(n.id)),
+                      ...res.data.resources,
+                    ]);
+                  } else {
+                    setResources(localMatches);
+                  }
+                } finally {
+                  setSearching(false);
+                }
               }}
             >
               Browse Modules

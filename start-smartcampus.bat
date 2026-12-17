@@ -123,10 +123,18 @@ if errorlevel 1 (
     echo [5/6] Node API Server already healthy on 4010. >> "%LOG_FILE%"
 )
 
-:: 6. Start Next.js Web App (port 3010) hidden in background
+:: 6. Start Next.js Web App (port 3010) hidden in background (restart if BUILD_ID changed)
+set "WEB_NEEDS_START=0"
 powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:3010/' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { exit 0 } } catch {}; exit 1" >nul 2>&1
 if errorlevel 1 (
+    set "WEB_NEEDS_START=1"
+) else (
+    powershell -NoProfile -Command "$bid=if(Test-Path 'apps\web\.next\BUILD_ID'){Get-Content 'apps\web\.next\BUILD_ID' -Raw}else{''}; $run=if(Test-Path 'var\logs\web.build_id'){Get-Content 'var\logs\web.build_id' -Raw}else{''}; if($bid.Trim() -ne $run.Trim()){ Get-NetTCPConnection -LocalPort 3010 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null }; exit 0 } else { exit 1 }" >nul 2>&1
+    if not errorlevel 1 set "WEB_NEEDS_START=1"
+)
+if "%WEB_NEEDS_START%"=="1" (
     echo [6/6] Starting Next.js Web App on localhost:3010... >> "%LOG_FILE%"
+    if exist "apps\web\.next\BUILD_ID" copy /Y "apps\web\.next\BUILD_ID" "var\logs\web.build_id" >nul 2>&1
     powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','npx next start -p 3010' -WorkingDirectory '%~dp0apps\web' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\web.log' -RedirectStandardError '%~dp0var\logs\web.err.log'"
 ) else (
     echo [6/6] Next.js Web App already healthy on 3010. >> "%LOG_FILE%"

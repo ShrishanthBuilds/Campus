@@ -175,31 +175,64 @@ export function fetchClassJoinLogs(
   return apiRequest<{ joinLogs: ClassJoinLogDto[] }>(`/classes/${classId}/join-logs`);
 }
 
+export interface ClassTimetableUploadResponse {
+  readonly classId: string;
+  readonly sourceName: string | null;
+  readonly updatedAt: string;
+  readonly aiPowered?: boolean;
+  readonly previewOnly?: boolean;
+  readonly entries: Array<{
+    readonly day: string;
+    readonly timeSlot: string;
+    readonly subject: string;
+    readonly room?: string | null;
+    readonly teacherName?: string | null;
+  }>;
+}
+
 export async function uploadClassTimetableFile(
   classId: string,
   file: File,
-): Promise<
-  ApiResult<{
-    classId: string;
-    sourceName: string | null;
-    updatedAt: string;
-    entries: Array<{
-      day: string;
-      timeSlot: string;
-      subject: string;
-      room?: string | null;
-      teacherName?: string | null;
+  options?: { readonly previewOnly?: boolean },
+): Promise<ApiResult<ClassTimetableUploadResponse>> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    if (options?.previewOnly) {
+      form.append("previewOnly", "true");
+    }
+    const qs = options?.previewOnly ? "?preview=true" : "";
+    const res = await fetch(`${apiBaseUrl()}/classes/${classId}/timetable-upload${qs}`, {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+    return (await res.json()) as ApiResult<ClassTimetableUploadResponse>;
+  } catch {
+    return {
+      ok: false,
+      error: { code: "INTERNAL_ERROR", message: "Unable to upload timetable file." },
+    };
+  }
+}
+
+export function saveClassTimetableEntries(
+  classId: string,
+  body: {
+    readonly sourceName?: string | null;
+    readonly entries: ReadonlyArray<{
+      readonly day: string;
+      readonly timeSlot: string;
+      readonly subject: string;
+      readonly room?: string | null;
+      readonly teacherName?: string | null;
     }>;
-  }>
-> {
-  const form = new FormData();
-  form.append("file", file);
-  const res = await fetch(`${apiBaseUrl()}/classes/${classId}/timetable-upload`, {
-    method: "POST",
-    credentials: "include",
-    body: form,
+  },
+): Promise<ApiResult<ClassTimetableUploadResponse>> {
+  return apiRequest<ClassTimetableUploadResponse>(`/classes/${classId}/timetable`, {
+    method: "PUT",
+    body: JSON.stringify(body),
   });
-  return res.json();
 }
 
 export function sendClassReminder(

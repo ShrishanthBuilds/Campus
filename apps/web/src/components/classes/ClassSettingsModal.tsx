@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type {
+  AcademicCatalogPayload,
   ClassJoinLogDto,
   ClassRoomDto,
   WhoCanEditInfo,
@@ -20,11 +21,13 @@ import { resizeLogoToDataUrl } from "./ClassCreateModal";
 
 export function ClassSettingsModal({
   cls,
+  catalog,
   onClose,
   onUpdated,
   onDeleted,
 }: {
   readonly cls: ClassRoomDto;
+  readonly catalog?: AcademicCatalogPayload | null;
   readonly onClose: () => void;
   readonly onUpdated: () => Promise<void>;
   readonly onDeleted: () => Promise<void>;
@@ -41,6 +44,9 @@ export function ClassSettingsModal({
   const [name, setName] = useState(cls.name);
   const [description, setDescription] = useState(cls.description ?? "");
   const [logoUrl, setLogoUrl] = useState(cls.logoUrl ?? "");
+  const [branchId, setBranchId] = useState(cls.branchId ?? "");
+  const initialSemMatch = /\d+/.exec(cls.semesterLabel ?? "");
+  const [semesterNumber, setSemesterNumber] = useState(initialSemMatch ? initialSemMatch[0] : "");
   const [whoCanSendMessages, setWhoCanSendMessages] = useState<WhoCanSendMessages>(
     cls.permissions.whoCanSendMessages,
   );
@@ -53,6 +59,7 @@ export function ClassSettingsModal({
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<{ id: string; name: string } | null>(null);
+  const [confirmDeleteClass, setConfirmDeleteClass] = useState(false);
   const [joinLogs, setJoinLogs] = useState<ClassJoinLogDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -80,12 +87,20 @@ export function ClassSettingsModal({
     setError(null);
     setNotice(null);
     setSaving(true);
+    const parsedSemNum = semesterNumber.trim() ? Number.parseInt(semesterNumber.trim(), 10) : null;
     const res = await updateClassRoom(cls.id, {
       name: name.trim(),
       description: description.trim() || null,
       logoUrl: logoUrl.trim() || null,
       ...(isTeacher
         ? {
+            branchId: branchId || null,
+            ...(parsedSemNum &&
+            Number.isFinite(parsedSemNum) &&
+            parsedSemNum >= 1 &&
+            parsedSemNum <= 99
+              ? { semesterNumber: parsedSemNum }
+              : {}),
             whoCanSendMessages,
             whoCanEditInfo,
             whoCanPostResources,
@@ -248,6 +263,42 @@ export function ClassSettingsModal({
             </label>
 
             {isTeacher && (
+              <div className="grid-2">
+                {catalog && catalog.branches.length > 0 && (
+                  <label className="sc-field">
+                    <span className="sc-field__label">Department / Branch</span>
+                    <select
+                      className="select sc-input"
+                      value={branchId}
+                      onChange={(e) => setBranchId(e.target.value)}
+                    >
+                      <option value="">Unspecified</option>
+                      {catalog.branches
+                        .filter((b) => b.collegeId === cls.collegeId)
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+                <label className="sc-field">
+                  <span className="sc-field__label">Semester Number (1–99)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    className="input sc-input"
+                    placeholder="e.g. 3"
+                    value={semesterNumber}
+                    onChange={(e) => setSemesterNumber(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+
+            {isTeacher && (
               <div className="list-item stack" style={{ gap: "8px" }}>
                 <strong>Group Permissions</strong>
                 <div className="grid-2">
@@ -297,7 +348,7 @@ export function ClassSettingsModal({
                   type="button"
                   className="btn btn--danger"
                   disabled={saving}
-                  onClick={() => void handleDeleteClass()}
+                  onClick={() => setConfirmDeleteClass(true)}
                 >
                   Delete Class
                 </button>
@@ -309,6 +360,33 @@ export function ClassSettingsModal({
               </button>
             </div>
           </form>
+        )}
+
+        {confirmDeleteClass && (
+          <div className="list-item stack" style={{ borderColor: "rgba(239,68,68,0.5)" }}>
+            <strong>Delete &ldquo;{cls.name}&rdquo; permanently?</strong>
+            <p className="muted" style={{ margin: 0, fontSize: "0.82rem" }}>
+              This deletes the class group, invite codes, chat messages, and memberships.
+            </p>
+            <div className="row" style={{ gap: "8px", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                disabled={saving}
+                onClick={() => setConfirmDeleteClass(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                disabled={saving}
+                onClick={() => void handleDeleteClass()}
+              >
+                {saving ? "Deleting…" : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
         )}
 
         <div className="stack" style={{ gap: "8px" }}>

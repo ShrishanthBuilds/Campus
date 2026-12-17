@@ -79,6 +79,17 @@ export function apiBaseUrl(): string {
   }
 
   if (configured && configured !== "same-origin") {
+    if (typeof window !== "undefined" && isLocalHostname(window.location.hostname)) {
+      try {
+        const u = new URL(configured);
+        if (isLocalHostname(u.hostname)) {
+          u.hostname = window.location.hostname;
+          return u.toString().replace(/\/+$/, "");
+        }
+      } catch {
+        // Fall through
+      }
+    }
     return configured;
   }
   if (typeof window !== "undefined" && window.location.hostname === "127.0.0.1") {

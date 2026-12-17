@@ -123,12 +123,15 @@ function main(): void {
     webOrigin: config.api.webOrigin,
     aiServiceUrl: config.ai.baseUrl,
   });
+  const aiRouter = new AiRouterService({ prisma });
   const pushAdapter = FcmPushNotificationAdapter.fromEnv() ?? new NoopPushNotificationAdapter();
   const academicRouter = createAcademicRouter({ prisma, webOrigin: config.api.webOrigin });
   const timetableRouter = createTimetableRouter({
     prisma,
     webOrigin: config.api.webOrigin,
     pushAdapter,
+    aiRouter,
+    aiServiceUrl: config.ai.baseUrl,
   });
 
   const s3Creds = loadS3Credentials();
@@ -159,7 +162,6 @@ function main(): void {
     adapter: storageAdapter,
     temporaryTtlHours: config.storage.temporaryTtlHours,
   });
-  const aiRouter = new AiRouterService({ prisma });
   const adminAiRouter = createAdminAiRouter({
     prisma,
     webOrigin: config.api.webOrigin,
@@ -236,6 +238,8 @@ function main(): void {
     prisma,
     webOrigin: config.api.webOrigin,
     pushAdapter,
+    aiServiceUrl: config.ai.baseUrl,
+    aiRouter,
   });
   const friendsRouter = createFriendsRouter({
     prisma,
@@ -318,6 +322,17 @@ function main(): void {
     void baileysManager.restoreIfSessionExists();
   });
 
+  // Also bind IPv6 loopback (::1) when listening on 127.0.0.1 so browsers that
+  // resolve `localhost` to ::1 first connect immediately without timeout delays.
+  const serverIpv6 =
+    config.api.host === "127.0.0.1"
+      ? app
+          .listen(config.api.port, "::1", () => {
+            logger.info("api listening ipv6 loopback", { host: "::1", port: config.api.port });
+          })
+          .on("error", () => undefined)
+      : null;
+
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
     if (shuttingDown) return;
@@ -333,6 +348,7 @@ function main(): void {
 
     reminderScheduler.stop();
     void baileysManager.shutdown();
+    serverIpv6?.close();
 
     server.close((closeError) => {
       if (closeError) {

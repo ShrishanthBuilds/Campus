@@ -22,7 +22,15 @@ function extractOrigin(headerValue: string | undefined): string | undefined {
  * present an `Origin` (or `Referer`) matching the configured `webOrigin`.
  */
 export function requireCsrfForCookieAuth(allowedWebOrigin: string): RequestHandler {
-  const expectedOrigin = new URL(allowedWebOrigin).origin;
+  const allowedOrigins = new Set<string>();
+  const parsed = new URL(allowedWebOrigin);
+  allowedOrigins.add(parsed.origin);
+  if (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
+    const portPart = parsed.port ? `:${parsed.port}` : "";
+    allowedOrigins.add(`${parsed.protocol}//localhost${portPart}`);
+    allowedOrigins.add(`${parsed.protocol}//127.0.0.1${portPart}`);
+    allowedOrigins.add(`${parsed.protocol}//[::1]${portPart}`);
+  }
 
   return (req: Request, res: Response, next: NextFunction): void => {
     if (SAFE_METHODS.has(req.method.toUpperCase())) {
@@ -41,7 +49,7 @@ export function requireCsrfForCookieAuth(allowedWebOrigin: string): RequestHandl
 
     const callerOrigin = extractOrigin(originHeader) ?? extractOrigin(refererHeader);
 
-    if (callerOrigin !== expectedOrigin) {
+    if (!callerOrigin || !allowedOrigins.has(callerOrigin)) {
       res
         .status(403)
         .json(

@@ -472,3 +472,79 @@ export function applyTeacherTimetable(body: {
     body: JSON.stringify(body),
   });
 }
+
+export interface TeacherArrangedSlotDto {
+  readonly day: string;
+  readonly timeSlot: string;
+  readonly classId: string | null;
+  readonly classLabel: string;
+  readonly subject: string;
+  readonly room: string | null;
+}
+
+export interface TeacherAutoArrangePayload {
+  readonly arranged: boolean;
+  readonly aiPowered: boolean;
+  readonly matchedCount: number;
+  readonly matchedClasses: string[];
+  readonly conflictedSkipped: string[];
+  readonly entries: TeacherArrangedSlotDto[];
+  readonly summary: string;
+  readonly previewOnly: boolean;
+}
+
+export function autoArrangeTeacherTimetable(body: {
+  readonly previewOnly?: boolean;
+  readonly currentEntries?: ReadonlyArray<{
+    readonly day: string;
+    readonly timeSlot: string;
+    readonly classLabel: string;
+    readonly subject: string;
+    readonly room?: string;
+  }>;
+}): Promise<ApiResult<TeacherAutoArrangePayload>> {
+  return apiRequest<TeacherAutoArrangePayload>("/timetable/teacher/auto-arrange", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function extractTeacherTimetableUpload(file: File): Promise<
+  ApiResult<{
+    sourceName: string;
+    aiPowered: boolean;
+    entries: Array<{
+      readonly day: string;
+      readonly timeSlot: string;
+      readonly subject: string;
+      readonly room: string | null;
+      readonly teacherName: string | null;
+    }>;
+  }>
+> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch(`${apiBaseUrl()}/timetable/teacher/extract-upload`, {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+    return (await res.json()) as ApiResult<{
+      sourceName: string;
+      aiPowered: boolean;
+      entries: Array<{
+        readonly day: string;
+        readonly timeSlot: string;
+        readonly subject: string;
+        readonly room: string | null;
+        readonly teacherName: string | null;
+      }>;
+    }>;
+  } catch {
+    return {
+      ok: false,
+      error: { code: "INTERNAL_ERROR", message: "Unable to extract timetable file." },
+    };
+  }
+}

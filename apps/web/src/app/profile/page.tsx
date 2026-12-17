@@ -233,32 +233,6 @@ export default function ProfilePage() {
     setError(null);
     setNotice(null);
 
-    const academicPayload =
-      editAcademic && detail?.locks.canEditAcademic
-        ? {
-            universityId,
-            collegeId,
-            branchId,
-            semesterId,
-            sectionId,
-            rollNumber: rollNumber.trim(),
-          }
-        : undefined;
-
-    if (
-      academicPayload &&
-      (!academicPayload.universityId ||
-        !academicPayload.collegeId ||
-        !academicPayload.branchId ||
-        !academicPayload.semesterId ||
-        !academicPayload.sectionId ||
-        !academicPayload.rollNumber)
-    ) {
-      setError("Please complete all academic fields before saving.");
-      setSaving(false);
-      return;
-    }
-
     const payload: Parameters<typeof updateUserProfile>[0] = {
       name: name.trim(),
       photoUrl: photoUrl.trim() || null,
@@ -267,7 +241,6 @@ export default function ProfilePage() {
       githubUrl: githubUrl.trim() || null,
       linkedinUrl: linkedinUrl.trim() || null,
       isProfilePublic,
-      ...(academicPayload ? { academic: academicPayload } : {}),
     };
 
     if (detail?.user.id.startsWith("preview-")) {
@@ -310,10 +283,51 @@ export default function ProfilePage() {
     setProfileOverride(res.data.user.id, {
       name: res.data.user.name,
       photoUrl: res.data.user.photoUrl,
+      college: collegeName.trim(),
+      department: departmentName,
+      semester: semesterLabel,
+      batchYear,
     });
     setDetail(res.data);
-    setEditAcademic(false);
     setNotice("Profile updated successfully.");
+    window.dispatchEvent(new Event("sc-auth-changed"));
+  }
+
+  async function handleSaveAcademic() {
+    if (!detail?.locks.canEditAcademic) return;
+    if (
+      !universityId ||
+      !collegeId ||
+      !branchId ||
+      !semesterId ||
+      !sectionId ||
+      !rollNumber.trim()
+    ) {
+      setError("Please complete all academic fields before saving.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    const res = await updateUserProfile({
+      academic: {
+        universityId,
+        collegeId,
+        branchId,
+        semesterId,
+        sectionId,
+        rollNumber: rollNumber.trim(),
+      },
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setDetail(res.data);
+    setEditAcademic(false);
+    setNotice("Academic details updated successfully.");
     window.dispatchEvent(new Event("sc-auth-changed"));
   }
 
@@ -731,7 +745,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 className="btn sc-btn-primary"
-                onClick={(e) => void handleSave(e as unknown as FormEvent)}
+                onClick={() => void handleSaveAcademic()}
                 disabled={saving}
               >
                 Save Academic Changes

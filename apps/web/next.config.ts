@@ -38,7 +38,7 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
     ];
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.RENDER === "true" || process.env.ENABLE_HSTS === "true") {
       baseHeaders.push({
         key: "Strict-Transport-Security",
         value: "max-age=31536000; includeSubDomains",

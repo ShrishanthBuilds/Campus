@@ -23,8 +23,10 @@ import {
   reminderSchema,
   timetableUpload,
   updateClassSchema,
+  updateTimetableEntriesSchema,
   type ClassesRouteContext,
 } from "./shared.js";
+import { extractTimetableEntriesWithAi } from "../../services/timetable-ai.js";
 
 export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteContext): void {
   const { options, csrf, attachPrincipal } = ctx;
@@ -611,17 +613,24 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const allowed =
+      const isTeacher =
         principal.role === "admin" ||
         (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
-      if (!allowed) {
-        throw new ForbiddenError("Only a teacher of this class can upload a class timetable.");
+      const isClassCr = principal.role === "cr" && cls.crId === principal.userId;
+      if (!isTeacher && !isClassCr) {
+        throw new ForbiddenError(
+          "Only a teacher or the appointed CR of this class can update its timetable.",
+        );
       }
 
       const uploaded = req.file;
       if (!uploaded) {
         throw new BadRequestError("Please choose a timetable file (image, Word, PDF, or text).");
       }
+
+      const previewOnly =
+        String(req.query?.["preview"] ?? "") === "true" ||
+        String((req.body as Record<string, unknown> | undefined)?.["previewOnly"] ?? "") === "true";
 
       let extractedText = "";
       const mime = uploaded.mimetype || "application/octet-stream";
@@ -630,7 +639,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
 
       if (isPlainText) {
         extractedText = uploaded.buffer.toString("utf8");
-      } else {
+      } else if (!mime.startsWith("image/")) {
         const aiBase =
           options.aiServiceUrl ?? process.env["AI_SERVICE_URL"] ?? "http://127.0.0.1:8000";
         try {
@@ -655,13 +664,35 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
         } catch {
           // Fallback below if AI service is unavailable
         }
-        if (!extractedText.trim()) {
-          extractedText = `Uploaded timetable file: ${uploaded.originalname} (${mime})`;
-        }
       }
 
-      const entries = parseClassTimetableText(extractedText);
+      const aiExtracted = await extractTimetableEntriesWithAi({
+        aiRouter: options.aiRouter,
+        extractedText,
+        imageBuffer: uploaded.buffer,
+        mimeType: mime,
+        filename: uploaded.originalname,
+      });
+      const entries =
+        aiExtracted.entries.length > 0
+          ? aiExtracted.entries
+          : parseClassTimetableText(extractedText);
+
       const now = new Date();
+      if (previewOnly) {
+        res.status(200).json(
+          success({
+            classId: cls.id,
+            sourceName: uploaded.originalname,
+            updatedAt: now.toISOString(),
+            entries,
+            aiPowered: aiExtracted.aiPowered,
+            previewOnly: true,
+          }),
+        );
+        return;
+      }
+
       const updated = await options.prisma.classRoom.update({
         where: { id: cls.id },
         data: {
@@ -677,6 +708,70 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           sourceName: updated.timetableSourceName,
           updatedAt: now.toISOString(),
           entries,
+          aiPowered: aiExtracted.aiPowered,
+          previewOnly: false,
+        }),
+      );
+    },
+  );
+
+  router.put(
+    "/classes/:classId/timetable",
+    requireAuth(),
+    attachPrincipal,
+    csrf,
+    validate({ params: classParamSchema, body: updateTimetableEntriesSchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      const { params, body } = validated<{
+        params: z.infer<typeof classParamSchema>;
+        body: z.infer<typeof updateTimetableEntriesSchema>;
+      }>(req);
+
+      const cls = await options.prisma.classRoom.findUnique({
+        where: { id: params.classId },
+        include: { teachers: { select: { teacherId: true } } },
+      });
+      if (!cls) throw new NotFoundError("Class not found");
+
+      const isTeacher =
+        principal.role === "admin" ||
+        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+      const isClassCr = principal.role === "cr" && cls.crId === principal.userId;
+      if (!isTeacher && !isClassCr) {
+        throw new ForbiddenError(
+          "Only a teacher or the appointed CR of this class can update its timetable.",
+        );
+      }
+
+      const normalized = body.entries.map((entry) => ({
+        day: entry.day,
+        timeSlot: entry.timeSlot,
+        subject: entry.subject,
+        room: entry.room ?? null,
+        teacherName: entry.teacherName ?? null,
+      }));
+      const now = new Date();
+      const sourceName =
+        body.sourceName !== undefined
+          ? body.sourceName
+          : (cls.timetableSourceName ?? "Manual Edit");
+
+      await options.prisma.classRoom.update({
+        where: { id: cls.id },
+        data: {
+          timetableJson: normalized as unknown as object,
+          timetableSourceName: sourceName,
+          timetableUpdatedAt: now,
+        },
+      });
+
+      res.status(200).json(
+        success({
+          classId: cls.id,
+          sourceName,
+          updatedAt: now.toISOString(),
+          entries: normalized,
         }),
       );
     },

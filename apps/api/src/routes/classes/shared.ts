@@ -9,6 +9,7 @@ import {
 } from "@smartcampus/contracts";
 import type { PrismaClient } from "@smartcampus/database";
 import type { requireCsrfForCookieAuth } from "../../auth/csrf.js";
+import type { AiRouterService } from "../../services/ai-router.js";
 import type { PushNotificationAdapter } from "../../services/notifications.js";
 
 export interface ClassesRouterOptions {
@@ -16,6 +17,7 @@ export interface ClassesRouterOptions {
   readonly webOrigin: string;
   readonly pushAdapter?: PushNotificationAdapter;
   readonly aiServiceUrl?: string;
+  readonly aiRouter?: AiRouterService;
 }
 
 export interface ParsedClassTimetableEntry {
@@ -115,6 +117,21 @@ export const updateClassSchema = z.object({
   whoCanSendMessages: z.enum(WHO_CAN_SEND_MESSAGES).optional(),
   whoCanEditInfo: z.enum(WHO_CAN_EDIT_INFO).optional(),
   whoCanPostResources: z.enum(WHO_CAN_POST_RESOURCES).optional(),
+});
+
+export const updateTimetableEntriesSchema = z.object({
+  sourceName: z.string().trim().max(180).nullable().optional(),
+  entries: z
+    .array(
+      z.object({
+        day: z.string().trim().min(1).max(32),
+        timeSlot: z.string().trim().min(1).max(40),
+        subject: z.string().trim().min(1).max(120),
+        room: z.string().trim().max(40).nullable().optional(),
+        teacherName: z.string().trim().max(80).nullable().optional(),
+      }),
+    )
+    .max(120),
 });
 
 export const reminderSchema = z.object({

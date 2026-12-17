@@ -1,14 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { AuthenticatedUser, TimetableCellDto } from "@smartcampus/contracts";
+import type { AuthenticatedUser, ClassRoomDto, TimetableCellDto } from "@smartcampus/contracts";
 import {
   applyTeacherTimetable,
+  autoArrangeTeacherTimetable,
+  extractTeacherTimetableUpload,
+  fetchClasses,
   fetchCurrentUser,
   fetchTimetable,
   getProfileOverride,
+  saveClassTimetableEntries,
+  uploadClassTimetableFile,
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
+import {
+  TimetableConfirmModal,
+  type TimetableConfirmItem,
+} from "../../components/TimetableConfirmModal";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const DEPARTMENTS = ["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"] as const;
@@ -38,6 +47,18 @@ interface GridCell {
 }
 
 type GridMap = Record<string, GridCell>;
+
+interface PendingConfirmation {
+  readonly kind: "auto-arrange" | "upload";
+  readonly title: string;
+  readonly summary: string;
+  readonly aiPowered: boolean;
+  readonly sourceName?: string;
+  readonly conflicts: readonly string[];
+  readonly nextGrid: GridMap;
+  readonly matchedClasses: readonly string[];
+  readonly items: readonly TimetableConfirmItem[];
+}
 
 const STORAGE_PREFIX = "sc_preview_timetable_class_";
 const TEACHER_STORAGE_PREFIX = "sc_preview_timetable_teacher_";
@@ -164,50 +185,29 @@ function saveTeacherGrid(userId: string, grid: GridMap): void {
   }
 }
 
-function loadAllClassTimetablesForMatching(): Array<{
-  classLabel: string;
-  entries: Array<{ day: string; timeSlot: string; subject: string }>;
-}> {
-  const results: Array<{
-    classLabel: string;
-    entries: Array<{ day: string; timeSlot: string; subject: string }>;
-  }> = [];
-  const seenKeys = new Set<string>();
+function gridToClassEntries(grid: GridMap) {
+  return Object.entries(grid).map(([slotKey, cell]) => {
+    const [day = "Monday", timeSlot = "09:00-10:00"] = slotKey.split("|");
+    return {
+      day,
+      timeSlot,
+      subject: cell.subject,
+      room: cell.room ?? null,
+      teacherName: cell.teacher || null,
+    };
+  });
+}
 
-  if (typeof window !== "undefined") {
-    for (let i = 0; i < window.localStorage.length; i += 1) {
-      const k = window.localStorage.key(i);
-      if (!k || !k.startsWith(STORAGE_PREFIX)) continue;
-      seenKeys.add(k);
-      try {
-        const raw = window.localStorage.getItem(k);
-        if (!raw) continue;
-        const parsed = JSON.parse(raw) as GridMap;
-        const suffix = k.slice(STORAGE_PREFIX.length);
-        const [d, s, y] = suffix.split("__");
-        const classLabel = `${d ?? "AIML"} · ${s ?? "Sem 3"} (${y ?? "2026"})`;
-        const entries = Object.entries(parsed).map(([slotKey, cell]) => {
-          const [day = "", timeSlot = ""] = slotKey.split("|");
-          return { day, timeSlot, subject: cell.subject };
-        });
-        results.push({ classLabel, entries });
-      } catch {
-        // Ignore malformed storage entries
-      }
-    }
+function classEntriesToGrid(entries: ClassRoomDto["timetableEntries"]): GridMap {
+  const next: GridMap = {};
+  for (const slot of entries) {
+    next[`${slot.day}|${slot.timeSlot}`] = {
+      subject: slot.subject,
+      teacher: slot.teacherName ?? "Faculty",
+      ...(slot.room ? { room: slot.room } : {}),
+    };
   }
-
-  const defaultKey = `${STORAGE_PREFIX}AIML__Sem 3__2026`;
-  if (!seenKeys.has(defaultKey)) {
-    results.push({
-      classLabel: "AIML · Sem 3 (2026)",
-      entries: Object.entries(DEFAULT_AIML_SEM3_GRID).map(([slotKey, cell]) => {
-        const [day = "", timeSlot = ""] = slotKey.split("|");
-        return { day, timeSlot, subject: cell.subject };
-      }),
-    });
-  }
-  return results;
+  return next;
 }
 
 const SUBJECT_TINTS = [
@@ -234,11 +234,6 @@ function formatUtcHHMM(iso: string): string {
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
-/**
- * Build the teacher grid from the backend's combined timetable across all of
- * the teacher's classes. Each cell shows the class on top and the teacher's
- * subject below.
- */
 function buildTeacherGridFromTimetable(
   entries: readonly TimetableCellDto[],
   matchedClasses: readonly { readonly sectionId: string; readonly className: string }[],
@@ -258,8 +253,29 @@ function buildTeacherGridFromTimetable(
   return next;
 }
 
+/** Order slot keys strictly row by row (PERIOD_SLOTS top-to-bottom), then column by column (DAYS). */
+function orderKeysRowByRow(targetGrid: GridMap): string[] {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const slot of PERIOD_SLOTS) {
+    if (slot.isBreak) continue;
+    for (const day of DAYS) {
+      const key = `${day}|${slot.id}`;
+      if (targetGrid[key]) {
+        ordered.push(key);
+        seen.add(key);
+      }
+    }
+  }
+  for (const key of Object.keys(targetGrid)) {
+    if (!seen.has(key)) ordered.push(key);
+  }
+  return ordered;
+}
+
 export default function TimetablePage() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
+  const [crClass, setCrClass] = useState<ClassRoomDto | null>(null);
   const [dept, setDept] = useState<string>("AIML");
   const [sem, setSem] = useState<string>("Sem 3");
   const [customSemMode, setCustomSemMode] = useState(false);
@@ -267,6 +283,7 @@ export default function TimetablePage() {
   const [year, setYear] = useState<string>("2026");
   const [profileSynced, setProfileSynced] = useState(false);
   const [grid, setGrid] = useState<GridMap>({});
+  const [animatingKeys, setAnimatingKeys] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -274,11 +291,57 @@ export default function TimetablePage() {
   const [editSubject, setEditSubject] = useState("");
   const [editTeacher, setEditTeacher] = useState("");
   const [editRoom, setEditRoom] = useState("");
-  const [applying, setApplying] = useState(false);
+  const [aiThinkingLabel, setAiThinkingLabel] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [matchedClasses, setMatchedClasses] = useState<string[]>([]);
   const [matchError, setMatchError] = useState<string | null>(null);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const animTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const id of animTimersRef.current) window.clearTimeout(id);
+    };
+  }, []);
+
+  function clearAnimationTimers() {
+    for (const id of animTimersRef.current) window.clearTimeout(id);
+    animTimersRef.current = [];
+  }
+
+  function animateGridSequential(targetGrid: GridMap, onComplete?: () => void) {
+    clearAnimationTimers();
+    const keys = orderKeysRowByRow(targetGrid);
+    if (keys.length === 0) {
+      setGrid(targetGrid);
+      setAnimatingKeys({});
+      onComplete?.();
+      return;
+    }
+
+    setGrid({});
+    setAnimatingKeys({});
+
+    keys.forEach((key, index) => {
+      const t = window.setTimeout(() => {
+        const cell = targetGrid[key];
+        if (cell) {
+          setGrid((prev) => ({ ...prev, [key]: cell }));
+          setAnimatingKeys((prev) => ({ ...prev, [key]: true }));
+        }
+        if (index === keys.length - 1) {
+          const doneTimer = window.setTimeout(() => {
+            setAnimatingKeys({});
+            onComplete?.();
+          }, 360);
+          animTimersRef.current.push(doneTimer);
+        }
+      }, index * 70);
+      animTimersRef.current.push(t);
+    });
+  }
 
   useEffect(() => {
     let active = true;
@@ -317,15 +380,33 @@ export default function TimetablePage() {
       if (u?.role === "teacher") {
         const ttRes = await fetchTimetable();
         if (!active) return;
-        if (ttRes.ok) {
+        const localSaved = loadTeacherGrid(u.id);
+        if (ttRes.ok && ttRes.data.entries.length > 0) {
           const matched = ttRes.data.matchedClasses ?? [];
           setGrid(buildTeacherGridFromTimetable(ttRes.data.entries, matched));
           setMatchedClasses(matched.map((mc) => mc.className));
         } else {
-          setGrid(loadTeacherGrid(u.id));
+          setGrid(localSaved);
+          if (ttRes.ok && (ttRes.data.matchedClasses?.length ?? 0) > 0) {
+            setMatchedClasses((ttRes.data.matchedClasses ?? []).map((mc) => mc.className));
+          }
         }
         setLoading(false);
         return;
+      }
+
+      if (u?.role === "cr") {
+        const clsRes = await fetchClasses();
+        if (!active) return;
+        const appointedClass = clsRes.ok
+          ? (clsRes.data.classes.find((c) => c.isCrInClass) ?? clsRes.data.classes[0] ?? null)
+          : null;
+        setCrClass(appointedClass);
+        if (appointedClass && appointedClass.timetableEntries.length > 0) {
+          setGrid(classEntriesToGrid(appointedClass.timetableEntries));
+          setLoading(false);
+          return;
+        }
       }
 
       const saved = loadClassGrid(activeDept, activeSem, activeYear);
@@ -359,7 +440,8 @@ export default function TimetablePage() {
   }
 
   const isTeacher = user?.role === "teacher";
-  const canEdit = user?.role === "cr" || isTeacher;
+  const isCr = user?.role === "cr";
+  const canEdit = isCr || isTeacher;
 
   function openEditor(day: string, slot: PeriodSlot) {
     if (!canEdit || slot.isBreak) return;
@@ -375,7 +457,23 @@ export default function TimetablePage() {
     setMatchError(null);
   }
 
-  function handleSaveCell(e: FormEvent) {
+  async function persistCrGrid(next: GridMap, message: string) {
+    saveClassGrid(dept, sem, year, next);
+    if (crClass) {
+      const res = await saveClassTimetableEntries(crClass.id, {
+        entries: gridToClassEntries(next),
+      });
+      if (!res.ok) {
+        setMatchError(res.error.message);
+        return;
+      }
+      setNotice(`Saved timetable for ${crClass.name}.`);
+      return;
+    }
+    setNotice(message);
+  }
+
+  async function handleSaveCell(e: FormEvent) {
     e.preventDefault();
     if (!editingKey) return;
     const next: GridMap = { ...grid };
@@ -389,79 +487,119 @@ export default function TimetablePage() {
       };
     }
     setGrid(next);
+    setEditingKey(null);
     if (isTeacher && user) {
       saveTeacherGrid(user.id, next);
       setNotice(
-        "Saved to your Teacher Timetable. Press Apply & Match Timetable to verify with class timetables.",
+        "Saved to your Teacher Timetable. Click Auto arrange classes to sync across all classes.",
       );
     } else {
-      saveClassGrid(dept, sem, year, next);
-      setNotice(`Saved class timetable for ${dept} · ${sem} · ${year}.`);
+      await persistCrGrid(next, `Saved class timetable for ${dept} · ${sem} · ${year}.`);
     }
-    setEditingKey(null);
   }
 
-  function handleRemoveCell(key: string) {
+  async function handleRemoveCell(key: string) {
     const next: GridMap = { ...grid };
     delete next[key];
     setGrid(next);
+    setEditingKey(null);
     if (isTeacher && user) {
       saveTeacherGrid(user.id, next);
       setNotice("Removed slot from your Teacher Timetable.");
     } else {
-      saveClassGrid(dept, sem, year, next);
-      setNotice(`Removed class from ${dept} · ${sem} · ${year}.`);
+      await persistCrGrid(next, `Removed period from ${dept} · ${sem} · ${year}.`);
     }
-    setEditingKey(null);
   }
 
-  async function handleTeacherUpload(file: File | null) {
+  async function handleTimetableUpload(file: File | null) {
     if (!file || !user) return;
     setUploadedFileName(file.name);
     setMatchError(null);
     setNotice(null);
+    setAiThinkingLabel(`AI is thinking… reading "${file.name}"`);
 
-    if (file.name.endsWith(".txt") || file.name.endsWith(".csv") || file.type.startsWith("text/")) {
-      const text = await file.text();
-      const next: GridMap = { ...grid };
-      let imported = 0;
-      for (const rawLine of text.split(/\r?\n/)) {
-        const parts = rawLine.split(",").map((p) => p.trim());
-        if (parts.length < 4) continue;
-        const [dayRaw, slotRaw, classLabel, subject, room] = parts;
-        const matchedDay = DAYS.find((d) =>
-          d.toLowerCase().startsWith((dayRaw ?? "").toLowerCase().slice(0, 3)),
-        );
-        const normSlot = (slotRaw ?? "").replace(/\s+/g, "");
-        if (!matchedDay || !normSlot || !classLabel || !subject) continue;
-        next[`${matchedDay}|${normSlot}`] = {
-          subject,
-          teacher: classLabel,
-          ...(room ? { room } : {}),
-        };
-        imported += 1;
+    try {
+      let extractedEntries: Array<{
+        readonly day: string;
+        readonly timeSlot: string;
+        readonly subject: string;
+        readonly room?: string | null;
+        readonly teacherName?: string | null;
+      }> = [];
+      let aiPowered = false;
+
+      if (isCr && crClass) {
+        const res = await uploadClassTimetableFile(crClass.id, file, { previewOnly: true });
+        if (!res.ok) {
+          setMatchError(res.error.message);
+          setAiThinkingLabel(null);
+          return;
+        }
+        extractedEntries = res.data.entries;
+        aiPowered = Boolean(res.data.aiPowered);
+      } else {
+        const res = await extractTeacherTimetableUpload(file);
+        if (!res.ok) {
+          setMatchError(res.error.message);
+          setAiThinkingLabel(null);
+          return;
+        }
+        extractedEntries = res.data.entries;
+        aiPowered = res.data.aiPowered;
       }
-      setGrid(next);
-      saveTeacherGrid(user.id, next);
-      setNotice(
-        imported > 0
-          ? `Imported ${imported} periods from "${file.name}". Press Apply & Match Timetable to verify.`
-          : `Attached "${file.name}". Adjust or add your periods below and press Apply & Match Timetable.`,
-      );
-    } else {
-      setNotice(
-        `Attached "${file.name}". Review your periods below and press Apply & Match Timetable.`,
-      );
+
+      setAiThinkingLabel(null);
+
+      if (extractedEntries.length === 0) {
+        setMatchError(
+          `Could not detect timetable periods from "${file.name}". Please upload a clearer photo/CSV or add slots manually.`,
+        );
+        return;
+      }
+
+      const nextGrid: GridMap = { ...grid };
+      const items: TimetableConfirmItem[] = [];
+      for (const entry of extractedEntries) {
+        const key = `${entry.day}|${entry.timeSlot}`;
+        nextGrid[key] = {
+          subject: entry.subject,
+          teacher:
+            entry.teacherName?.trim() ||
+            (isTeacher ? `${dept} · ${sem} (${year})` : crClass?.name || "Faculty"),
+          ...(entry.room ? { room: entry.room } : {}),
+        };
+        items.push({
+          day: entry.day,
+          timeSlot: entry.timeSlot,
+          title: entry.subject,
+          subtitle: entry.teacherName ?? entry.room ?? null,
+        });
+      }
+
+      setPendingConfirm({
+        kind: "upload",
+        title: "Apply this timetable?",
+        summary: `Extracted ${items.length} periods from "${file.name}". Review below and confirm to apply row by row.`,
+        aiPowered,
+        sourceName: file.name,
+        conflicts: [],
+        nextGrid,
+        matchedClasses: [],
+        items,
+      });
+    } catch {
+      setAiThinkingLabel(null);
+      setMatchError("Unable to extract timetable right now. Please try again.");
     }
   }
 
-  async function handleApplyAndMatch() {
+  async function handleAutoArrangeClasses() {
     if (!user) return;
-    setApplying(true);
-    setNotice(null);
     setMatchError(null);
+    setNotice(null);
+    setAiThinkingLabel("AI is thinking… comparing all classes' timetables");
 
-    const entries = Object.entries(grid).map(([slotKey, cell]) => {
+    const currentEntries = Object.entries(grid).map(([slotKey, cell]) => {
       const [day = "", timeSlot = ""] = slotKey.split("|");
       return {
         day,
@@ -472,91 +610,105 @@ export default function TimetablePage() {
       };
     });
 
-    if (entries.length === 0) {
-      setMatchError("Please add or upload at least one period before clicking Apply.");
-      setApplying(false);
+    const res = await autoArrangeTeacherTimetable({
+      previewOnly: true,
+      currentEntries,
+    });
+    setAiThinkingLabel(null);
+
+    if (!res.ok) {
+      setMatchError(res.error.message);
       return;
     }
 
-    const classTimetables = loadAllClassTimetablesForMatching();
-    const res = await applyTeacherTimetable({ entries, classTimetables });
+    if (res.data.entries.length === 0) {
+      setMatchError(res.data.summary || "No matching class timetables found to arrange yet.");
+      return;
+    }
 
-    let matchedList: string[];
-    let matchedCount = 0;
+    const nextGrid: GridMap = {};
+    const items: TimetableConfirmItem[] = [];
+    for (const slot of res.data.entries) {
+      nextGrid[`${slot.day}|${slot.timeSlot}`] = {
+        subject: slot.subject,
+        teacher: slot.classLabel,
+        ...(slot.room ? { room: slot.room } : {}),
+      };
+      items.push({
+        day: slot.day,
+        timeSlot: slot.timeSlot,
+        title: slot.subject,
+        subtitle: `${slot.classLabel}${slot.room ? ` · ${slot.room}` : ""}`,
+      });
+    }
 
-    if (res.ok) {
-      matchedList = res.data.matchedClasses;
-      matchedCount = res.data.matchedCount;
-      if (!res.data.matched) {
-        setMatchError(res.data.message);
-        setApplying(false);
-        return;
-      }
-    } else {
-      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const found = new Set<string>();
-      for (const item of entries) {
-        const itemDay = item.day.trim().toLowerCase();
-        const itemSlot = item.timeSlot.replace(/\s+/g, "");
-        const itemSubj = norm(item.subject);
-        const itemCls = norm(item.classLabel);
-        const hit = classTimetables.find((ct) => {
-          const ctNorm = norm(ct.classLabel);
-          if (!ctNorm.includes(itemCls) && !itemCls.includes(ctNorm)) return false;
-          return ct.entries.some((ce) => {
-            const ceSubj = norm(ce.subject);
-            return (
-              ce.day.trim().toLowerCase() === itemDay &&
-              ce.timeSlot.replace(/\s+/g, "") === itemSlot &&
-              (ceSubj.includes(itemSubj) || itemSubj.includes(ceSubj))
-            );
-          });
-        });
-        if (hit) {
-          found.add(hit.classLabel);
-          matchedCount += 1;
+    setPendingConfirm({
+      kind: "auto-arrange",
+      title: "Apply this timetable?",
+      summary: res.data.summary,
+      aiPowered: res.data.aiPowered,
+      conflicts: res.data.conflictedSkipped,
+      nextGrid,
+      matchedClasses: res.data.matchedClasses,
+      items,
+    });
+  }
+
+  async function handleConfirmApplyPending() {
+    if (!pendingConfirm || !user) return;
+    setConfirmBusy(true);
+    setMatchError(null);
+
+    const snapshot = pendingConfirm;
+
+    if (isTeacher) {
+      saveTeacherGrid(user.id, snapshot.nextGrid);
+      const entries = Object.entries(snapshot.nextGrid).map(([slotKey, cell]) => {
+        const [day = "", timeSlot = ""] = slotKey.split("|");
+        return {
+          day,
+          timeSlot,
+          classLabel: cell.teacher,
+          subject: cell.subject,
+          ...(cell.room ? { room: cell.room } : {}),
+        };
+      });
+      await applyTeacherTimetable({ entries }).catch(() => undefined);
+      if (snapshot.matchedClasses.length > 0) {
+        setMatchedClasses([...snapshot.matchedClasses]);
+        try {
+          window.localStorage.setItem(
+            `${MATCHED_CLASSES_PREFIX}${user.id}`,
+            JSON.stringify(snapshot.matchedClasses),
+          );
+        } catch {
+          // Ignore storage errors
         }
       }
-      matchedList = [...found];
-      if (matchedCount === 0) {
-        setMatchError(
-          "No slots matched the department class timetables yet. Check Class, Subject, and Time, then press Apply.",
-        );
-        setApplying(false);
+    } else if (isCr && crClass) {
+      const saveRes = await saveClassTimetableEntries(crClass.id, {
+        sourceName: snapshot.sourceName ?? crClass.timetableSourceName ?? "Uploaded Timetable",
+        entries: gridToClassEntries(snapshot.nextGrid),
+      });
+      if (!saveRes.ok) {
+        setConfirmBusy(false);
+        setMatchError(saveRes.error.message);
         return;
       }
+      saveClassGrid(dept, sem, year, snapshot.nextGrid);
+    } else {
+      saveClassGrid(dept, sem, year, snapshot.nextGrid);
     }
 
-    // Re-read the combined teacher timetable from the backend so the grid
-    // reflects what the server stored (across all of the teacher's classes).
-    const refreshed = await fetchTimetable();
-    if (refreshed.ok) {
-      const serverMatched = refreshed.data.matchedClasses ?? [];
-      setGrid(buildTeacherGridFromTimetable(refreshed.data.entries, serverMatched));
-      if (serverMatched.length > 0) {
-        setMatchedClasses(serverMatched.map((mc) => mc.className));
-      } else {
-        setMatchedClasses(matchedList);
-      }
-    } else {
-      setMatchedClasses(matchedList);
-    }
-    if (res.ok && typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(
-          `${MATCHED_CLASSES_PREFIX}${user.id}`,
-          JSON.stringify(matchedList),
-        );
-      } catch {
-        // Ignore storage errors
-      }
-    }
-    setNotice(
-      res.ok
-        ? res.data.message
-        : `Timetable updated (${matchedCount}/${entries.length} periods) across: ${matchedList.join(", ")}.`,
-    );
-    setApplying(false);
+    setConfirmBusy(false);
+    setPendingConfirm(null);
+    animateGridSequential(snapshot.nextGrid, () => {
+      setNotice(
+        snapshot.kind === "auto-arrange"
+          ? snapshot.summary
+          : `Applied ${snapshot.items.length} periods cleanly.`,
+      );
+    });
   }
 
   return (
@@ -578,12 +730,14 @@ export default function TimetablePage() {
                 : "Class Timetable (Monday – Saturday)"}
             </h1>
             <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
-              {user?.role === "cr"
-                ? `CR Class Timetable Editor for ${dept} · ${sem} (${year}). All ${dept} ${sem} (${year}) students see this schedule.`
+              {isCr
+                ? crClass
+                  ? `CR Timetable Editor for ${crClass.name}. Upload a timetable photo or click any slot to edit manually.`
+                  : `CR Class Timetable Editor for ${dept} · ${sem} (${year}). Upload a photo or edit slots manually.`
                 : user?.role === "student"
-                  ? `Showing your ${dept} · ${sem} (${year}) class timetable set by your CR.`
+                  ? `Showing your ${dept} · ${sem} (${year}) class timetable.`
                   : isTeacher
-                    ? "Your combined teaching timetable across all your classes (Class on top, Subject below). Add periods manually or upload a file, then press Apply to save and sync with the backend."
+                    ? "Your teaching timetable across all classes. Upload a schedule or click Auto arrange classes to compare all classes with AI."
                     : "1-hour periods (Monday – Saturday) with a 15-minute break. Scoped per Department, Semester & Year."}
             </p>
           </div>
@@ -667,10 +821,26 @@ export default function TimetablePage() {
           )}
         </div>
 
+        {aiThinkingLabel && (
+          <div
+            className="list-item row"
+            role="status"
+            aria-live="polite"
+            style={{
+              alignItems: "center",
+              gap: "0.65rem",
+              borderColor: "rgba(45, 212, 191, 0.45)",
+              background: "rgba(20, 184, 166, 0.12)",
+            }}
+          >
+            <span className="sc-btn-spinner" aria-hidden="true" />
+            <strong>{aiThinkingLabel}</strong>
+          </div>
+        )}
         {notice && <div className="sc-alert sc-alert--success">{notice}</div>}
         {matchError && <div className="sc-alert sc-alert--error">{matchError}</div>}
 
-        {isTeacher && (
+        {canEdit && (
           <div
             className="row"
             style={{
@@ -686,41 +856,45 @@ export default function TimetablePage() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".txt,.csv,.pdf,.png,.jpg,.jpeg,.docx"
+                accept=".txt,.csv,.pdf,.png,.jpg,.jpeg,.webp,.docx"
                 style={{ display: "none" }}
                 onChange={(e) => {
                   const f = e.target.files?.[0] ?? null;
-                  void handleTeacherUpload(f);
+                  e.target.value = "";
+                  void handleTimetableUpload(f);
                 }}
               />
               <button
                 type="button"
                 className="btn btn--secondary"
+                disabled={Boolean(aiThinkingLabel)}
                 onClick={() => fileInputRef.current?.click()}
               >
-                Upload Timetable
+                Upload Timetable Photo / File
               </button>
               <span className="muted" style={{ fontSize: "0.82rem" }}>
                 {uploadedFileName
-                  ? `Selected: ${uploadedFileName}`
-                  : "Upload CSV/TXT/PDF or click any slot below"}
+                  ? `Last uploaded: ${uploadedFileName}`
+                  : "Upload photo/PDF/CSV or click any slot below to enter manually"}
               </span>
             </div>
-            <button
-              type="button"
-              className="btn sc-btn-primary"
-              disabled={applying}
-              onClick={() => void handleApplyAndMatch()}
-            >
-              {applying ? "Matching…" : "Apply & Match Timetable"}
-            </button>
+            {isTeacher && (
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                disabled={Boolean(aiThinkingLabel)}
+                onClick={() => void handleAutoArrangeClasses()}
+              >
+                {aiThinkingLabel ? "AI is thinking…" : "Auto arrange classes"}
+              </button>
+            )}
           </div>
         )}
 
         {isTeacher && matchedClasses.length > 0 && (
           <div className="row" style={{ alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
             <span className="muted" style={{ fontSize: "0.82rem", fontWeight: 600 }}>
-              Teaching Classes (Access Granted):
+              Arranged Classes:
             </span>
             {matchedClasses.map((cls) => (
               <span key={cls} className="badge badge--ok">
@@ -735,7 +909,7 @@ export default function TimetablePage() {
         <section className="card stack sc-enter">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
             <strong>
-              {isTeacher ? "Edit Teaching Slot" : `Edit ${dept} (${sem})`} ·{" "}
+              {isTeacher ? "Edit Teaching Slot" : `Edit ${crClass?.name ?? `${dept} (${sem})`}`} ·{" "}
               {editingKey.replace("|", " · ")}
             </strong>
             <button
@@ -746,7 +920,7 @@ export default function TimetablePage() {
               Cancel
             </button>
           </div>
-          <form className="stack" onSubmit={handleSaveCell}>
+          <form className="stack" onSubmit={(e) => void handleSaveCell(e)}>
             <div className="grid-2">
               {isTeacher ? (
                 <>
@@ -804,7 +978,7 @@ export default function TimetablePage() {
                   <button
                     type="button"
                     className="btn btn--secondary"
-                    onClick={() => handleRemoveCell(editingKey)}
+                    onClick={() => void handleRemoveCell(editingKey)}
                   >
                     Remove Class
                   </button>
@@ -885,6 +1059,7 @@ export default function TimetablePage() {
                   DAYS.map((day) => {
                     const key = `${day}|${slot.id}`;
                     const cell = grid[key];
+                    const isAnimating = Boolean(animatingKeys[key]);
                     return (
                       <td
                         key={key}
@@ -897,6 +1072,7 @@ export default function TimetablePage() {
                         {cell ? (
                           <div
                             onClick={() => openEditor(day, slot)}
+                            className={isAnimating ? "sc-cell-apply-enter" : undefined}
                             style={{
                               padding: "0.45rem 0.55rem",
                               borderRadius: "8px",
@@ -955,6 +1131,19 @@ export default function TimetablePage() {
           </tbody>
         </table>
       </section>
+
+      {pendingConfirm && (
+        <TimetableConfirmModal
+          title={pendingConfirm.title}
+          summary={pendingConfirm.summary}
+          aiPowered={pendingConfirm.aiPowered}
+          items={pendingConfirm.items}
+          conflicts={pendingConfirm.conflicts}
+          busy={confirmBusy}
+          onCancel={() => setPendingConfirm(null)}
+          onConfirm={() => void handleConfirmApplyPending()}
+        />
+      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { SignInButton } from "../../components/SignInButton";
-import { fetchCurrentUser, logoutSession, setPreviewRole, type PreviewRole } from "../../lib/api";
+import { fetchCurrentUser, logoutSession } from "../../lib/api";
 import { triggerThemeWaveTransition } from "../../components/ThemeWaveTransition";
 
 export default function SettingsPage() {
@@ -53,9 +53,6 @@ export default function SettingsPage() {
 
   if (loading) return <LoadingScreen message="Loading settings..." />;
 
-  const receivedRequestedRole =
-    user !== null && (user.role === "admin" || user.role === "cr" || user.role === "teacher");
-
   return (
     <div className="stack">
       <section className="card stack">
@@ -64,8 +61,8 @@ export default function SettingsPage() {
         </h1>
         <p className="muted" style={{ margin: 0 }}>
           {user?.role === "admin"
-            ? "Manage API keys, AI providers, registration, and WhatsApp integration."
-            : "Manage registration, role switching, sign out, and WhatsApp integration."}
+            ? "Manage appearance, API keys, AI providers, and WhatsApp integration."
+            : "Manage appearance, account sign out, and WhatsApp integration."}
         </p>
       </section>
 
@@ -140,35 +137,16 @@ export default function SettingsPage() {
             >
               <div>
                 <h2 className="card__title" style={{ margin: 0 }}>
-                  Account, Role Switch &amp; Sign Out
+                  Account &amp; Sign Out
                 </h2>
                 <p className="muted" style={{ margin: "0.2rem 0 0" }}>
-                  Signed in as <strong>{user.name}</strong> ({user.role.toUpperCase()}). Switch
-                  roles or sign out here.
+                  Signed in as <strong>{user.name}</strong> ({user.role.toUpperCase()}).
                 </p>
               </div>
               <button type="button" className="btn btn--danger" onClick={handleSignOut}>
                 Sign out
               </button>
             </div>
-            {user.id.startsWith("preview-") && (
-              <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
-                {(["admin", "teacher", "cr", "student"] as const).map((role: PreviewRole) => (
-                  <button
-                    key={role}
-                    type="button"
-                    className={`btn ${user.role === role ? "sc-btn-primary" : "btn--secondary"}`}
-                    onClick={() => {
-                      setPreviewRole(role);
-                      window.dispatchEvent(new CustomEvent("sc-role-synced"));
-                      window.dispatchEvent(new CustomEvent("sc-auth-changed"));
-                    }}
-                  >
-                    {role === "cr" ? "CR" : role.charAt(0).toUpperCase() + role.slice(1)}
-                  </button>
-                ))}
-              </div>
-            )}
           </section>
 
           {user.role === "admin" && (
@@ -200,28 +178,6 @@ export default function SettingsPage() {
               <Link className="btn btn--secondary" href="/profile/whatsapp">
                 Manage WhatsApp
               </Link>
-            </div>
-          </section>
-
-          <section className="card stack" style={{ gridColumn: "1 / -1" }}>
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h2 className="card__title" style={{ margin: 0 }}>
-                  Registration &amp; Role Requests
-                </h2>
-                <p className="muted" style={{ margin: "0.2rem 0 0" }}>
-                  {receivedRequestedRole
-                    ? `Your ${user.role.toUpperCase()} role has already been granted.`
-                    : "Complete academic registration or register directly as a Teacher."}
-                </p>
-              </div>
-              {receivedRequestedRole ? (
-                <span className="badge badge--ok">Role Active ({user.role.toUpperCase()})</span>
-              ) : (
-                <Link className="btn sc-btn-primary" href="/onboarding">
-                  Registration
-                </Link>
-              )}
             </div>
           </section>
         </div>

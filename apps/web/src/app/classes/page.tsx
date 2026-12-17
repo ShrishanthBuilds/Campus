@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   Suspense,
   useEffect,
@@ -28,12 +27,17 @@ import {
   fetchEvents,
   fetchLibraryResources,
   fetchOnboardingCatalog,
+  saveClassTimetableEntries,
   sendClassMessage,
   uploadClassTimetableFile,
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { NotesWorkspace } from "../../components/NotesWorkspace";
 import { SignInButton } from "../../components/SignInButton";
+import {
+  TimetableConfirmModal,
+  type TimetableConfirmItem,
+} from "../../components/TimetableConfirmModal";
 import { ClassCreateModal } from "../../components/classes/ClassCreateModal";
 import { ClassInviteQrModal } from "../../components/classes/ClassInviteQrModal";
 import { ClassJoinModal } from "../../components/classes/ClassJoinModal";
@@ -147,6 +151,27 @@ function ClassesWorkspaceContent() {
   const [classNotes, setClassNotes] = useState<LibraryResourceDto[]>([]);
   const [classEvents, setClassEvents] = useState<EventDto[]>([]);
   const [uploadingTimetable, setUploadingTimetable] = useState(false);
+  const [pendingTimetableConfirm, setPendingTimetableConfirm] = useState<{
+    sourceName: string | null;
+    aiPowered: boolean;
+    entries: Array<{
+      day: string;
+      timeSlot: string;
+      subject: string;
+      room?: string | null;
+      teacherName?: string | null;
+    }>;
+    items: TimetableConfirmItem[];
+  } | null>(null);
+  const [applyingTimetable, setApplyingTimetable] = useState(false);
+  const [showManualSlotForm, setShowManualSlotForm] = useState(false);
+  const [editingSlotIndex, setEditingSlotIndex] = useState<number | null>(null);
+  const [manualSlotDay, setManualSlotDay] = useState("Monday");
+  const [manualSlotTime, setManualSlotTime] = useState("09:00-10:00");
+  const [manualSlotSubject, setManualSlotSubject] = useState("");
+  const [manualSlotTeacher, setManualSlotTeacher] = useState("");
+  const [manualSlotRoom, setManualSlotRoom] = useState("");
+  const [savingManualTimetable, setSavingManualTimetable] = useState(false);
 
   async function refreshAll(targetSelectId?: string | null) {
     setError(null);
@@ -289,16 +314,121 @@ function ClassesWorkspaceContent() {
 
   async function handleTimetableUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file || !selectedClass) return;
     setError(null);
+    setNotice(null);
     setUploadingTimetable(true);
-    const res = await uploadClassTimetableFile(selectedClass.id, file);
+    const res = await uploadClassTimetableFile(selectedClass.id, file, { previewOnly: true });
     setUploadingTimetable(false);
     if (!res.ok) {
       setError(res.error.message);
       return;
     }
+    if (res.data.entries.length === 0) {
+      setError(
+        `Could not detect timetable periods from "${file.name}". Try a clearer photo or add periods manually.`,
+      );
+      return;
+    }
+    setPendingTimetableConfirm({
+      sourceName: res.data.sourceName ?? file.name,
+      aiPowered: Boolean(res.data.aiPowered),
+      entries: res.data.entries.map((item) => ({
+        day: item.day,
+        timeSlot: item.timeSlot,
+        subject: item.subject,
+        room: item.room ?? null,
+        teacherName: item.teacherName ?? null,
+      })),
+      items: res.data.entries.map((item) => ({
+        day: item.day,
+        timeSlot: item.timeSlot,
+        title: item.subject,
+        subtitle: item.teacherName ?? item.room ?? null,
+      })),
+    });
+  }
+
+  async function handleConfirmTimetableUpload() {
+    if (!selectedClass || !pendingTimetableConfirm) return;
+    setApplyingTimetable(true);
+    setError(null);
+    const res = await saveClassTimetableEntries(selectedClass.id, {
+      sourceName: pendingTimetableConfirm.sourceName,
+      entries: pendingTimetableConfirm.entries,
+    });
+    setApplyingTimetable(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setPendingTimetableConfirm(null);
+    setNotice(`Applied timetable for ${selectedClass.name}.`);
+    await refreshAll(selectedClass.id);
+  }
+
+  async function handleSaveManualTimetableSlot(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedClass || !manualSlotSubject.trim()) return;
+    setSavingManualTimetable(true);
+    setError(null);
+    const entry = {
+      day: manualSlotDay,
+      timeSlot: manualSlotTime.trim() || "09:00-10:00",
+      subject: manualSlotSubject.trim(),
+      room: manualSlotRoom.trim() || null,
+      teacherName: manualSlotTeacher.trim() || null,
+    };
+    const existing = selectedClass.timetableEntries.map((item) => ({
+      day: item.day,
+      timeSlot: item.timeSlot,
+      subject: item.subject,
+      room: item.room ?? null,
+      teacherName: item.teacherName ?? null,
+    }));
+    const nextEntries =
+      editingSlotIndex !== null && existing[editingSlotIndex]
+        ? existing.map((item, idx) => (idx === editingSlotIndex ? entry : item))
+        : [...existing, entry];
+
+    const res = await saveClassTimetableEntries(selectedClass.id, { entries: nextEntries });
+    setSavingManualTimetable(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setShowManualSlotForm(false);
+    setEditingSlotIndex(null);
+    setManualSlotSubject("");
+    setManualSlotTeacher("");
+    setManualSlotRoom("");
     setNotice(`Updated timetable for ${selectedClass.name}.`);
+    await refreshAll(selectedClass.id);
+  }
+
+  async function handleDeleteManualTimetableSlot(index: number) {
+    if (!selectedClass) return;
+    setSavingManualTimetable(true);
+    setError(null);
+    const nextEntries = selectedClass.timetableEntries
+      .filter((_, idx) => idx !== index)
+      .map((item) => ({
+        day: item.day,
+        timeSlot: item.timeSlot,
+        subject: item.subject,
+        room: item.room ?? null,
+        teacherName: item.teacherName ?? null,
+      }));
+    const res = await saveClassTimetableEntries(selectedClass.id, { entries: nextEntries });
+    setSavingManualTimetable(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setShowManualSlotForm(false);
+    setEditingSlotIndex(null);
+    setNotice(`Removed timetable slot from ${selectedClass.name}.`);
     await refreshAll(selectedClass.id);
   }
 
@@ -377,20 +507,11 @@ function ClassesWorkspaceContent() {
             <h2 className="card__title" style={{ margin: 0 }}>
               No classes yet
             </h2>
-            <p className="muted" style={{ margin: "4px auto 12px", maxWidth: "460px" }}>
+            <p className="muted" style={{ margin: "4px auto 0", maxWidth: "460px" }}>
               {canCreateClass
-                ? "Create your first class to generate Student & Teacher invite links, QR codes, and a WhatsApp-style class space."
-                : "Join a class using an invite link, class code, or by scanning a QR code from your teacher or CR."}
+                ? "Create your first class using + Create Class above to generate invite links, QR codes, and a class space."
+                : "Join a class using + Join via Code / QR above from your teacher or CR."}
             </p>
-            <div className="row" style={{ justifyContent: "center", gap: "10px" }}>
-              <button
-                type="button"
-                className="btn sc-btn-primary"
-                onClick={() => (canCreateClass ? setShowCreateModal(true) : setShowJoinModal(true))}
-              >
-                {canCreateClass ? "+ Create Your First Class" : "+ Join a Class"}
-              </button>
-            </div>
           </section>
         ) : (
           <div className="grid-2">
@@ -548,14 +669,6 @@ function ClassesWorkspaceContent() {
         </div>
 
         <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className={`btn ${activeTab === "chat" ? "sc-btn-primary" : "btn--secondary"}`}
-            style={{ whiteSpace: "nowrap", lineHeight: 1.25 }}
-            onClick={() => setActiveTab("chat")}
-          >
-            Group Chat
-          </button>
           <button
             type="button"
             className="btn btn--secondary"
@@ -797,39 +910,6 @@ function ClassesWorkspaceContent() {
                         onChange={(e) => void handleAttachFile(e)}
                       />
                     </label>
-                    <button
-                      type="button"
-                      className="btn btn--ghost"
-                      style={{ justifyContent: "flex-start" }}
-                      onClick={() => {
-                        setShowComposerMenu(false);
-                        setActiveTab("notes");
-                      }}
-                    >
-                      📚 Open Class Notes
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost"
-                      style={{ justifyContent: "flex-start" }}
-                      onClick={() => {
-                        setShowComposerMenu(false);
-                        setActiveTab("events");
-                      }}
-                    >
-                      📅 Open Class Events
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost"
-                      style={{ justifyContent: "flex-start" }}
-                      onClick={() => {
-                        setShowComposerMenu(false);
-                        setActiveTab("assignments");
-                      }}
-                    >
-                      📝 Open Class Assignments
-                    </button>
                   </div>
                 )}
 
@@ -937,43 +1017,201 @@ function ClassesWorkspaceContent() {
                 <h2 className="card__title" style={{ margin: 0 }}>
                   Class Timetable — {selectedClass.name}
                 </h2>
-                <div className="row" style={{ gap: "8px" }}>
-                  {selectedClass.isTeacherInClass && (
+                {(selectedClass.isTeacherInClass ||
+                  selectedClass.isCrInClass ||
+                  user.role === "admin") && (
+                  <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
                     <label className="btn sc-btn-primary" style={{ cursor: "pointer" }}>
-                      {uploadingTimetable ? "Uploading…" : "Upload Timetable"}
+                      {uploadingTimetable ? "AI is thinking…" : "Upload Timetable Photo / File"}
                       <input
                         type="file"
                         accept=".txt,.csv,.md,.pdf,.doc,.docx,image/*"
+                        disabled={uploadingTimetable}
                         style={{ display: "none" }}
                         onChange={(e) => void handleTimetableUpload(e)}
                       />
                     </label>
-                  )}
-                  <Link className="btn btn--secondary" href="/timetable">
-                    Full Timetable View
-                  </Link>
-                </div>
+                    <button
+                      type="button"
+                      className="btn btn--secondary"
+                      onClick={() => {
+                        setEditingSlotIndex(null);
+                        setManualSlotDay("Monday");
+                        setManualSlotTime("09:00-10:00");
+                        setManualSlotSubject("");
+                        setManualSlotTeacher("");
+                        setManualSlotRoom("");
+                        setShowManualSlotForm((v) => !v);
+                      }}
+                    >
+                      {showManualSlotForm ? "Cancel" : "+ Add Period"}
+                    </button>
+                  </div>
+                )}
               </div>
+
+              {uploadingTimetable && (
+                <div
+                  className="list-item row"
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    alignItems: "center",
+                    gap: "0.6rem",
+                    borderColor: "rgba(45, 212, 191, 0.45)",
+                    background: "rgba(20, 184, 166, 0.12)",
+                  }}
+                >
+                  <span className="sc-btn-spinner" aria-hidden="true" />
+                  <strong>AI is thinking… extracting periods from uploaded timetable</strong>
+                </div>
+              )}
+
+              {showManualSlotForm &&
+                (selectedClass.isTeacherInClass ||
+                  selectedClass.isCrInClass ||
+                  user.role === "admin") && (
+                  <form
+                    className="list-item stack"
+                    style={{ gap: "10px", padding: "14px" }}
+                    onSubmit={(e) => void handleSaveManualTimetableSlot(e)}
+                  >
+                    <strong>
+                      {editingSlotIndex !== null ? "Edit Period" : "Add Timetable Period"}
+                    </strong>
+                    <div className="grid-2">
+                      <label className="sc-field">
+                        <span className="sc-field__label">Day</span>
+                        <select
+                          className="select sc-input"
+                          value={manualSlotDay}
+                          onChange={(e) => setManualSlotDay(e.target.value)}
+                        >
+                          {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(
+                            (d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </label>
+                      <label className="sc-field">
+                        <span className="sc-field__label">Time Slot</span>
+                        <input
+                          type="text"
+                          className="input sc-input"
+                          placeholder="09:00-10:00"
+                          value={manualSlotTime}
+                          onChange={(e) => setManualSlotTime(e.target.value)}
+                          required
+                        />
+                      </label>
+                      <label className="sc-field">
+                        <span className="sc-field__label">Subject</span>
+                        <input
+                          type="text"
+                          className="input sc-input"
+                          placeholder="e.g. Machine Learning (AI301)"
+                          value={manualSlotSubject}
+                          onChange={(e) => setManualSlotSubject(e.target.value)}
+                          required
+                        />
+                      </label>
+                      <label className="sc-field">
+                        <span className="sc-field__label">Teacher / Room (optional)</span>
+                        <div className="row" style={{ gap: "6px" }}>
+                          <input
+                            type="text"
+                            className="input sc-input"
+                            placeholder="Teacher"
+                            value={manualSlotTeacher}
+                            onChange={(e) => setManualSlotTeacher(e.target.value)}
+                          />
+                          <input
+                            type="text"
+                            className="input sc-input"
+                            placeholder="Room"
+                            value={manualSlotRoom}
+                            onChange={(e) => setManualSlotRoom(e.target.value)}
+                          />
+                        </div>
+                      </label>
+                    </div>
+                    <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+                      {editingSlotIndex !== null && (
+                        <button
+                          type="button"
+                          className="btn btn--danger"
+                          disabled={savingManualTimetable}
+                          onClick={() => void handleDeleteManualTimetableSlot(editingSlotIndex)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className="btn sc-btn-primary"
+                        disabled={savingManualTimetable}
+                      >
+                        {savingManualTimetable ? "Saving…" : "Save Period"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
               {selectedClass.timetableEntries.length === 0 ? (
                 <p className="muted">No class timetable uploaded yet.</p>
               ) : (
                 <div className="stack" style={{ gap: "8px" }}>
-                  {selectedClass.timetableEntries.map((slot, i) => (
-                    <div
-                      key={`${slot.day}-${slot.timeSlot}-${i}`}
-                      className="list-item row"
-                      style={{ justifyContent: "space-between" }}
-                    >
-                      <div>
-                        <strong>{slot.subject}</strong>
-                        <div className="muted" style={{ fontSize: "0.82rem" }}>
-                          {slot.day} · {slot.timeSlot}
-                          {slot.teacherName ? ` · ${slot.teacherName}` : ""}
+                  {selectedClass.timetableEntries.map((slot, i) => {
+                    const canModify =
+                      selectedClass.isTeacherInClass ||
+                      selectedClass.isCrInClass ||
+                      user.role === "admin";
+                    return (
+                      <div
+                        key={`${slot.day}-${slot.timeSlot}-${i}`}
+                        className="list-item row"
+                        style={{ justifyContent: "space-between", alignItems: "center" }}
+                      >
+                        <div>
+                          <strong>{slot.subject}</strong>
+                          <div className="muted" style={{ fontSize: "0.82rem" }}>
+                            {slot.day} · {slot.timeSlot}
+                            {slot.teacherName ? ` · ${slot.teacherName}` : ""}
+                          </div>
+                        </div>
+                        <div className="row" style={{ gap: "6px", alignItems: "center" }}>
+                          {slot.room ? (
+                            <span className="badge badge--pending">{slot.room}</span>
+                          ) : null}
+                          {canModify && (
+                            <button
+                              type="button"
+                              className="btn btn--secondary"
+                              style={{
+                                minHeight: "28px",
+                                padding: "0.2rem 0.55rem",
+                                fontSize: "0.76rem",
+                              }}
+                              onClick={() => {
+                                setEditingSlotIndex(i);
+                                setManualSlotDay(slot.day);
+                                setManualSlotTime(slot.timeSlot);
+                                setManualSlotSubject(slot.subject);
+                                setManualSlotTeacher(slot.teacherName ?? "");
+                                setManualSlotRoom(slot.room ?? "");
+                                setShowManualSlotForm(true);
+                              }}
+                            >
+                              Edit
+                            </button>
+                          )}
                         </div>
                       </div>
-                      {slot.room ? <span className="badge badge--pending">{slot.room}</span> : null}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1172,6 +1410,7 @@ function ClassesWorkspaceContent() {
       {showSettingsModal && (
         <ClassSettingsModal
           cls={selectedClass}
+          catalog={catalog}
           onClose={() => setShowSettingsModal(false)}
           onUpdated={async () => {
             await refreshAll(selectedClass.id);
@@ -1182,6 +1421,18 @@ function ClassesWorkspaceContent() {
             backToList();
             await refreshAll(null);
           }}
+        />
+      )}
+
+      {pendingTimetableConfirm && (
+        <TimetableConfirmModal
+          title="Apply this timetable?"
+          summary={`Extracted ${pendingTimetableConfirm.items.length} periods from "${pendingTimetableConfirm.sourceName ?? "uploaded file"}". Confirm to apply it to ${selectedClass.name}.`}
+          aiPowered={pendingTimetableConfirm.aiPowered}
+          items={pendingTimetableConfirm.items}
+          busy={applyingTimetable}
+          onCancel={() => setPendingTimetableConfirm(null)}
+          onConfirm={() => void handleConfirmTimetableUpload()}
         />
       )}
     </div>

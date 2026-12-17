@@ -617,15 +617,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                         </Link>
                         <Link
                           role="menuitem"
-                          href="/classes"
-                          className="btn btn--ghost"
-                          style={{ justifyContent: "flex-start", width: "100%" }}
-                          onClick={() => setProfileMenuOpen(false)}
-                        >
-                          Classes
-                        </Link>
-                        <Link
-                          role="menuitem"
                           href="/settings"
                           className="btn btn--ghost"
                           style={{ justifyContent: "flex-start", width: "100%" }}
