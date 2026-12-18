@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  formatSemLabel,
   success,
   type AcademicCatalogPayload,
   type ApprovalStatus,
@@ -13,6 +14,10 @@ import { type PrismaClient } from "@smartcampus/database";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireAuth } from "../auth/session-middleware.js";
 import type { AuthenticatedRequest } from "../authz/authorize.js";
+import {
+  resolveOrCreateSectionForSemester,
+  resolveSemesterIdForBranch,
+} from "../lib/academic-resolvers.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../lib/errors.js";
 import { computeUserLocks } from "../lib/profile-locks.js";
 import { validate, validated } from "../lib/validation.js";
@@ -85,7 +90,14 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
       universities: dedupeBy(universities, (u) => u.name.trim().toLowerCase()),
       colleges: dedupeBy(colleges, (c) => `${c.universityId}:${c.name.trim().toLowerCase()}`),
       branches: dedupeBy(branches, (b) => `${b.collegeId}:${b.name.trim().toLowerCase()}`),
-      semesters: dedupeBy(semesters, (s) => `${s.branchId}:${s.name.trim().toLowerCase()}`),
+      semesters: dedupeBy(
+        semesters.map((s) => ({
+          ...s,
+          name: formatSemLabel(s.name),
+          academicYear: "",
+        })),
+        (s) => `${s.branchId}:${s.name.trim().toLowerCase()}`,
+      ),
       sections: dedupeBy(
         sections,
         (sec) => `${sec.branchId}:${sec.semesterId}:${sec.name.trim().toLowerCase()}`,
@@ -197,81 +209,17 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
         throw new BadRequestError("Branch does not belong to the selected college");
       }
 
-      let resolvedSemesterId = body.semesterId ?? "";
-      if (resolvedSemesterId) {
-        const sem = await options.prisma.semester.findUnique({
-          where: { id: resolvedSemesterId },
-          select: { id: true, branchId: true },
-        });
-        if (!sem || sem.branchId !== body.branchId) {
-          throw new BadRequestError("Semester does not belong to the selected branch");
-        }
-      } else if (body.semesterNumber) {
-        const semesterCode = `SEM-${body.semesterNumber}`;
-        const semesterName = `Semester ${body.semesterNumber}`;
-        let sem = await options.prisma.semester.findFirst({
-          where: { branchId: body.branchId, code: semesterCode, isActive: true },
-          select: { id: true },
-        });
-        if (!sem) {
-          const now = new Date();
-          const endsAt = new Date(now);
-          endsAt.setMonth(endsAt.getMonth() + 6);
-          sem = await options.prisma.semester.create({
-            data: {
-              branchId: body.branchId,
-              name: semesterName,
-              code: semesterCode,
-              academicYear: "2026-2027",
-              startsAt: now,
-              endsAt,
-              isActive: true,
-            },
-            select: { id: true },
-          });
-        }
-        resolvedSemesterId = sem.id;
-      }
-
-      let resolvedSectionId = body.sectionId ?? "";
-      if (resolvedSectionId) {
-        const section = await options.prisma.section.findUnique({
-          where: { id: resolvedSectionId },
-          select: { id: true, branchId: true, semesterId: true },
-        });
-        if (!section) {
-          throw new NotFoundError("Selected section was not found");
-        }
-        if (section.branchId !== body.branchId || section.semesterId !== resolvedSemesterId) {
-          throw new BadRequestError("Section does not belong to the selected branch and semester");
-        }
-      } else {
-        const targetSecName = body.sectionName?.trim() || "Section A";
-        let section = await options.prisma.section.findFirst({
-          where: {
-            branchId: body.branchId,
-            semesterId: resolvedSemesterId,
-            name: { equals: targetSecName, mode: "insensitive" },
-          },
-          select: { id: true },
-        });
-        if (!section) {
-          section = await options.prisma.section.create({
-            data: {
-              branchId: body.branchId,
-              semesterId: resolvedSemesterId,
-              name: targetSecName,
-              code:
-                targetSecName
-                  .replace(/^section\s+/i, "")
-                  .slice(0, 6)
-                  .toUpperCase() || "A",
-            },
-            select: { id: true },
-          });
-        }
-        resolvedSectionId = section.id;
-      }
+      const resolvedSemesterId = await resolveSemesterIdForBranch(options.prisma, {
+        branchId: body.branchId,
+        semesterId: body.semesterId,
+        semesterNumber: body.semesterNumber,
+      });
+      const resolvedSectionId = await resolveOrCreateSectionForSemester(options.prisma, {
+        branchId: body.branchId,
+        semesterId: resolvedSemesterId,
+        sectionId: body.sectionId,
+        sectionName: body.sectionName,
+      });
 
       const rollOwner = await options.prisma.studentProfile.findUnique({
         where: {
@@ -579,7 +527,7 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
       }
 
       const semesterCode = `SEM-${body.semesterNumber}`;
-      const semesterName = `Semester ${body.semesterNumber}`;
+      const semesterName = `Sem ${body.semesterNumber}`;
       let semester = await options.prisma.semester.findFirst({
         where: { branchId: branch.id, code: semesterCode, isActive: true },
       });
@@ -592,7 +540,7 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
             branchId: branch.id,
             name: semesterName,
             code: semesterCode,
-            academicYear: "2026-2027",
+            academicYear: "",
             startsAt: now,
             endsAt,
             isActive: true,

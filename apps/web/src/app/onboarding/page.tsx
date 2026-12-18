@@ -20,7 +20,7 @@ import {
 } from "../../lib/api";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { SignInButton } from "../../components/SignInButton";
-import { parseSemesterNumber } from "../../lib/semester";
+import { formatSemLabel, parseSemesterNumber } from "../../lib/semester";
 
 type OnboardingRoleChoice = "student" | "teacher";
 
@@ -54,6 +54,7 @@ export default function OnboardingPage() {
   const [customBranchName, setCustomBranchName] = useState("");
   const [customSemesterNum, setCustomSemesterNum] = useState(1);
   const [stepCustomSemNum, setStepCustomSemNum] = useState("13");
+  const [customSectionName, setCustomSectionName] = useState("");
 
   async function loadAll() {
     setLoading(true);
@@ -231,7 +232,7 @@ export default function OnboardingPage() {
       return;
     }
     if (roleChoice === "student" && step === 3 && !semesterId) {
-      setError("Please select your semester or click Skip.");
+      setError("Please select your sem or click Skip.");
       return;
     }
     if (
@@ -242,11 +243,20 @@ export default function OnboardingPage() {
         Number.parseInt(stepCustomSemNum, 10) < 1 ||
         Number.parseInt(stepCustomSemNum, 10) > 99)
     ) {
-      setError("Enter a valid custom semester number between 1 and 99.");
+      setError("Enter a valid custom sem number between 1 and 99.");
       return;
     }
     if (roleChoice === "student" && step === 3 && !sectionId) {
       setError("Please select your section or click Skip.");
+      return;
+    }
+    if (
+      roleChoice === "student" &&
+      step === 3 &&
+      sectionId === "__custom_section__" &&
+      !customSectionName.trim()
+    ) {
+      setError("Enter a custom section name (e.g. C, D, AIML-A).");
       return;
     }
     setStep((prev) => Math.min(prev + 1, totalSteps - 1));
@@ -286,7 +296,7 @@ export default function OnboardingPage() {
     } else if (semesterId === "__custom__") {
       const parsed = Number.parseInt(stepCustomSemNum.trim(), 10);
       if (!Number.isFinite(parsed) || parsed < 1 || parsed > 99) {
-        setError("Enter a valid custom semester number between 1 and 99.");
+        setError("Enter a valid custom sem number between 1 and 99.");
         return;
       }
       resolvedSemesterNumber = parsed;
@@ -297,6 +307,13 @@ export default function OnboardingPage() {
     let resolvedSectionName: string | undefined;
     if (sectionId.startsWith("__sec__:")) {
       resolvedSectionName = sectionId.slice("__sec__:".length);
+      resolvedSectionId = undefined;
+    } else if (sectionId === "__custom_section__") {
+      if (!customSectionName.trim()) {
+        setError("Enter a valid custom section name.");
+        return;
+      }
+      resolvedSectionName = customSectionName.trim();
       resolvedSectionId = undefined;
     }
 
@@ -584,7 +601,7 @@ export default function OnboardingPage() {
                       />
                     </label>
                     <label className="sc-field">
-                      <span className="sc-field__label">Semester Number</span>
+                      <span className="sc-field__label">Sem Number</span>
                       <input
                         type="number"
                         min={1}
@@ -675,13 +692,13 @@ export default function OnboardingPage() {
             {roleChoice === "student" && step === 3 && (
               <div className="stack">
                 <h1 className="card__title" style={{ margin: 0 }}>
-                  Which semester and section?
+                  Which sem and section?
                 </h1>
                 <p className="muted" style={{ margin: 0 }}>
-                  Pick your current semester and section for live class tracking.
+                  Pick your current sem and section for live class tracking.
                 </p>
                 <label className="sc-field">
-                  <span className="sc-field__label">Semester</span>
+                  <span className="sc-field__label">Sem</span>
                   <select
                     className="select sc-input"
                     value={semesterId}
@@ -695,7 +712,7 @@ export default function OnboardingPage() {
                       }
                     }}
                   >
-                    <option value="">Select semester…</option>
+                    <option value="">Select sem…</option>
                     {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => {
                       const match = filteredSemesters.find((s) => parseSemesterNumber(s) === num);
                       return (
@@ -703,7 +720,7 @@ export default function OnboardingPage() {
                           key={`onboarding-sem-${num}`}
                           value={match ? match.id : `__num__:${num}`}
                         >
-                          {match ? `${match.name} (${match.academicYear})` : `Semester ${num}`}
+                          {match ? formatSemLabel(match.name) : `Sem ${num}`}
                         </option>
                       );
                     })}
@@ -714,23 +731,23 @@ export default function OnboardingPage() {
                       })
                       .map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.name} ({s.academicYear})
+                          {formatSemLabel(s.name)}
                         </option>
                       ))}
-                    <option value="__custom__">Custom semester number…</option>
+                    <option value="__custom__">Custom sem number…</option>
                   </select>
                 </label>
                 {semesterId === "__custom__" && (
                   <label className="sc-field">
-                    <span className="sc-field__label">Custom Semester Number</span>
+                    <span className="sc-field__label">Custom Sem Number</span>
                     <input
                       type="number"
                       min={1}
                       max={99}
                       step={1}
                       className="input sc-input"
-                      aria-label="Custom semester number"
-                      placeholder="Enter semester # (e.g. 13)"
+                      aria-label="Custom sem number"
+                      placeholder="Enter sem # (e.g. 13)"
                       value={stepCustomSemNum}
                       onChange={(e) => setStepCustomSemNum(e.target.value)}
                     />
@@ -756,8 +773,23 @@ export default function OnboardingPage() {
                         <option value="__sec__:C">C</option>
                       </>
                     )}
+                    <option value="__custom_section__">Custom section…</option>
                   </select>
                 </label>
+                {sectionId === "__custom_section__" && (
+                  <label className="sc-field">
+                    <span className="sc-field__label">Custom Section Name</span>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      className="input sc-input"
+                      aria-label="Custom section name"
+                      placeholder="Enter section (e.g. C, D, AIML-A)"
+                      value={customSectionName}
+                      onChange={(e) => setCustomSectionName(e.target.value)}
+                    />
+                  </label>
+                )}
               </div>
             )}
 

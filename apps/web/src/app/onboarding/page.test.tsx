@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OnboardingPage from "./page";
@@ -158,8 +159,9 @@ describe("OnboardingPage college/branch/semester/section selection", () => {
     fireEvent.change(branchSelect, { target: { value: "br-b" } });
     fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
 
-    // Step 3: semester and section belong to br-b
-    const semSelect = screen.getByLabelText(/Semester/i) as HTMLSelectElement;
+    // Step 3: sem and section belong to br-b and never display "2026-27"
+    const semSelect = screen.getByLabelText(/^Sem$/i) as HTMLSelectElement;
+    expect(screen.queryByText(/2026-27/i)).not.toBeInTheDocument();
     const secSelect = screen.getByLabelText(/Section/i) as HTMLSelectElement;
     fireEvent.change(semSelect, { target: { value: "sem-b" } });
     fireEvent.change(secSelect, { target: { value: "sec-b" } });
@@ -180,6 +182,111 @@ describe("OnboardingPage college/branch/semester/section selection", () => {
       semesterId: "sem-b",
       sectionId: "sec-b",
       rollNumber: "1RV22AE010",
+    });
+  });
+
+  it("allows students to enter a custom section during onboarding", async () => {
+    const submittedBodies: unknown[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              data: {
+                user: { id: "u2", email: "stu2@example.com", name: "Stu Two", role: "student" },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/onboarding/catalog")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              data: {
+                universities: [{ id: "univ-1", name: "VTU", code: "VTU" }],
+                colleges: [{ id: "col-a", name: "VVIT", code: "VVIT", universityId: "univ-1" }],
+                branches: [{ id: "br-a", name: "AIML", code: "AIML", collegeId: "col-a" }],
+                semesters: [
+                  {
+                    id: "sem-3",
+                    name: "Sem 3",
+                    code: "SEM-3",
+                    academicYear: "",
+                    branchId: "br-a",
+                  },
+                ],
+                sections: [
+                  {
+                    id: "sec-a",
+                    name: "Section A",
+                    code: "A",
+                    semesterId: "sem-3",
+                    branchId: "br-a",
+                  },
+                ],
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/students/registration-status")) {
+          return new Response(
+            JSON.stringify({ ok: true, data: { profile: null, enrollment: null } }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/teachers/access-status")) {
+          return new Response(JSON.stringify({ ok: true, data: { approvals: [] } }), {
+            status: 200,
+          });
+        }
+        if (url.endsWith("/students/register")) {
+          submittedBodies.push(JSON.parse(String(init?.body ?? "{}")));
+          return new Response(
+            JSON.stringify({ ok: true, data: { profile: null, enrollment: null } }),
+            {
+              status: 201,
+            },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true, data: {} }), { status: 200 });
+      }),
+    );
+
+    render(<OnboardingPage />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Continue/i })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+
+    const semSelect = await screen.findByLabelText(/^Sem$/i);
+    fireEvent.change(semSelect, { target: { value: "sem-3" } });
+
+    const secSelect = screen.getByLabelText(/Section/i);
+    fireEvent.change(secSelect, { target: { value: "__custom_section__" } });
+
+    const customInput = screen.getByLabelText("Custom section name");
+    fireEvent.change(customInput, { target: { value: "AIML-C" } });
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. 22CS045/i), {
+      target: { value: "1VV22AI099" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Finish Setup/i }));
+
+    await waitFor(() => expect(submittedBodies.length).toBe(1));
+    expect(submittedBodies[0]).toEqual({
+      universityId: "univ-1",
+      collegeId: "col-a",
+      branchId: "br-a",
+      semesterId: "sem-3",
+      sectionName: "AIML-C",
+      rollNumber: "1VV22AI099",
     });
   });
 });

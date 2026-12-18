@@ -1,4 +1,5 @@
 export * from "./academic.js";
+export * from "./ai-assistant.js";
 export * from "./ai-providers.js";
 export * from "./auth.js";
 export * from "./classes.js";

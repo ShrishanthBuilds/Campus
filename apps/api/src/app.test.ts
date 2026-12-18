@@ -28,6 +28,7 @@ describe("api", () => {
   it("reports health", async () => {
     const response = await fetch(`${baseUrl}/health`);
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cross-origin-resource-policy"), "cross-origin");
 
     const payload = (await response.json()) as HealthPayload;
     assert.equal(payload.status, "ok");
@@ -39,6 +40,7 @@ describe("api", () => {
   it("returns the standard failure envelope for unknown routes", async () => {
     const response = await fetch(`${baseUrl}/does-not-exist`);
     assert.equal(response.status, 404);
+    assert.equal(response.headers.get("cross-origin-resource-policy"), "same-site");
 
     const body = (await response.json()) as ApiFailure;
     assert.equal(body.ok, false);

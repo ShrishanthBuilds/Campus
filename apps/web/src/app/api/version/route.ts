@@ -21,6 +21,11 @@ function resolveCurrentBuildId(): string {
 export function GET() {
   return NextResponse.json(
     { buildId: resolveCurrentBuildId() },
-    { headers: { "Cache-Control": "no-store, max-age=0" } },
+    {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+        "Cross-Origin-Resource-Policy": "cross-origin",
+      },
+    },
   );
 }

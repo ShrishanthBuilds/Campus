@@ -28,7 +28,7 @@ const PREVIEW_NOTIFICATIONS: NotificationDto[] = [
     userId: "preview",
     type: "timetable_change",
     title: "Class Schedule Synced",
-    body: "Your Monday – Saturday class schedule has been updated for this semester.",
+    body: "Your Monday – Saturday class schedule has been updated for this sem.",
     branchId: null,
     semesterId: null,
     sectionId: null,

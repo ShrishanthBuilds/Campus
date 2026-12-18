@@ -85,8 +85,8 @@ export class UnsupportedMediaTypeError extends ApiError {
 
 /** The caller sent too many requests. */
 export class RateLimitedError extends ApiError {
-  constructor(message = "Too many requests") {
-    super(429, "RATE_LIMITED", message);
+  constructor(message = "Too many requests", details?: unknown) {
+    super(429, "RATE_LIMITED", message, details);
     this.name = "RateLimitedError";
   }
 }

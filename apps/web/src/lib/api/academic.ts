@@ -1,4 +1,6 @@
 import type {
+  AiAssistantChatRequest,
+  AiAssistantChatResponse,
   ApiResult,
   AssignmentDto,
   AssignmentSubmissionDto,
@@ -688,4 +690,27 @@ export async function extractTeacherTimetableUpload(
     },
     options?.onStage,
   );
+}
+
+export async function uploadAssignmentAttachment(
+  assignmentId: string,
+  file: File,
+): Promise<ApiResult<{ assignment: AssignmentDto }>> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${apiBaseUrl()}/assignments/${assignmentId}/attachment`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  return (await res.json()) as ApiResult<{ assignment: AssignmentDto }>;
+}
+
+export function sendAiAssistantMessage(
+  body: AiAssistantChatRequest,
+): Promise<ApiResult<AiAssistantChatResponse>> {
+  return apiRequest<AiAssistantChatResponse>("/ai/assistant/chat", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }

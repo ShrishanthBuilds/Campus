@@ -74,12 +74,12 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
 
   const semester = await prisma.semester.upsert({
     where: { branchId_code: { branchId: cse.id, code: "2026-S1" } },
-    update: { name: "Semester 1", academicYear: "2026", isActive: true },
+    update: { name: "Sem 1", academicYear: "", isActive: true },
     create: {
       branchId: cse.id,
       code: "2026-S1",
-      name: "Semester 1",
-      academicYear: "2026",
+      name: "Sem 1",
+      academicYear: "",
       startsAt: new Date("2026-06-01T00:00:00.000Z"),
       endsAt: new Date("2026-11-30T00:00:00.000Z"),
       isActive: true,

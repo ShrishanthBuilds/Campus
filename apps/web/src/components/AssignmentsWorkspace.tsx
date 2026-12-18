@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type {
   AcademicCatalogPayload,
+  AiAssistantDraftAssignment,
   AssignmentDto,
   AssignmentSubmissionDto,
   AuthenticatedUser,
@@ -21,8 +22,11 @@ import {
   fetchUserProfile,
   gradeAssignmentSubmission,
   submitAssignment,
+  uploadAssignmentAttachment,
 } from "../lib/api";
+import { openAiAssistant } from "./ai/AiAssistantModal";
 import { LoadingScreen } from "./LoadingScreen";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { DEMO_EVENTS, DEMO_NOTES } from "../lib/demo-data";
 
 export function AssignmentsWorkspace({ initialClassId }: { readonly initialClassId?: string }) {
@@ -43,8 +47,15 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
   const [branchId, setBranchId] = useState("");
   const [subjectChoice, setSubjectChoice] = useState("");
   const [dueAt, setDueAt] = useState("");
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [creating, setCreating] = useState(false);
   const [teacherDefaultSubjectHint, setTeacherDefaultSubjectHint] = useState<string | null>(null);
+
+  // In-place attachment viewer modal
+  const [previewAttachmentTarget, setPreviewAttachmentTarget] = useState<AssignmentDto | null>(
+    null,
+  );
+  const [previewAttachmentText, setPreviewAttachmentText] = useState<string | null>(null);
 
   // Student submit modal
   const [submittingTarget, setSubmittingTarget] = useState<AssignmentDto | null>(null);
@@ -120,6 +131,9 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
 
   useEffect(() => {
     void loadAll();
+    const onRefresh = () => void loadAll();
+    window.addEventListener("sc-workspace-refresh", onRefresh);
+    return () => window.removeEventListener("sc-workspace-refresh", onRefresh);
   }, []);
 
   if (loading) return <LoadingScreen message="Loading assignments..." />;
@@ -281,18 +295,111 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
       dueAt: new Date(dueAt).toISOString(),
       maxMarks: 100,
     });
-    setCreating(false);
     if (!res.ok) {
+      setCreating(false);
       setError(res.error.message);
       return;
     }
+
+    let finalNotice = `Assignment "${res.data.assignment.title}" published.`;
+    if (attachmentFile) {
+      const attRes = await uploadAssignmentAttachment(res.data.assignment.id, attachmentFile);
+      if (!attRes.ok) {
+        finalNotice = `Assignment "${res.data.assignment.title}" published, but attachment failed: ${attRes.error.message}`;
+      } else {
+        finalNotice = `Assignment "${res.data.assignment.title}" published with attachment "${attachmentFile.name}".`;
+      }
+    }
+
+    setCreating(false);
     setTitle("");
     setDescription("");
     setSubjectChoice("");
     setDueAt("");
+    setAttachmentFile(null);
     setShowCreateModal(false);
-    setNotice(`Assignment "${res.data.assignment.title}" published.`);
+    setNotice(finalNotice);
     await loadAll();
+  }
+
+  function handleOpenMakeWithAi() {
+    openAiAssistant({
+      mode: "assignment_builder",
+      ...(activeClassId ? { classId: activeClassId } : {}),
+      onApplyDraft: (draft: AiAssistantDraftAssignment) => {
+        setTitle(draft.title);
+        setDescription(draft.description);
+        if (draft.dueAt) {
+          const d = new Date(draft.dueAt);
+          if (!Number.isNaN(d.getTime())) {
+            const pad = (n: number) => String(n).padStart(2, "0");
+            setDueAt(
+              `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+            );
+          }
+        }
+        if (draft.subjectLabel) {
+          const norm = draft.subjectLabel.toLowerCase();
+          const matched = classSubjectOptions.find(
+            (opt) =>
+              opt.label.toLowerCase() === norm ||
+              opt.label.toLowerCase().includes(norm) ||
+              norm.includes(opt.label.toLowerCase()),
+          );
+          setSubjectChoice(matched ? matched.value : `label:${draft.subjectLabel}`);
+        }
+        setShowCreateModal(true);
+      },
+    });
+  }
+
+  async function handleDownloadAssignmentAttachment(item: AssignmentDto) {
+    setError(null);
+    const url = `${apiBaseUrl()}/assignments/${item.id}/attachment?mode=attachment`;
+    try {
+      const resp = await fetch(url, { credentials: "include", cache: "no-store" });
+      if (!resp.ok) {
+        setError(`Failed to download attachment (HTTP ${resp.status}).`);
+        return;
+      }
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = item.attachmentName ?? "assignment-attachment";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    } catch {
+      setError("Unable to download attachment right now.");
+    }
+  }
+
+  async function handlePreviewAssignmentAttachment(item: AssignmentDto) {
+    setPreviewAttachmentTarget(item);
+    setPreviewAttachmentText(null);
+    const mime = item.attachmentMimeType ?? "";
+    const name = (item.attachmentName ?? "").toLowerCase();
+    if (
+      mime.startsWith("text/") ||
+      name.endsWith(".txt") ||
+      name.endsWith(".md") ||
+      name.endsWith(".csv")
+    ) {
+      try {
+        const res = await fetch(`${apiBaseUrl()}/assignments/${item.id}/attachment?mode=inline`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (res.ok) {
+          setPreviewAttachmentText(await res.text());
+        }
+      } catch {
+        // Fallback inside dialog
+      }
+    }
   }
 
   async function handleSubmitWork(e: FormEvent) {
@@ -411,7 +518,7 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            zIndex: 10000,
+            zIndex: 9000,
             padding: "16px",
           }}
         >
@@ -419,17 +526,30 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
             className="card stack sc-enter"
             style={{ width: "100%", maxWidth: "540px", maxHeight: "90vh", overflowY: "auto" }}
           >
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <div
+              className="row"
+              style={{
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "8px",
+              }}
+            >
               <h2 className="card__title" style={{ margin: 0 }}>
                 Give Assignment
               </h2>
-              <button
-                type="button"
-                className="btn btn--secondary"
-                onClick={() => setShowCreateModal(false)}
-              >
-                Close
-              </button>
+              <div className="row" style={{ gap: "8px", alignItems: "center" }}>
+                <button type="button" className="btn btn--secondary" onClick={handleOpenMakeWithAi}>
+                  Make an assignment via AI
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => setShowCreateModal(false)}
+                >
+                  Close
+                </button>
+              </div>
             </div>
             <form className="stack" onSubmit={(e) => void handleCreateAssignment(e)}>
               <label className="sc-field">
@@ -488,6 +608,28 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
+              </label>
+              <label className="sc-field">
+                <span className="sc-field__label">Upload Assignment (Attachment · Optional)</span>
+                <input
+                  type="file"
+                  className="input sc-input"
+                  aria-label="Upload assignment attachment"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                  onChange={(e) => setAttachmentFile(e.target.files?.[0] ?? null)}
+                />
+                {attachmentFile && (
+                  <div className="row mt-1 items-center justify-between gap-2 text-xs">
+                    <span className="badge badge--ok truncate">{attachmentFile.name}</span>
+                    <button
+                      type="button"
+                      className="btn btn--secondary !min-h-7 !px-2 !py-0.5 text-xs"
+                      onClick={() => setAttachmentFile(null)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
               </label>
               <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
                 <button
@@ -604,6 +746,27 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
               {item.description ? (
                 <p style={{ margin: 0, fontSize: "0.9rem" }}>{item.description}</p>
               ) : null}
+              {item.hasAttachment && item.attachmentName ? (
+                <div className="list-item row flex-wrap items-center justify-between gap-2 py-2 px-3 text-xs">
+                  <span className="truncate font-semibold">Attachment: {item.attachmentName}</span>
+                  <div className="row shrink-0 gap-1.5">
+                    <button
+                      type="button"
+                      className="btn sc-btn-primary !min-h-7 !px-2.5 !py-0.5 text-xs"
+                      onClick={() => void handlePreviewAssignmentAttachment(item)}
+                    >
+                      Open
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--secondary !min-h-7 !px-2.5 !py-0.5 text-xs"
+                      onClick={() => void handleDownloadAssignmentAttachment(item)}
+                    >
+                      Download
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               {item.mySubmission?.feedback ? (
                 <div className="alert alert--ok" style={{ fontSize: "0.86rem" }}>
                   <strong>Feedback:</strong> {item.mySubmission.feedback}
@@ -626,7 +789,7 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            zIndex: 10000,
+            zIndex: 9000,
             padding: "16px",
           }}
         >
@@ -684,7 +847,7 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            zIndex: 10000,
+            zIndex: 9000,
             padding: "16px",
           }}
         >
@@ -775,6 +938,74 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
           </div>
         </div>
       ) : null}
+
+      {previewAttachmentTarget && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setPreviewAttachmentTarget(null);
+              setPreviewAttachmentText(null);
+            }
+          }}
+        >
+          <DialogContent
+            aria-label={previewAttachmentTarget.attachmentName ?? "Assignment Attachment"}
+          >
+            <div className="row items-center justify-between gap-2">
+              <DialogTitle className="card__title m-0 truncate">
+                {previewAttachmentTarget.attachmentName ?? "Assignment Attachment"}
+              </DialogTitle>
+              <div className="row shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  className="btn btn--secondary !min-h-8 !px-2.5 !py-1 text-xs"
+                  onClick={() => void handleDownloadAssignmentAttachment(previewAttachmentTarget)}
+                >
+                  Download
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--secondary !min-h-8 !px-2.5 !py-1 text-xs"
+                  onClick={() => {
+                    setPreviewAttachmentTarget(null);
+                    setPreviewAttachmentText(null);
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <DialogDescription className="muted m-0 text-xs">
+              {previewAttachmentTarget.title}
+            </DialogDescription>
+            {previewAttachmentTarget.attachmentMimeType?.startsWith("image/") ? (
+              <img
+                src={`${apiBaseUrl()}/assignments/${previewAttachmentTarget.id}/attachment?mode=inline`}
+                alt={previewAttachmentTarget.attachmentName ?? "Assignment attachment"}
+                className="max-h-[62vh] w-full rounded-lg border border-[var(--border)] bg-black/25 object-contain"
+              />
+            ) : previewAttachmentText !== null ? (
+              <pre className="max-h-[62vh] overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--border)] bg-slate-950/80 p-3.5 text-xs leading-relaxed text-slate-100">
+                {previewAttachmentText}
+              </pre>
+            ) : previewAttachmentTarget.attachmentMimeType === "application/pdf" ? (
+              <iframe
+                title={previewAttachmentTarget.attachmentName ?? "Assignment PDF"}
+                sandbox=""
+                referrerPolicy="no-referrer"
+                src={`${apiBaseUrl()}/assignments/${previewAttachmentTarget.id}/attachment?mode=inline`}
+                className="h-[62vh] w-full rounded-lg border border-[var(--border)] bg-white"
+              />
+            ) : (
+              <div className="list-item stack gap-2 py-6 text-center">
+                <strong>{previewAttachmentTarget.attachmentName}</strong>
+                <p className="muted m-0 text-sm">Download this file to view it locally.</p>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

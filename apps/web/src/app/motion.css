@@ -831,3 +831,49 @@ html[data-motion="reduce"] .sc-reveal {
 .sc-cell-apply-enter {
   animation: scCellApplyPop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+@keyframes scLightFlow {
+  0% {
+    stroke-dashoffset: 260;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes scGoalIlluminate {
+  0% {
+    box-shadow:
+      0 0 0 1px rgba(45, 212, 191, 0.3),
+      0 0 16px rgba(45, 212, 191, 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(94, 234, 212, 0.8),
+      0 0 34px rgba(56, 189, 248, 0.45);
+  }
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(45, 212, 191, 0.55),
+      0 0 22px rgba(45, 212, 191, 0.32);
+  }
+}
+
+.sc-light-beam {
+  stroke-dasharray: 56 204;
+  animation: scLightFlow 1.15s linear infinite;
+}
+
+.sc-goal-illuminated {
+  animation: scGoalIlluminate 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-light-beam {
+    animation: none;
+    stroke-dasharray: none;
+  }
+  .sc-goal-illuminated {
+    animation: none;
+  }
+}

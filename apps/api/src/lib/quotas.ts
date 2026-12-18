@@ -1,3 +1,4 @@
+import type { AiChatWarningLevel } from "@smartcampus/contracts";
 import type { PrismaClient } from "@smartcampus/database";
 import { RateLimitedError } from "./errors.js";
 import { createPostgresRateLimitStore } from "./rate-limit.js";
@@ -8,9 +9,18 @@ export interface QuotaCheckOptions {
   readonly maxPerDay: number;
 }
 
+export interface HiddenAiQuotaOutcome {
+  readonly warningLevel: AiChatWarningLevel;
+  readonly warningMessage: string | null;
+}
+
 const memoryBuckets = new Map<string, { count: number; resetAtMs: number }>();
 const ONE_DAY_SECONDS = 24 * 60 * 60;
 const ONE_DAY_MS = ONE_DAY_SECONDS * 1000;
+
+export function resetMemoryQuotaBucketsForTest(): void {
+  memoryBuckets.clear();
+}
 
 /**
  * Wrap extracted text from user-uploaded documents or OCR output in strict
@@ -66,4 +76,67 @@ export async function enforceUserQuota(
     throw new RateLimitedError(`Daily ${label} quota (${opts.maxPerDay}/day) exceeded`);
   }
   return { remaining: Math.max(0, opts.maxPerDay - prev.count) };
+}
+
+/**
+ * Hidden daily AI chat allowance tracker: reveals zero limits below 50%, warns
+ * only when hitting the 50% and 90% thresholds, and blocks with HTTP 429 at 100%.
+ */
+export async function trackHiddenAiChatQuota(
+  prisma: PrismaClient | undefined,
+  opts: { readonly userId: string; readonly maxPerDay?: number },
+): Promise<HiddenAiQuotaOutcome> {
+  const envLimit = Number(process.env["AI_CHAT_HIDDEN_DAILY_LIMIT"] ?? 20);
+  const limit = Math.max(
+    4,
+    Math.floor(opts.maxPerDay ?? (Number.isFinite(envLimit) && envLimit > 0 ? envLimit : 20)),
+  );
+  const threshold50 = Math.max(1, Math.ceil(limit * 0.5));
+  const threshold90 = Math.max(threshold50 + 1, Math.ceil(limit * 0.9));
+
+  const now = new Date();
+  const windowKey = `quota:ai_chat:${opts.userId}`;
+  let count: number | null = null;
+
+  if (prisma && typeof prisma.$queryRaw === "function") {
+    try {
+      const store = createPostgresRateLimitStore(prisma);
+      const res = await store.incrementAndCheck(windowKey, ONE_DAY_SECONDS, now);
+      count = res.count;
+    } catch {
+      count = null;
+    }
+  }
+
+  if (count === null) {
+    const nowMs = now.getTime();
+    const prev = memoryBuckets.get(windowKey);
+    if (!prev || prev.resetAtMs <= nowMs) {
+      count = 1;
+      memoryBuckets.set(windowKey, { count, resetAtMs: nowMs + ONE_DAY_MS });
+    } else {
+      prev.count += 1;
+      count = prev.count;
+    }
+  }
+
+  if (count > limit) {
+    throw new RateLimitedError(
+      "AI chat limit reached (100%). Requests are temporarily blocked until reset.",
+      { warningLevel: "100" },
+    );
+  }
+  if (count === threshold90) {
+    return {
+      warningLevel: "90",
+      warningMessage: "Warning: You have reached 90% of your AI assistant capacity.",
+    };
+  }
+  if (count === threshold50) {
+    return {
+      warningLevel: "50",
+      warningMessage: "Heads up: You have reached 50% of your AI assistant capacity.",
+    };
+  }
+  return { warningLevel: "none", warningMessage: null };
 }

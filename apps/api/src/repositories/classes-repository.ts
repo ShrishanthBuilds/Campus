@@ -1,10 +1,11 @@
 import type { AuthPrincipal } from "@smartcampus/auth";
-import type {
-  ClassRoomDto,
-  ClassTimetableTimingRow,
-  WhoCanEditInfo,
-  WhoCanPostResources,
-  WhoCanSendMessages,
+import {
+  formatSemLabel,
+  type ClassRoomDto,
+  type ClassTimetableTimingRow,
+  type WhoCanEditInfo,
+  type WhoCanPostResources,
+  type WhoCanSendMessages,
 } from "@smartcampus/contracts";
 import type { PrismaClient } from "@smartcampus/database";
 import { extractScheduleSubjectsFromEntries } from "../lib/teaching-subjects.js";
@@ -170,7 +171,7 @@ export async function listClassesForPrincipal(prisma: PrismaClient, principal: A
       branchId: c.branchId,
       branchName: c.branch?.name ?? null,
       semesterId: c.semesterId,
-      semesterLabel: c.semesterId ? (semesterMap.get(c.semesterId) ?? null) : null,
+      semesterLabel: c.semesterId ? formatSemLabel(semesterMap.get(c.semesterId)) || null : null,
       studentInviteCode: c.inviteCode,
       teacherInviteCode: canManageClass ? c.teacherInviteCode : null,
       permissions: {

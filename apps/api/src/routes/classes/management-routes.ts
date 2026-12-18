@@ -59,7 +59,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       return { branchId: null, semesterId: null };
     }
     const semCode = `SEM-${semesterNumber}`;
-    const semName = `Semester ${semesterNumber}`;
+    const semName = `Sem ${semesterNumber}`;
     const existingSem = await options.prisma.semester.findFirst({
       where: { branchId: resolvedBranchId, code: semCode, isActive: true },
       select: { id: true },
@@ -75,7 +75,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
         branchId: resolvedBranchId,
         name: semName,
         code: semCode,
-        academicYear: "2026-2027",
+        academicYear: "",
         startsAt: now,
         endsAt,
         isActive: true,

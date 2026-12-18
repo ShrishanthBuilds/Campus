@@ -11,6 +11,10 @@ import {
 import { requireCsrfForCookieAuth } from "../../auth/csrf.js";
 import { requireAuth } from "../../auth/session-middleware.js";
 import type { AuthenticatedRequest } from "../../authz/authorize.js";
+import {
+  resolveOrCreateSectionForSemester,
+  resolveSemesterIdForBranch,
+} from "../../lib/academic-resolvers.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { computeUserLocks } from "../../lib/profile-locks.js";
 import {
@@ -454,9 +458,17 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
         universityId: z.string().uuid(),
         collegeId: z.string().uuid(),
         branchId: z.string().uuid(),
-        semesterId: z.string().uuid(),
-        sectionId: z.string().uuid(),
+        semesterId: z.string().uuid().optional(),
+        semesterNumber: z.coerce.number().int().min(1).max(99).optional(),
+        sectionId: z.string().uuid().optional(),
+        sectionName: z.string().trim().min(1).max(20).optional(),
         rollNumber: z.string().trim().min(1).max(64),
+      })
+      .refine((v) => Boolean(v.semesterId || v.semesterNumber), {
+        message: "Either semesterId or semesterNumber is required.",
+      })
+      .refine((v) => Boolean(v.sectionId || v.sectionName), {
+        message: "Either sectionId or sectionName is required.",
       })
       .optional(),
   });
@@ -471,6 +483,7 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
       const userId = authReq.auth!.userId;
       const { body } = validated<{ body: z.infer<typeof updateProfileBodySchema> }>(req);
 
+      let resolvedAcademicSectionId: string | undefined;
       if (body.academic) {
         const current = await buildUserProfileDetail(userId, authReq.principal!.branchIds);
         if (!current.locks.canEditAcademic) {
@@ -479,29 +492,32 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
           );
         }
 
-        const [university, college, section] = await Promise.all([
+        const [university, college, branch] = await Promise.all([
           options.prisma.university.findUnique({ where: { id: body.academic.universityId } }),
           options.prisma.college.findUnique({ where: { id: body.academic.collegeId } }),
-          options.prisma.section.findUnique({
-            where: { id: body.academic.sectionId },
-            include: { branch: true },
-          }),
+          options.prisma.branch.findUnique({ where: { id: body.academic.branchId } }),
         ]);
-        if (!university || !college || !section) {
-          throw new NotFoundError("Selected university, college, or section was not found.");
+        if (!university || !college || !branch) {
+          throw new NotFoundError("Selected university, college, or branch was not found.");
         }
         if (college.universityId !== body.academic.universityId) {
           throw new BadRequestError("College does not belong to the selected university.");
         }
-        if (
-          section.branchId !== body.academic.branchId ||
-          section.semesterId !== body.academic.semesterId
-        ) {
-          throw new BadRequestError("Section does not belong to the selected branch and semester.");
-        }
-        if (section.branch.collegeId !== body.academic.collegeId) {
+        if (branch.collegeId !== body.academic.collegeId) {
           throw new BadRequestError("Branch does not belong to the selected college.");
         }
+
+        const resolvedSemId = await resolveSemesterIdForBranch(options.prisma, {
+          branchId: body.academic.branchId,
+          semesterId: body.academic.semesterId,
+          semesterNumber: body.academic.semesterNumber,
+        });
+        resolvedAcademicSectionId = await resolveOrCreateSectionForSemester(options.prisma, {
+          branchId: body.academic.branchId,
+          semesterId: resolvedSemId,
+          sectionId: body.academic.sectionId,
+          sectionName: body.academic.sectionName,
+        });
 
         const rollOwner = await options.prisma.studentProfile.findUnique({
           where: {
@@ -658,7 +674,7 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
           }
         }
 
-        if (body.academic) {
+        if (body.academic && resolvedAcademicSectionId) {
           await tx.studentProfile.upsert({
             where: { userId },
             update: {
@@ -683,13 +699,13 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
           if (existingEnrollment) {
             await tx.enrollment.update({
               where: { id: existingEnrollment.id },
-              data: { sectionId: body.academic.sectionId },
+              data: { sectionId: resolvedAcademicSectionId },
             });
           } else {
             await tx.enrollment.create({
               data: {
                 studentId: userId,
-                sectionId: body.academic.sectionId,
+                sectionId: resolvedAcademicSectionId,
                 status: "active",
                 verificationStatus: "pending",
               },

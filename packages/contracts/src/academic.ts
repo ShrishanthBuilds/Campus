@@ -164,11 +164,25 @@ export interface AssignmentDto {
   readonly createdById: string;
   readonly createdByName: string | null;
   readonly createdByRole: string | null;
+  readonly attachmentName?: string | null;
+  readonly attachmentMimeType?: string | null;
+  readonly attachmentSizeBytes?: number | null;
+  readonly hasAttachment?: boolean;
   readonly submissionCount: number;
   readonly totalStudents?: number;
   readonly mySubmission: AssignmentSubmissionDto | null;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+/** Normalize semester labels ("Semester 3" -> "Sem 3") without appending year suffixes. */
+export function formatSemLabel(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const cleaned = raw
+    .trim()
+    .replace(/\s*\(20\d{2}(?:[-–](?:20)?\d{2})?\)\s*$/i, "")
+    .trim();
+  return cleaned.replace(/^semester\s+/i, "Sem ").replace(/^SEM-(\d+)$/i, "Sem $1");
 }
 
 export interface CreateAssignmentRequest {

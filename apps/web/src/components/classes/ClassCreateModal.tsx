@@ -8,7 +8,7 @@ import type {
   WhoCanSendMessages,
 } from "@smartcampus/contracts";
 import { createClassRoom } from "../../lib/api";
-import { parseSemesterNumber } from "../../lib/semester";
+import { formatSemLabel, parseSemesterNumber } from "../../lib/semester";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 
 export function resizeLogoToDataUrl(file: File): Promise<string> {
@@ -137,7 +137,7 @@ export function ClassCreateModal({
           <div>
             <DialogTitle className="card__title m-0">Create New Class</DialogTitle>
             <DialogDescription className="muted m-0 mt-0.5 text-xs">
-              Configure group details, semester, and class permissions.
+              Configure group details, sem, and class permissions.
             </DialogDescription>
           </div>
           <button type="button" className="btn btn--secondary" onClick={onClose}>
@@ -253,7 +253,7 @@ export function ClassCreateModal({
           </div>
 
           <label className="sc-field">
-            <span className="sc-field__label">Semester (optional)</span>
+            <span className="sc-field__label">Sem (optional)</span>
             <select
               className="select sc-input"
               value={semesterId}
@@ -264,7 +264,7 @@ export function ClassCreateModal({
                 const match = filteredSemesters.find((s) => parseSemesterNumber(s) === num);
                 return (
                   <option key={`builtin-sem-${num}`} value={match ? match.id : `__num__:${num}`}>
-                    {match ? match.name : `Semester ${num}`}
+                    {match ? formatSemLabel(match.name) : `Sem ${num}`}
                   </option>
                 );
               })}
@@ -275,15 +275,15 @@ export function ClassCreateModal({
                 })
                 .map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name}
+                    {formatSemLabel(s.name)}
                   </option>
                 ))}
-              <option value="__custom__">Custom semester number…</option>
+              <option value="__custom__">Custom sem number…</option>
             </select>
           </label>
           {semesterId === "__custom__" && (
             <label className="sc-field">
-              <span className="sc-field__label">Custom Semester Number</span>
+              <span className="sc-field__label">Custom Sem Number</span>
               <input
                 type="number"
                 min={1}

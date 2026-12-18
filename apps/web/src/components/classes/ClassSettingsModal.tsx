@@ -259,7 +259,7 @@ export function ClassSettingsModal({
                   </label>
                 )}
                 <label className="sc-field">
-                  <span className="sc-field__label">Semester Number (1–99)</span>
+                  <span className="sc-field__label">Sem Number (1–99)</span>
                   <input
                     type="number"
                     min={1}

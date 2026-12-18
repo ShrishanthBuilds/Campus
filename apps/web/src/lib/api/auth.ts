@@ -351,8 +351,10 @@ export interface UpdateUserProfileInput {
     readonly universityId: string;
     readonly collegeId: string;
     readonly branchId: string;
-    readonly semesterId: string;
-    readonly sectionId: string;
+    readonly semesterId?: string;
+    readonly semesterNumber?: number;
+    readonly sectionId?: string;
+    readonly sectionName?: string;
     readonly rollNumber: string;
   };
 }

@@ -314,8 +314,8 @@ export async function seedIndiaCatalog(prisma: PrismaClient): Promise<void> {
             data: {
               branchId: branch.id,
               code: `SEM-${s}`,
-              name: `Semester ${s}`,
-              academicYear: "2026-27",
+              name: `Sem ${s}`,
+              academicYear: "",
               startsAt,
               endsAt,
               isActive: true,

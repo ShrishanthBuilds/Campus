@@ -1,12 +1,17 @@
+import { createHash, randomUUID } from "node:crypto";
 import { Router } from "express";
+import multer from "multer";
 import { z } from "zod";
 import { success, type AssignmentDto, type AssignmentSubmissionDto } from "@smartcampus/contracts";
 import { resolvePrincipal, type Prisma, type PrismaClient } from "@smartcampus/database";
+import { MagicByteValidationAdapter } from "@smartcampus/ingest";
+import type { FileStorageService } from "@smartcampus/storage";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireAuth } from "../auth/session-middleware.js";
 import type { AuthenticatedRequest } from "../authz/authorize.js";
 import { getCrClassIds, getStudentClassIds, getTeacherClassIds } from "../lib/class-scope.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../lib/errors.js";
+import { enforceUserQuota } from "../lib/quotas.js";
 import { validate, validated } from "../lib/validation.js";
 import {
   dispatchNotificationToUsers,
@@ -19,8 +24,30 @@ export interface AssignmentsRouterOptions {
   readonly prisma: PrismaClient;
   readonly webOrigin: string;
   readonly pushAdapter?: PushNotificationAdapter;
+  readonly storage?: FileStorageService;
+  readonly maxUploadBytes?: number;
   readonly now?: () => Date;
 }
+
+function sanitizeAttachmentSegment(raw: string): string {
+  const cleaned = raw.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "");
+  return cleaned.length > 0 ? cleaned.slice(0, 64) : "assignment-file";
+}
+
+function encodeContentDisposition(disposition: "inline" | "attachment", filename: string): string {
+  const asciiFallback = filename.replace(/[^\x20-\x7e]+/g, "_").replace(/["\\]/g, "_");
+  const utf8Encoded = encodeURIComponent(filename);
+  return `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`;
+}
+
+const INLINE_SAFE_MIMES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "text/plain",
+  "text/csv",
+]);
 
 const idParamSchema = z.object({ id: z.string().uuid() });
 const gradeParamSchema = z.object({
@@ -94,8 +121,15 @@ function toSubmissionDto(row: {
 export function createAssignmentsRouter(options: AssignmentsRouterOptions): Router {
   const router = Router();
   const csrf = requireCsrfForCookieAuth(options.webOrigin);
+  const webOriginOrigin = new URL(options.webOrigin).origin;
   const pushAdapter = options.pushAdapter ?? new NoopPushNotificationAdapter();
   const nowFn = options.now ?? (() => new Date());
+  const maxUploadBytes = options.maxUploadBytes ?? 25 * 1024 * 1024;
+  const validator = new MagicByteValidationAdapter({ maxUploadBytes });
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: maxUploadBytes, files: 1 },
+  });
 
   const attachPrincipal = async (
     req: Parameters<ReturnType<typeof requireAuth>>[0],
@@ -197,6 +231,10 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         createdById: row.createdById,
         createdByName: row.createdBy?.name ?? null,
         createdByRole: row.createdBy?.role?.name ?? null,
+        attachmentName: row.attachmentName ?? null,
+        attachmentMimeType: row.attachmentMimeType ?? null,
+        attachmentSizeBytes: row.attachmentSizeBytes ?? null,
+        hasAttachment: Boolean(row.attachmentKey && row.attachmentName),
         submissionCount: row._count.submissions,
         ...(row.classId ? { totalStudents: totalStudentsByClass.get(row.classId) ?? 0 } : {}),
         mySubmission: row.submissions[0] ? toSubmissionDto(row.submissions[0]) : null,
@@ -336,6 +374,10 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           createdById: created.createdById,
           createdByName: created.createdBy?.name ?? null,
           createdByRole: created.createdBy?.role?.name ?? null,
+          attachmentName: created.attachmentName ?? null,
+          attachmentMimeType: created.attachmentMimeType ?? null,
+          attachmentSizeBytes: created.attachmentSizeBytes ?? null,
+          hasAttachment: Boolean(created.attachmentKey && created.attachmentName),
           submissionCount: 0,
           ...(created.classId ? { totalStudents } : {}),
           mySubmission: null,
@@ -344,6 +386,197 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         };
 
         res.status(201).json(success({ assignment: dto }));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    "/assignments/:id/attachment",
+    requireAuth(),
+    attachPrincipal,
+    csrf,
+    validate({ params: idParamSchema }),
+    upload.single("file"),
+    async (req, res, next) => {
+      try {
+        if (!options.storage) {
+          throw new BadRequestError("Attachment storage is not configured on this server.");
+        }
+        const principal = (req as AuthenticatedRequest).principal!;
+        const { params } = validated<{ params: z.infer<typeof idParamSchema> }>(req);
+        const existing = await options.prisma.assignment.findUnique({ where: { id: params.id } });
+        if (!existing) throw new NotFoundError("Assignment not found");
+
+        const canAttach =
+          principal.role === "admin" ||
+          existing.createdById === principal.userId ||
+          (principal.role === "teacher" &&
+            existing.classId !== null &&
+            (await getTeacherClassIds(options.prisma, principal.userId)).includes(
+              existing.classId,
+            )) ||
+          (principal.role === "cr" &&
+            existing.classId !== null &&
+            (await getCrClassIds(options.prisma, principal.userId)).includes(existing.classId));
+        if (!canAttach) {
+          throw new ForbiddenError("You are not authorized to attach files to this assignment.");
+        }
+
+        const uploaded = req.file;
+        if (!uploaded) {
+          throw new BadRequestError('Missing multipart file field "file".');
+        }
+
+        await enforceUserQuota(options.prisma, {
+          scope: "upload",
+          userId: principal.userId,
+          maxPerDay: 50,
+        });
+
+        const validation = await validator.validate({
+          filename: uploaded.originalname,
+          declaredMimeType: uploaded.mimetype || "application/octet-stream",
+          bytes: uploaded.buffer,
+        });
+        if (!validation.accepted) {
+          throw new BadRequestError(validation.message ?? "Unsupported or unsafe attachment file.");
+        }
+
+        const mimeType =
+          validation.detectedMimeType ?? (uploaded.mimetype || "application/octet-stream");
+        const safeName = sanitizeAttachmentSegment(uploaded.originalname);
+        const storageKey = `assignments/${existing.id}/${randomUUID()}-${safeName}`;
+        const sha256 = createHash("sha256").update(uploaded.buffer).digest("hex");
+
+        await options.storage.storeUpload(storageKey, uploaded.buffer, {
+          contentType: mimeType,
+          checksumSha256: sha256,
+        });
+        await options.storage.promoteAccepted(
+          storageKey,
+          { outcome: "accepted", fileId: existing.id, decidedAt: nowFn() },
+          storageKey,
+        );
+
+        const oldKey = existing.attachmentKey;
+        const updated = await options.prisma.assignment.update({
+          where: { id: existing.id },
+          data: {
+            attachmentKey: storageKey,
+            attachmentName: uploaded.originalname.slice(0, 180),
+            attachmentMimeType: mimeType,
+            attachmentSizeBytes: uploaded.buffer.byteLength,
+          },
+          include: {
+            class: { select: { name: true } },
+            subject: { select: { name: true, code: true } },
+            createdBy: { select: { name: true, role: { select: { name: true } } } },
+            _count: { select: { submissions: true } },
+          },
+        });
+
+        if (oldKey && oldKey !== storageKey) {
+          await options.storage.adapter.delete("permanent", oldKey).catch(() => undefined);
+        }
+
+        const dto: AssignmentDto = {
+          id: updated.id,
+          title: updated.title,
+          description: updated.description,
+          classId: updated.classId,
+          className: updated.class?.name ?? null,
+          branchId: updated.branchId,
+          semesterId: updated.semesterId,
+          sectionId: updated.sectionId,
+          subjectId: updated.subjectId,
+          subjectLabel: updated.subjectLabel ?? null,
+          subjectName: updated.subject?.name ?? updated.subjectLabel ?? null,
+          subjectCode: updated.subject?.code ?? null,
+          dueAt: updated.dueAt.toISOString(),
+          maxMarks: updated.maxMarks,
+          status: updated.status as AssignmentDto["status"],
+          createdById: updated.createdById,
+          createdByName: updated.createdBy?.name ?? null,
+          createdByRole: updated.createdBy?.role?.name ?? null,
+          attachmentName: updated.attachmentName ?? null,
+          attachmentMimeType: updated.attachmentMimeType ?? null,
+          attachmentSizeBytes: updated.attachmentSizeBytes ?? null,
+          hasAttachment: true,
+          submissionCount: updated._count.submissions,
+          mySubmission: null,
+          createdAt: updated.createdAt.toISOString(),
+          updatedAt: updated.updatedAt.toISOString(),
+        };
+
+        res.status(200).json(success({ assignment: dto }));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    "/assignments/:id/attachment",
+    requireAuth(),
+    attachPrincipal,
+    validate({ params: idParamSchema }),
+    async (req, res, next) => {
+      try {
+        if (!options.storage) {
+          throw new NotFoundError("Attachment storage is not configured.");
+        }
+        const principal = (req as AuthenticatedRequest).principal!;
+        const { params } = validated<{ params: z.infer<typeof idParamSchema> }>(req);
+        const assignment = await options.prisma.assignment.findUnique({ where: { id: params.id } });
+        if (!assignment || !assignment.attachmentKey || !assignment.attachmentName) {
+          throw new NotFoundError("Assignment attachment not found.");
+        }
+
+        let visible = principal.role === "admin" || assignment.createdById === principal.userId;
+        if (!visible && principal.role === "student") {
+          const studentClasses = await getStudentClassIds(options.prisma, principal.userId);
+          visible =
+            (assignment.classId !== null && studentClasses.includes(assignment.classId)) ||
+            (assignment.sectionId !== null && principal.sectionIds.includes(assignment.sectionId));
+        } else if (!visible && principal.role === "cr") {
+          const crClasses = await getCrClassIds(options.prisma, principal.userId);
+          visible = assignment.classId !== null && crClasses.includes(assignment.classId);
+        } else if (!visible && principal.role === "teacher") {
+          const teacherClasses = await getTeacherClassIds(options.prisma, principal.userId);
+          visible =
+            (assignment.classId !== null && teacherClasses.includes(assignment.classId)) ||
+            principal.branchIds.includes(assignment.branchId);
+        }
+        if (!visible) {
+          throw new NotFoundError("Assignment attachment not found.");
+        }
+
+        const requestedMode = req.query?.["mode"] === "inline" ? "inline" : "attachment";
+        const mimeType = assignment.attachmentMimeType || "application/octet-stream";
+        const disposition =
+          requestedMode === "inline" && INLINE_SAFE_MIMES.has(mimeType) ? "inline" : "attachment";
+
+        const stream = await options.storage.adapter.read("permanent", assignment.attachmentKey);
+        res.setHeader("Content-Type", mimeType);
+        res.setHeader(
+          "Content-Disposition",
+          encodeContentDisposition(disposition, assignment.attachmentName),
+        );
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-site");
+        res.setHeader("Cache-Control", "private, no-store, max-age=0");
+        if (disposition === "inline") {
+          res.removeHeader("X-Frame-Options");
+          res.setHeader(
+            "Content-Security-Policy",
+            `sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self' ${webOriginOrigin}`,
+          );
+        } else {
+          res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+        }
+        stream.pipe(res);
       } catch (err) {
         next(err);
       }
@@ -373,6 +606,12 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
             ));
         if (!allowed) {
           throw new ForbiddenError("You are not authorized to delete this assignment.");
+        }
+
+        if (options.storage && existing.attachmentKey) {
+          await options.storage.adapter
+            .delete("permanent", existing.attachmentKey)
+            .catch(() => undefined);
         }
 
         await options.prisma.assignment.delete({ where: { id: existing.id } });

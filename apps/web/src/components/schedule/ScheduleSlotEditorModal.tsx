@@ -116,7 +116,7 @@ export function ScheduleSlotEditorModal({
               <input
                 type="text"
                 className="input sc-input"
-                placeholder="Class & Semester (e.g. AIML · Sem 3 (2026))"
+                placeholder="Class & Sem (e.g. AIML · Sem 3)"
                 value={editTeacher}
                 onChange={(e) => onChangeTeacher(e.target.value)}
                 required

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ChevronDown } from "lucide-react";
+import { Bell, ChevronDown, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -17,6 +17,11 @@ import {
 import { apiBaseUrl } from "../lib/api/client";
 import { EnsureQueryProvider, queryKeys } from "../lib/query-client";
 import { resolveNotificationHref } from "../lib/notification-nav";
+import {
+  AiAssistantModal,
+  openAiAssistant,
+  type AiAssistantOpenDetail,
+} from "./ai/AiAssistantModal";
 import { CosmicDotCanvas } from "./CosmicDotCanvas";
 import { LiquidGlassBottomNav } from "./LiquidGlassBottomNav";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -73,7 +78,25 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiMode, setAiMode] = useState<"general" | "assignment_builder">("general");
+  const [aiClassId, setAiClassId] = useState<string | undefined>(undefined);
+  const [aiStarter, setAiStarter] = useState<string | undefined>(undefined);
   const appLayoutRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onOpenAi = (evt: Event) => {
+      const detail = (evt as CustomEvent<AiAssistantOpenDetail>).detail ?? {};
+      setAiMode(detail.mode ?? "general");
+      setAiClassId(detail.classId);
+      setAiStarter(detail.starterPrompt);
+      setNotifMenuOpen(false);
+      setProfileMenuOpen(false);
+      setAiOpen(true);
+    };
+    window.addEventListener("sc-ai-chat-open", onOpenAi);
+    return () => window.removeEventListener("sc-ai-chat-open", onOpenAi);
+  }, []);
   const prevRoleRef = useRef<string | null>(null);
   const lastPointerWaveMsRef = useRef(0);
 
@@ -321,7 +344,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
 
   const navItems: NavItem[] = !user
     ? [
-        { href: "/", label: "Home" },
+        { href: "/explore", label: "Explore" },
         { href: "/classes", label: "Classes" },
         { href: "/schedule", label: "Schedule" },
       ]
@@ -401,6 +424,18 @@ function AppShellInner({ children }: { children: ReactNode }) {
             {user ? (
               <>
                 <div className="row relative items-center gap-2">
+                  {!user.id.startsWith("preview-") && (
+                    <button
+                      type="button"
+                      aria-label="Open SmartCampus AI"
+                      title="SmartCampus AI"
+                      className="btn btn--secondary inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1 text-xs"
+                      onClick={() => openAiAssistant({ mode: "general" })}
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
+                      <span>AI</span>
+                    </button>
+                  )}
                   <Popover
                     open={notifMenuOpen}
                     onOpenChange={(nextOpen) => {
@@ -558,6 +593,15 @@ function AppShellInner({ children }: { children: ReactNode }) {
         <RouteTransitionStage>{children}</RouteTransitionStage>
       </main>
       <LiquidGlassBottomNav items={navItems} />
+      {user && !user.id.startsWith("preview-") && (
+        <AiAssistantModal
+          open={aiOpen}
+          onOpenChange={setAiOpen}
+          mode={aiMode}
+          {...(aiClassId ? { classId: aiClassId } : {})}
+          {...(aiStarter ? { starterPrompt: aiStarter } : {})}
+        />
+      )}
     </div>
   );
 }

@@ -30,6 +30,7 @@ import { createAdminAiRouter } from "./routes/admin-ai.js";
 import { createAdminJobsRouter } from "./routes/admin-jobs.js";
 import { createAdminWhatsAppRouter } from "./routes/admin-whatsapp.js";
 import { createAdminRouter } from "./routes/admin.js";
+import { createAiAssistantRouter } from "./routes/ai-assistant.js";
 import { createApprovalsRouter } from "./routes/approvals.js";
 import { createAssignmentsRouter } from "./routes/assignments.js";
 import { createClassesRouter } from "./routes/classes.js";
@@ -232,6 +233,14 @@ function main(): void {
     prisma,
     webOrigin: config.api.webOrigin,
     pushAdapter,
+    storage: storageService,
+    maxUploadBytes: config.storage.maxUploadBytes,
+  });
+  const aiAssistantRouter = createAiAssistantRouter({
+    prisma,
+    webOrigin: config.api.webOrigin,
+    aiRouter,
+    pushAdapter,
   });
   const eventsRouter = createEventsRouter({
     prisma,
@@ -300,6 +309,7 @@ function main(): void {
       adminWhatsAppRouter,
       academicRouter,
       assignmentsRouter,
+      aiAssistantRouter,
       timetableRouter,
       filesRouter,
       libraryRouter,

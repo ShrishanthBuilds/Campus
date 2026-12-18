@@ -57,14 +57,14 @@ export const DEMO_NOTES = [
     title: "SQL Joins & B+ Tree Indexing Lab Sheet",
     subject: "Database Management Systems",
     category: "assignment",
-    summary: "10 hands-on query optimization exercises for Semester 5.",
+    summary: "10 hands-on query optimization exercises for Sem 5.",
   },
 ] as const;
 
 export const DEMO_EVENTS = [
   {
     id: "demo-ev-1",
-    title: "Mid-Semester Practical Examination",
+    title: "Mid-Sem Practical Examination",
     type: "exam",
     startsAt: "2026-12-10T09:30:00Z",
     location: "CSE Lab Block B",

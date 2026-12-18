@@ -21,6 +21,7 @@ import {
 } from "../../lib/api";
 import { useParallax } from "../../lib/useParallax";
 import { useContainerReveal } from "../../lib/useReveal";
+import { formatSemLabel, parseSemesterNumber } from "../../lib/semester";
 
 function resizeImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -80,7 +81,9 @@ export default function ProfilePage() {
   const [collegeId, setCollegeId] = useState("");
   const [branchId, setBranchId] = useState("");
   const [semesterId, setSemesterId] = useState("");
+  const [academicCustomSemNum, setAcademicCustomSemNum] = useState("13");
   const [sectionId, setSectionId] = useState("");
+  const [academicCustomSection, setAcademicCustomSection] = useState("");
   const [rollNumber, setRollNumber] = useState("");
 
   // Teacher teaching preferences (Subjects You Teach & taught classes)
@@ -390,12 +393,41 @@ export default function ProfilePage() {
 
   async function handleSaveAcademic() {
     if (!detail?.locks.canEditAcademic) return;
+    let resolvedSemesterId: string | undefined = semesterId || undefined;
+    let resolvedSemesterNumber: number | undefined;
+    if (semesterId.startsWith("__num__:")) {
+      resolvedSemesterNumber = Number(semesterId.slice("__num__:".length));
+      resolvedSemesterId = undefined;
+    } else if (semesterId === "__custom__") {
+      const parsed = Number.parseInt(academicCustomSemNum.trim(), 10);
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 99) {
+        setError("Enter a valid custom sem number between 1 and 99.");
+        return;
+      }
+      resolvedSemesterNumber = parsed;
+      resolvedSemesterId = undefined;
+    }
+
+    let resolvedSectionId: string | undefined = sectionId || undefined;
+    let resolvedSectionName: string | undefined;
+    if (sectionId.startsWith("__sec__:")) {
+      resolvedSectionName = sectionId.slice("__sec__:".length);
+      resolvedSectionId = undefined;
+    } else if (sectionId === "__custom_section__") {
+      if (!academicCustomSection.trim()) {
+        setError("Enter a custom section name (e.g. C, D, AIML-A).");
+        return;
+      }
+      resolvedSectionName = academicCustomSection.trim();
+      resolvedSectionId = undefined;
+    }
+
     if (
       !universityId ||
       !collegeId ||
       !branchId ||
-      !semesterId ||
-      !sectionId ||
+      (!resolvedSemesterId && !resolvedSemesterNumber) ||
+      (!resolvedSectionId && !resolvedSectionName) ||
       !rollNumber.trim()
     ) {
       setError("Please complete all academic fields before saving.");
@@ -410,8 +442,10 @@ export default function ProfilePage() {
         universityId,
         collegeId,
         branchId,
-        semesterId,
-        sectionId,
+        ...(resolvedSemesterId ? { semesterId: resolvedSemesterId } : {}),
+        ...(resolvedSemesterNumber ? { semesterNumber: resolvedSemesterNumber } : {}),
+        ...(resolvedSectionId ? { sectionId: resolvedSectionId } : {}),
+        ...(resolvedSectionName ? { sectionName: resolvedSectionName } : {}),
         rollNumber: rollNumber.trim(),
       },
     });
@@ -786,7 +820,7 @@ export default function ProfilePage() {
                 </label>
 
                 <label className="stack" style={{ gap: "0.3rem" }}>
-                  <span>Semester</span>
+                  <span>Sem</span>
                   <select
                     className="input"
                     value={customSemMode ? "__custom__" : semesterLabel}
@@ -815,8 +849,8 @@ export default function ProfilePage() {
                       max={99}
                       step={1}
                       className="input"
-                      aria-label="Custom semester number"
-                      placeholder="Enter semester # (e.g. 13)"
+                      aria-label="Custom sem number"
+                      placeholder="Enter sem # (e.g. 13)"
                       value={customSemInput}
                       onChange={(e) => {
                         setCustomSemInput(e.target.value);
@@ -1508,22 +1542,54 @@ export default function ProfilePage() {
             </label>
 
             <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Semester</span>
+              <span>Sem</span>
               <select
                 className="input"
                 value={semesterId}
                 onChange={(e) => {
-                  setSemesterId(e.target.value);
-                  setSectionId("");
+                  const val = e.target.value;
+                  setSemesterId(val);
+                  if (val === "__custom__" || val.startsWith("__num__:")) {
+                    setSectionId("__sec__:A");
+                  } else {
+                    setSectionId("");
+                  }
                 }}
               >
-                <option value="">Select semester</option>
-                {filteredSemesters.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
+                <option value="">Select sem</option>
+                {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => {
+                  const match = filteredSemesters.find((s) => parseSemesterNumber(s) === num);
+                  return (
+                    <option key={`profile-sem-${num}`} value={match ? match.id : `__num__:${num}`}>
+                      {match ? formatSemLabel(match.name) : `Sem ${num}`}
+                    </option>
+                  );
+                })}
+                {filteredSemesters
+                  .filter((s) => {
+                    const n = parseSemesterNumber(s);
+                    return n === null || n < 1 || n > 12;
+                  })
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {formatSemLabel(s.name)}
+                    </option>
+                  ))}
+                <option value="__custom__">Custom sem…</option>
               </select>
+              {semesterId === "__custom__" && (
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  step={1}
+                  className="input"
+                  aria-label="Academic custom sem number"
+                  placeholder="Enter sem # (e.g. 13)"
+                  value={academicCustomSemNum}
+                  onChange={(e) => setAcademicCustomSemNum(e.target.value)}
+                />
+              )}
             </label>
 
             <label className="stack" style={{ gap: "0.3rem" }}>
@@ -1539,7 +1605,26 @@ export default function ProfilePage() {
                     {sec.name}
                   </option>
                 ))}
+                {semesterId && filteredSections.length === 0 && (
+                  <>
+                    <option value="__sec__:A">A</option>
+                    <option value="__sec__:B">B</option>
+                    <option value="__sec__:C">C</option>
+                  </>
+                )}
+                <option value="__custom_section__">Custom section…</option>
               </select>
+              {sectionId === "__custom_section__" && (
+                <input
+                  type="text"
+                  maxLength={20}
+                  className="input"
+                  aria-label="Academic custom section name"
+                  placeholder="Enter section (e.g. C, D, AIML-A)"
+                  value={academicCustomSection}
+                  onChange={(e) => setAcademicCustomSection(e.target.value)}
+                />
+              )}
             </label>
 
             <label className="stack" style={{ gap: "0.3rem" }}>
