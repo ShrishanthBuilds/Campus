@@ -356,10 +356,10 @@ export function ClassScheduleGrid({
             <label className="btn sc-btn-primary" style={{ cursor: "pointer" }}>
               {uploading
                 ? uploadStage?.stage === "ai_thinking"
-                  ? "AI is thinking…"
+                  ? "Analyzing data…"
                   : uploadStage?.stage === "parsing"
-                    ? "Parsing schedule…"
-                    : "Reading file…"
+                    ? "Sorting schedule…"
+                    : "Reading data…"
                 : "Upload Schedule Photo / File"}
               <input
                 type="file"
@@ -392,160 +392,175 @@ export function ClassScheduleGrid({
           }}
         >
           <span className="sc-btn-spinner" aria-hidden="true" />
-          <strong>{uploadStage?.label ?? "Reading uploaded schedule…"}</strong>
+          <strong>{uploadStage?.label ?? "Reading data…"}</strong>
         </div>
       )}
 
-      {editorOpen && canModify && (() => {
-        const editorModal = (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={editingIndex !== null ? "Edit Period" : "Add Class Period"}
-            style={{
-              position: "fixed",
-              inset: 0,
-              background: "rgba(5, 8, 22, 0.72)",
-              backdropFilter: "blur(6px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 10000,
-              padding: "16px",
-            }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setEditorOpen(false);
-                setEditingIndex(null);
-              }
-            }}
-          >
-            <form
-              className="card stack sc-enter"
-              style={{ width: "100%", maxWidth: "700px", maxHeight: "90vh", overflowY: "auto", gap: "10px", padding: "16px" }}
-              onSubmit={(e) => void handleSubmit(e)}
+      {editorOpen &&
+        canModify &&
+        (() => {
+          const editorModal = (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={editingIndex !== null ? "Edit Period" : "Add Class Period"}
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(5, 8, 22, 0.72)",
+                backdropFilter: "blur(6px)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 10000,
+                padding: "16px",
+              }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setEditorOpen(false);
+                  setEditingIndex(null);
+                }
+              }}
             >
-              <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                <strong>
-                  {editingIndex !== null ? "Edit Period" : "Add Class Period"} · {slotDay} · {slotTime}
-                </strong>
-                <button
-                  type="button"
-                  className="btn btn--secondary"
-                  onClick={() => {
-                    setEditorOpen(false);
-                    setEditingIndex(null);
-                  }}
+              <form
+                className="card stack sc-enter"
+                style={{
+                  width: "100%",
+                  maxWidth: "700px",
+                  maxHeight: "90vh",
+                  overflowY: "auto",
+                  gap: "10px",
+                  padding: "16px",
+                }}
+                onSubmit={(e) => void handleSubmit(e)}
+              >
+                <div
+                  className="row"
+                  style={{ justifyContent: "space-between", alignItems: "center" }}
                 >
-                  Cancel
-                </button>
-              </div>
-
-              <div className="grid-2">
-                <label className="sc-field">
-                  <span className="sc-field__label">Day</span>
-                  <select
-                    className="select sc-input"
-                    value={slotDay}
-                    onChange={(e) => setSlotDay(e.target.value)}
-                  >
-                    {SCHEDULE_DAYS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="sc-field">
-                  <span className="sc-field__label">Time Slot</span>
-                  <div className="row" style={{ gap: "6px", flexWrap: "nowrap" }}>
-                    <input
-                      type="time"
-                      aria-label="Period start time"
-                      className="input sc-input"
-                      style={{ minWidth: 0, flex: 1 }}
-                      value={slotRange ? minsToInputTime(slotRange[0]) : "09:00"}
-                      onChange={(e) => {
-                        const endStr = slotRange ? minsToInputTime(slotRange[1]) : "10:00";
-                        setSlotTime(`${e.target.value}-${endStr}`);
-                      }}
-                    />
-                    <input
-                      type="time"
-                      aria-label="Period end time"
-                      className="input sc-input"
-                      style={{ minWidth: 0, flex: 1 }}
-                      value={slotRange ? minsToInputTime(slotRange[1]) : "10:00"}
-                      onChange={(e) => {
-                        const startStr = slotRange ? minsToInputTime(slotRange[0]) : "09:00";
-                        setSlotTime(`${startStr}-${e.target.value}`);
-                      }}
-                    />
-                    <input
-                      type="text"
-                      className="input sc-input"
-                      style={{ minWidth: 0, flex: 1.15 }}
-                      placeholder="09:00-10:00"
-                      value={slotTime}
-                      onChange={(e) => setSlotTime(e.target.value)}
-                      required
-                    />
-                  </div>
-                </label>
-                <label className="sc-field">
-                  <span className="sc-field__label">Subject</span>
-                  <input
-                    type="text"
-                    className="input sc-input"
-                    placeholder="Subject name & code (e.g. Machine Learning AI301)"
-                    value={slotSubject}
-                    onChange={(e) => setSlotSubject(e.target.value)}
-                    required
-                  />
-                </label>
-                <label className="sc-field">
-                  <span className="sc-field__label">Teacher &amp; Room (optional)</span>
-                  <div className="row" style={{ gap: "6px", flexWrap: "nowrap" }}>
-                    <input
-                      type="text"
-                      className="input sc-input"
-                      style={{ minWidth: 0, flex: 1 }}
-                      placeholder="Teacher name"
-                      value={slotTeacher}
-                      onChange={(e) => setSlotTeacher(e.target.value)}
-                    />
-                    <input
-                      type="text"
-                      className="input sc-input"
-                      style={{ minWidth: 0, flex: 1 }}
-                      placeholder="Room / Lab"
-                      value={slotRoom}
-                      onChange={(e) => setSlotRoom(e.target.value)}
-                    />
-                  </div>
-                </label>
-              </div>
-
-              <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
-                {editingIndex !== null && (
+                  <strong>
+                    {editingIndex !== null ? "Edit Period" : "Add Class Period"} · {slotDay} ·{" "}
+                    {slotTime}
+                  </strong>
                   <button
                     type="button"
-                    className="btn btn--danger"
-                    disabled={saving}
-                    onClick={() => void handleRemove()}
+                    className="btn btn--secondary"
+                    onClick={() => {
+                      setEditorOpen(false);
+                      setEditingIndex(null);
+                    }}
                   >
-                    Remove Class
+                    Cancel
                   </button>
-                )}
-                <button type="submit" className="btn sc-btn-primary" disabled={saving}>
-                  {saving ? "Saving…" : "Save Class"}
-                </button>
-              </div>
-            </form>
-          </div>
-        );
-        return typeof document !== "undefined" ? createPortal(editorModal, document.body) : editorModal;
-      })()}
+                </div>
+
+                <div className="grid-2">
+                  <label className="sc-field">
+                    <span className="sc-field__label">Day</span>
+                    <select
+                      className="select sc-input"
+                      value={slotDay}
+                      onChange={(e) => setSlotDay(e.target.value)}
+                    >
+                      {SCHEDULE_DAYS.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="sc-field">
+                    <span className="sc-field__label">Time Slot</span>
+                    <div className="row" style={{ gap: "6px", flexWrap: "nowrap" }}>
+                      <input
+                        type="time"
+                        aria-label="Period start time"
+                        className="input sc-input"
+                        style={{ minWidth: 0, flex: 1 }}
+                        value={slotRange ? minsToInputTime(slotRange[0]) : "09:00"}
+                        onChange={(e) => {
+                          const endStr = slotRange ? minsToInputTime(slotRange[1]) : "10:00";
+                          setSlotTime(`${e.target.value}-${endStr}`);
+                        }}
+                      />
+                      <input
+                        type="time"
+                        aria-label="Period end time"
+                        className="input sc-input"
+                        style={{ minWidth: 0, flex: 1 }}
+                        value={slotRange ? minsToInputTime(slotRange[1]) : "10:00"}
+                        onChange={(e) => {
+                          const startStr = slotRange ? minsToInputTime(slotRange[0]) : "09:00";
+                          setSlotTime(`${startStr}-${e.target.value}`);
+                        }}
+                      />
+                      <input
+                        type="text"
+                        className="input sc-input"
+                        style={{ minWidth: 0, flex: 1.15 }}
+                        placeholder="09:00-10:00"
+                        value={slotTime}
+                        onChange={(e) => setSlotTime(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </label>
+                  <label className="sc-field">
+                    <span className="sc-field__label">Subject</span>
+                    <input
+                      type="text"
+                      className="input sc-input"
+                      placeholder="Subject name & code (e.g. Machine Learning AI301)"
+                      value={slotSubject}
+                      onChange={(e) => setSlotSubject(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="sc-field">
+                    <span className="sc-field__label">Teacher &amp; Room (optional)</span>
+                    <div className="row" style={{ gap: "6px", flexWrap: "nowrap" }}>
+                      <input
+                        type="text"
+                        className="input sc-input"
+                        style={{ minWidth: 0, flex: 1 }}
+                        placeholder="Teacher name"
+                        value={slotTeacher}
+                        onChange={(e) => setSlotTeacher(e.target.value)}
+                      />
+                      <input
+                        type="text"
+                        className="input sc-input"
+                        style={{ minWidth: 0, flex: 1 }}
+                        placeholder="Room / Lab"
+                        value={slotRoom}
+                        onChange={(e) => setSlotRoom(e.target.value)}
+                      />
+                    </div>
+                  </label>
+                </div>
+
+                <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+                  {editingIndex !== null && (
+                    <button
+                      type="button"
+                      className="btn btn--danger"
+                      disabled={saving}
+                      onClick={() => void handleRemove()}
+                    >
+                      Remove Class
+                    </button>
+                  )}
+                  <button type="submit" className="btn sc-btn-primary" disabled={saving}>
+                    {saving ? "Saving…" : "Save Class"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+          return typeof document !== "undefined"
+            ? createPortal(editorModal, document.body)
+            : editorModal;
+        })()}
 
       <div style={{ overflowX: "auto" }}>
         <table

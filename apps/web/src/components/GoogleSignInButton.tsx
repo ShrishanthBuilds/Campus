@@ -43,12 +43,13 @@ export function GoogleSignInButton({
         setPending(false);
         return;
       }
-      setGoogleUrl(result.url);
+      const targetStartUrl = result.startUrl || result.url;
+      setGoogleUrl(targetStartUrl);
       redirectTimerRef.current = window.setTimeout(() => {
         redirectTimerRef.current = null;
         setPending(false);
-        window.location.assign(result.url);
-      }, 450);
+        window.location.assign(targetStartUrl);
+      }, 250);
     } catch {
       setErrorMsg("Unable to start Google Sign-In. Use Email/Password or Frontend Preview below.");
       setPending(false);

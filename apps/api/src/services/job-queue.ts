@@ -25,6 +25,10 @@ export interface FileIngestionJobPayload {
   readonly base64Bytes: string;
   readonly branchId?: string;
   readonly classId?: string;
+  readonly skipAiAnalysis?: boolean;
+  readonly moduleName?: string;
+  readonly generatedName?: string;
+  readonly category?: string;
   readonly ipAddress?: string;
 }
 
@@ -168,7 +172,11 @@ export class JobQueueService {
                   bytes,
                 },
                 {
+                  ...(d.skipAiAnalysis ? { skipAiAnalysis: true } : {}),
                   ...(d.branchId ? { branchId: d.branchId } : {}),
+                  ...(d.moduleName ? { moduleName: d.moduleName } : {}),
+                  ...(d.generatedName ? { generatedName: d.generatedName } : {}),
+                  ...(d.category ? { category: d.category } : {}),
                   ...(d.ipAddress ? { ipAddress: d.ipAddress } : {}),
                 },
               );

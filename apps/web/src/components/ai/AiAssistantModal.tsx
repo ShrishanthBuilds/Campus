@@ -230,7 +230,7 @@ export function AiAssistantModal({
           {busy && (
             <div className="muted row items-center gap-2 text-xs">
               <span className="sc-btn-spinner" aria-hidden="true" />
-              Thinking…
+              Analyzing…
             </div>
           )}
         </div>
@@ -256,7 +256,7 @@ export function AiAssistantModal({
             className="btn sc-btn-primary shrink-0"
             disabled={busy || blocked || !input.trim()}
           >
-            {busy ? "Thinking…" : "Send"}
+            {busy ? "Analyzing…" : "Send"}
           </button>
         </form>
       </DialogContent>

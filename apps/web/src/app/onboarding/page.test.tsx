@@ -3,13 +3,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OnboardingPage from "./page";
 
+const mockPush = vi.fn();
+const mockReplace = vi.fn();
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 
 describe("OnboardingPage college/branch/semester/section selection", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    mockPush.mockClear();
+    mockReplace.mockClear();
   });
 
   afterEach(() => {
@@ -183,6 +188,84 @@ describe("OnboardingPage college/branch/semester/section selection", () => {
       sectionId: "sec-b",
       rollNumber: "1RV22AE010",
     });
+    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(screen.queryByText(/Account Setup Status/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Verification:/i)).not.toBeInTheDocument();
+  });
+
+  it("redirects completed users directly to home without showing Account Setup Status", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              data: {
+                user: {
+                  id: "u3",
+                  email: "done@example.com",
+                  name: "Done Student",
+                  role: "student",
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/onboarding/catalog")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              data: { universities: [], colleges: [], branches: [], semesters: [], sections: [] },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/students/registration-status")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              data: {
+                profile: {
+                  id: "p3",
+                  userId: "u3",
+                  universityId: "univ-1",
+                  collegeId: "col-a",
+                  branchId: "br-a",
+                  rollNumber: "1VJ25AI024",
+                },
+                enrollment: {
+                  id: "e3",
+                  studentId: "u3",
+                  sectionId: "sec-a",
+                  status: "active",
+                  verificationStatus: "pending",
+                  verifiedAt: null,
+                  rejectionReason: null,
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/teachers/access-status")) {
+          return new Response(JSON.stringify({ ok: true, data: { approvals: [] } }), {
+            status: 200,
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, data: {} }), { status: 200 });
+      }),
+    );
+
+    render(<OnboardingPage />);
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith("/");
+    });
+    expect(screen.queryByText(/Account Setup Status/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Verification: pending/i)).not.toBeInTheDocument();
   });
 
   it("allows students to enter a custom section during onboarding", async () => {

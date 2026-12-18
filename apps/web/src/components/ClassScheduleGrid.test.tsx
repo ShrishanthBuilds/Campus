@@ -53,22 +53,22 @@ describe("ClassScheduleGrid", () => {
     expect(screen.getByRole("button", { name: "Remove Class" })).toBeInTheDocument();
   });
 
-  it("shows AI is thinking only during ai_thinking stage, not during file reading or OCR", () => {
+  it("shows Analyzing data during ai_thinking stage without OCR/thinking jargon", () => {
     const { rerender } = render(
       <ClassScheduleGrid
         classNameTitle="III SEM"
         entries={[]}
         canModify
         uploading
-        uploadStage={{ stage: "reading", label: 'Reading & running OCR on "schedule.png"…' }}
+        uploadStage={{ stage: "reading", label: "Reading data…" }}
         saving={false}
         onUploadFile={vi.fn()}
         onSaveEntries={vi.fn().mockResolvedValue(true)}
       />,
     );
 
-    expect(screen.getByText("Reading file…")).toBeInTheDocument();
-    expect(screen.queryByText(/AI is thinking/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Reading data…").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/AI is thinking|running OCR/i)).not.toBeInTheDocument();
 
     rerender(
       <ClassScheduleGrid
@@ -76,15 +76,16 @@ describe("ClassScheduleGrid", () => {
         entries={[]}
         canModify
         uploading
-        uploadStage={{ stage: "ai_thinking", label: "AI is thinking… analyzing schedule periods" }}
+        uploadStage={{ stage: "ai_thinking", label: "Analyzing & sorting schedule data…" }}
         saving={false}
         onUploadFile={vi.fn()}
         onSaveEntries={vi.fn().mockResolvedValue(true)}
       />,
     );
 
-    expect(screen.getByText("AI is thinking…")).toBeInTheDocument();
-    expect(screen.getByText("AI is thinking… analyzing schedule periods")).toBeInTheDocument();
+    expect(screen.getByText("Analyzing data…")).toBeInTheDocument();
+    expect(screen.getByText("Analyzing & sorting schedule data…")).toBeInTheDocument();
+    expect(screen.queryByText(/AI is thinking/i)).not.toBeInTheDocument();
   });
 
   it("renders multi-period spans cleanly and lets users edit row timings", async () => {

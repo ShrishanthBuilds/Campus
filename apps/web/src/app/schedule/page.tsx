@@ -450,7 +450,7 @@ function SchedulePageContent() {
     setUploadedFileName(file.name);
     setMatchError(null);
     setNotice(null);
-    setAiThinkingLabel(`Reading "${file.name}"…`);
+    setAiThinkingLabel("Reading data…");
     try {
       const res =
         isCr && crClass
@@ -520,7 +520,7 @@ function SchedulePageContent() {
     if (!user) return;
     setMatchError(null);
     setNotice(null);
-    setAiThinkingLabel("Comparing your joined class schedules…");
+    setAiThinkingLabel("Analyzing & sorting schedule data…");
     const currentEntries = Object.entries(grid).map(([slotKey, cell]) => {
       const [day = "", timeSlot = ""] = slotKey.split("|");
       return {
@@ -600,7 +600,7 @@ function SchedulePageContent() {
     }
     setMatchError(null);
     setNotice(null);
-    setAiThinkingLabel("Loading joined class schedules…");
+    setAiThinkingLabel("Reading data…");
     const currentEntries = Object.entries(grid).map(([slotKey, cell]) => {
       const [day = "", timeSlot = ""] = slotKey.split("|");
       return {

@@ -44,10 +44,24 @@ export const startQuerySchema = z.object({
 });
 
 export const callbackQuerySchema = z.object({
-  code: z.string().min(1),
-  state: z.string().min(1),
+  code: z.string().min(1).optional(),
+  state: z.string().min(1).optional(),
+  error: z.string().min(1).max(100).optional(),
   format: z.enum(["redirect", "json"]).optional(),
 });
+
+/**
+ * Derive the public browser-facing OAuth start URL that shares the exact same
+ * origin and path prefix as `googleRedirectUri` so the state cookie is always
+ * written on the callback host (e.g. `/auth/google/start` or `/api/backend/auth/google/start`).
+ */
+export function deriveWebStartUrl(googleRedirectUri: string): string {
+  const redirectUrl = new URL(googleRedirectUri);
+  const startPath = redirectUrl.pathname.endsWith("/callback")
+    ? `${redirectUrl.pathname.slice(0, -"/callback".length)}/start`
+    : "/auth/google/start";
+  return `${redirectUrl.origin}${startPath}?surface=web`;
+}
 
 export const mobileAuthBodySchema = z.union([
   z.object({
@@ -282,6 +296,13 @@ export async function signInWithVerifiedGoogleIdentity(
       whatsappAccount,
     },
   };
+}
+
+export function mapOAuthErrorToReason(err: unknown): string {
+  if (err instanceof OAuthProviderError) {
+    return err.reason;
+  }
+  return "provider_error";
 }
 
 export function mapOAuthError(err: unknown): never {

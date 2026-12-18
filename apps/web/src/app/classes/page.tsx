@@ -5,7 +5,6 @@ import { Suspense, useEffect, useMemo, useState, type ChangeEvent } from "react"
 import { useRouter, useSearchParams } from "next/navigation";
 import type {
   AcademicCatalogPayload,
-  AssignmentDto,
   AuthenticatedUser,
   ClassMessageDto,
   ClassRoomDto,
@@ -14,7 +13,6 @@ import type {
 } from "@smartcampus/contracts";
 import { extractScheduleSubjectsFromEntries } from "./classes-subject-helpers";
 import {
-  fetchAssignments,
   fetchClasses,
   fetchClassMessages,
   fetchCurrentUser,
@@ -49,23 +47,14 @@ import { ClassNotesPanel } from "../../components/classes/ClassNotesPanel";
 import { ClassEventsPanel } from "../../components/classes/ClassEventsPanel";
 import { ClassInviteQrModal } from "../../components/classes/ClassInviteQrModal";
 import { ClassSettingsModal } from "../../components/classes/ClassSettingsModal";
-import { ClassroomEnvironment } from "../../components/classes/ClassroomEnvironment";
-import { openAiAssistant } from "../../components/ai/AiAssistantModal";
 
-type ClassWorkspaceTab = "room" | "chat" | "notes" | "schedule" | "events" | "assignments";
+type ClassWorkspaceTab = "chat" | "notes" | "schedule" | "events" | "assignments";
 
 function parseWorkspaceTab(raw: string | null): ClassWorkspaceTab {
-  if (
-    raw === "room" ||
-    raw === "chat" ||
-    raw === "notes" ||
-    raw === "events" ||
-    raw === "assignments" ||
-    raw === "schedule"
-  ) {
+  if (raw === "notes" || raw === "events" || raw === "assignments" || raw === "schedule") {
     return raw;
   }
-  return raw === "timetable" ? "schedule" : "room";
+  return raw === "timetable" ? "schedule" : "chat";
 }
 
 function ClassesWorkspaceContent() {
@@ -203,7 +192,7 @@ function ClassesWorkspaceContent() {
 
   const notesQuery = useQuery({
     queryKey: queryKeys.classNotes(selectedClass?.id ?? ""),
-    enabled: Boolean(selectedClass && (activeTab === "room" || activeTab === "notes")),
+    enabled: Boolean(selectedClass && activeTab === "notes"),
     queryFn: async (): Promise<LibraryResourceDto[]> => {
       const res = await fetchLibraryResources({
         ...(selectedClass?.branchId ? { branchId: selectedClass.branchId } : {}),
@@ -215,7 +204,7 @@ function ClassesWorkspaceContent() {
 
   const eventsQuery = useQuery({
     queryKey: queryKeys.classEvents(selectedClass?.id ?? ""),
-    enabled: Boolean(selectedClass && (activeTab === "room" || activeTab === "events")),
+    enabled: Boolean(selectedClass && activeTab === "events"),
     queryFn: async (): Promise<EventDto[]> => {
       const res = await fetchEvents({
         ...(selectedClass?.branchId ? { branchId: selectedClass.branchId } : {}),
@@ -226,16 +215,6 @@ function ClassesWorkspaceContent() {
         (e) =>
           e.classId === selectedClass!.id || (!e.classId && e.branchId === selectedClass!.branchId),
       );
-    },
-  });
-
-  const roomAssignmentsQuery = useQuery({
-    queryKey: ["sc-room-assignments", selectedClass?.id ?? ""],
-    enabled: Boolean(selectedClass && activeTab === "room"),
-    queryFn: async (): Promise<AssignmentDto[]> => {
-      const res = await fetchAssignments();
-      if (!res.ok) return [];
-      return res.data.assignments.filter((a) => a.classId === selectedClass!.id);
     },
   });
 
@@ -299,7 +278,7 @@ function ClassesWorkspaceContent() {
     if (!file || !selectedClass) return;
     setError(null);
     setNotice(null);
-    setUploadStage({ stage: "reading", label: `Reading "${file.name}"…` });
+    setUploadStage({ stage: "reading", label: "Reading data…" });
     setUploadingTimetable(true);
     const res = await uploadClassTimetableFile(selectedClass.id, file, {
       previewOnly: true,
@@ -416,7 +395,7 @@ function ClassesWorkspaceContent() {
         onCloseJoin={() => setShowJoinModal(false)}
         onSelectClass={(cls) => {
           setSelectedClassId(cls.id);
-          setActiveTab("room");
+          setActiveTab("chat");
           setNotice(null);
           setError(null);
           router.replace(`/classes?classId=${encodeURIComponent(cls.id)}`, { scroll: false });
@@ -441,7 +420,6 @@ function ClassesWorkspaceContent() {
 
   const leftNavButtons: ReadonlyArray<{ id: ClassWorkspaceTab; label: string; subtitle: string }> =
     [
-      { id: "room", label: "Classroom", subtitle: "Live room" },
       { id: "notes", label: "Notes", subtitle: `${selectedClass.fileCount ?? 0} files` },
       {
         id: "schedule",
@@ -597,7 +575,12 @@ function ClassesWorkspaceContent() {
           <button
             type="button"
             className={`btn ${activeTab === "chat" ? "sc-btn-primary" : "btn--ghost"}`}
-            style={{ justifyContent: "flex-start", width: "100%", padding: "8px 10px", fontSize: "0.84rem" }}
+            style={{
+              justifyContent: "flex-start",
+              width: "100%",
+              padding: "8px 10px",
+              fontSize: "0.84rem",
+            }}
             onClick={() => setActiveTab("chat")}
           >
             💬 Class Chat
@@ -616,22 +599,7 @@ function ClassesWorkspaceContent() {
             padding: "14px 16px",
           }}
         >
-          {activeTab === "room" ? (
-            <ClassroomEnvironment
-              selectedClass={selectedClass}
-              currentUserId={user.id}
-              currentUserName={user.name}
-              currentUserRole={user.role}
-              notes={notesQuery.data ?? []}
-              events={eventsQuery.data ?? []}
-              assignments={roomAssignmentsQuery.data ?? []}
-              messages={messagesQuery.data?.messages ?? []}
-              onNavigateTab={(tab) => setActiveTab(tab)}
-              onOpenAiAssistant={() =>
-                openAiAssistant({ mode: "general", classId: selectedClass.id })
-              }
-            />
-          ) : activeTab === "chat" ? (
+          {activeTab === "chat" ? (
             <ClassChatPanel
               selectedClass={selectedClass}
               currentUserId={user.id}

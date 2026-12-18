@@ -1,24 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Bell,
   BookOpen,
   Calendar,
+  CheckCircle2,
   ClipboardList,
   GraduationCap,
   ShieldCheck,
   Sparkles,
-  Zap,
 } from "lucide-react";
 
 export interface MindMapBranch {
   readonly id: string;
   readonly title: string;
+  readonly beginnerHint: string;
   readonly summary: string;
-  readonly buttonPrompt: string;
   readonly goalTitle: string;
   readonly goalRoute: string;
   readonly goalDescription: string;
@@ -30,125 +30,123 @@ export interface MindMapBranch {
 
 export const EXPLORE_MINDMAP_BRANCHES: readonly MindMapBranch[] = [
   {
-    id: "classroom",
-    title: "Classroom Environment",
-    summary:
-      "Smartboard with active lecture timer, Teacher Podium, CR Desk, Student Seating Desks, and live Class Chat.",
-    buttonPrompt: "Open Live Classroom",
-    goalTitle: "Digital Class Room & Smartboard",
+    id: "classes",
+    title: "1. Classes & Chat",
+    beginnerHint: "Join your class with a code or QR",
+    summary: "Keep all classmates, teachers, CR updates, and class discussions in one place.",
+    goalTitle: "Inside Your Class Hub",
     goalRoute: "/classes",
     goalDescription:
-      "Opens the class workspace directly inside Classroom view with active period countdown, pinned board notes, faculty podium, and seated members.",
+      "You land in your joined class workspace with live chat, class schedule, notes, events, and assignments.",
     steps: [
-      "Verify class membership or teacher role",
-      "Sync real class schedule clock & pinned board items",
-      "Redirect into live /classes Classroom workspace",
+      "Enter class invite code or scan QR",
+      "Join automatically with your verified account",
+      "Start chatting & viewing class resources",
     ],
-    permissions: "Teacher · CR · Joined Students",
+    permissions: "Teachers · CRs · Enrolled Students",
     accent: "#2dd4bf",
-    glowRgba: "rgba(45, 212, 191, 0.55)",
+    glowRgba: "rgba(45, 212, 191, 0.48)",
   },
   {
     id: "schedule",
-    title: "Real Schedule & Auto Arrange",
+    title: "2. My Schedule",
+    beginnerHint: "See what class is right now or up next",
     summary:
-      "Scan timetable photos with AI, edit slot timings inline, run conflict-free Auto Arrange, and sync Home Up Next.",
-    buttonPrompt: "Auto Arrange Schedule",
-    goalTitle: "Conflict-Free Personal Schedule + Home Sync",
+      "Scan a timetable photo or combine your joined classes cleanly without overlapping times.",
+    goalTitle: "Conflict-Free Weekly Schedule + Home Sync",
     goalRoute: "/schedule",
     goalDescription:
-      "Compares your joined classes (and taught subjects for teachers), resolves batch overlaps with CSP, commits the plan, and updates Home UP NEXT.",
+      "Your personal Monday–Saturday grid saves cleanly and puts your next upcoming class right on your Home screen.",
     steps: [
-      "Load class schedules & subject assignments",
-      "Run conflict-free Auto Arrange confirmation",
-      "Commit plan & illuminate live Home schedule card",
+      "Pick classes or upload a timetable photo",
+      "Auto Arrange resolves batch clashes",
+      "Your next class appears right on Home",
     ],
-    permissions: "All Roles (scoped by class / taught subjects)",
+    permissions: "All Users (Teachers see subjects they teach)",
     accent: "#38bdf8",
-    glowRgba: "rgba(56, 189, 248, 0.55)",
+    glowRgba: "rgba(56, 189, 248, 0.48)",
   },
   {
     id: "notes",
-    title: "Notes Mind Map Library",
+    title: "3. Notes Mind Map",
+    beginnerHint: "Find notes by subject, never lost in chats",
     summary:
-      "Class-scoped subject & module mind map with << / >> stack pager, single-open accordion, Play preview, and Download.",
-    buttonPrompt: "Play Note From Stack",
-    goalTitle: "Inline Reader & Subject Mind Map",
+      "Study files are grouped visually by Subject and Module so you can read or download fast.",
+    goalTitle: "Visual Subject Tree & Instant Reader",
     goalRoute: "/notes",
     goalDescription:
-      "Expands the clicked subject branch, closes sibling branches smoothly, and previews PDFs or text in place without leaving Notes.",
+      "Click any subject branch to expand stacked notes with page-turn controls, quick preview, and download.",
     steps: [
-      "Check class-level note visibility (fail-closed)",
-      "Page through stacked notes with << / >>",
-      "Stream preview inline or secure signed download",
+      "Select a subject branch in the Mind Map",
+      "Browse stacked pages with << and >>",
+      "Open files inline or download anytime",
     ],
-    permissions: "Read: Joined Members · Upload: Teacher / CR",
+    permissions: "Read: Class Members · Upload: Teacher / CR",
     accent: "#a78bfa",
-    glowRgba: "rgba(167, 139, 250, 0.55)",
+    glowRgba: "rgba(167, 139, 250, 0.48)",
   },
   {
     id: "assignments",
-    title: "Assignments + AI Builder",
+    title: "4. Assignments & Files",
+    beginnerHint: "Track deadlines and submit work",
     summary:
-      "Give assignments with private file attachments or draft via AI, and track live student completion counts.",
-    buttonPrompt: "Make Assignment via AI",
-    goalTitle: "Prefilled Give Assignment Form",
+      "Teachers can attach task files or draft assignments with AI; students submit right inside.",
+    goalTitle: "Assignments Desk & Progress",
     goalRoute: "/classes",
     goalDescription:
-      "Opens SmartCampus AI in Assignment Builder mode, generates a structured prompt + due date, and fills Give Assignment on one click.",
+      "Teachers post tasks with private attachments and see completion counts; students open files and upload answers.",
     steps: [
-      "Launch AI Assignment Builder from Give Assignment",
-      "Click 'Use in Give Assignment' to prefill fields",
-      "Attach assignment file & notify enrolled students",
+      "Teacher drafts or attaches an assignment",
+      "Classmates get an instant reminder alert",
+      "Submit work cleanly before the deadline",
     ],
-    permissions: "Create: Teacher & CR · Submit: Students",
+    permissions: "Create: Teacher / CR · Submit: Students",
     accent: "#fb923c",
-    glowRgba: "rgba(251, 146, 60, 0.55)",
+    glowRgba: "rgba(251, 146, 60, 0.48)",
   },
   {
     id: "ai",
-    title: "Permission-Gated Campus AI",
+    title: "5. SmartCampus AI",
+    beginnerHint: "Ask questions or get help within rules",
     summary:
-      "Chat freely with Campus AI to query your classes or trigger real actions (events/assignments) bound strictly to your role.",
-    buttonPrompt: "Ask AI to Create Event",
-    goalTitle: "Authorized Event Creation or Polite Denial",
+      "Ask about classes or let Teachers & CRs ask AI to draft an assignment or create a class event.",
+    goalTitle: "Role-Safe AI Assistant",
     goalRoute: "/classes",
     goalDescription:
-      "Teachers/CRs create real events inside classes they manage with SSE student alerts; student write attempts are strictly blocked.",
+      "Students get study help & class answers; Teachers and CRs can ask AI to create events for classes they lead.",
     steps: [
-      "Authenticate user & resolve managed classes",
-      "Validate role capability & hidden daily threshold",
-      "Execute scoped action or return permission denial",
+      "Open the AI button from anywhere",
+      "Type a plain question or class request",
+      "AI checks your role and runs safely",
     ],
-    permissions: "Chat: All · Event/Assignment Actions: Teacher / CR",
+    permissions: "Study Help: All · Class Actions: Teacher / CR",
     accent: "#34d399",
-    glowRgba: "rgba(52, 211, 153, 0.55)",
+    glowRgba: "rgba(52, 211, 153, 0.48)",
   },
   {
-    id: "notifications",
-    title: "Live Class Alerts & Sections",
-    summary:
-      "SSE notification drawer marks alerts read automatically on click and deep-links straight to the right class section.",
-    buttonPrompt: "Click Live Notification",
-    goalTitle: "Auto-Read + Deep Destination Route",
-    goalRoute: "/classes",
+    id: "alerts",
+    title: "6. Instant Alerts",
+    beginnerHint: "Never miss exams, events, or changes",
+    summary: "Real-time notifications take you straight to the exact class or exam notice.",
+    goalTitle: "One-Click Deep Jump",
+    goalRoute: "/notifications",
     goalDescription:
-      "Marks the alert read in Postgres immediately (no manual button needed) and jumps straight to that class's event, schedule, or assignment.",
+      "Clicking any alert automatically marks it read and opens the exact class event or assignment.",
     steps: [
-      "Receive real-time SSE event notification",
-      "Click notification row -> auto-mark read",
-      "Navigate cleanly to target class workspace",
+      "Click the Bell icon in the top bar",
+      "Scroll all class reminders & events",
+      "Tap an alert to mark read and open it",
     ],
-    permissions: "Scoped per enrolled student / faculty",
+    permissions: "Scoped strictly to your classes",
     accent: "#f472b6",
-    glowRgba: "rgba(244, 114, 182, 0.55)",
+    glowRgba: "rgba(244, 114, 182, 0.48)",
   },
 ];
 
 function renderBranchIcon(id: string) {
   const cls = "h-4 w-4 shrink-0";
   switch (id) {
-    case "classroom":
+    case "classes":
       return <GraduationCap className={cls} aria-hidden="true" />;
     case "schedule":
       return <Calendar className={cls} aria-hidden="true" />;
@@ -163,83 +161,219 @@ function renderBranchIcon(id: string) {
   }
 }
 
-const HUB_POINT = { x: 132, y: 290 };
-const GOAL_POINT = { x: 850, y: 290 };
-const BRANCH_Y_COORDS = [56, 150, 244, 338, 432, 526] as const;
+type JourneyPhase = "idle" | "at_feature" | "at_goal";
+type MovingSegment = "hub_to_feature" | "feature_to_goal" | null;
+
+const HUB_POINT = { x: 145, y: 240 };
+const FEATURE_LEFT_X = 305;
+const FEATURE_RIGHT_X = 635;
+const GOAL_POINT = { x: 815, y: 240 };
+const BRANCH_Y_COORDS = [44, 122, 200, 278, 356, 434] as const;
 
 export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
+  const [phase, setPhase] = useState<JourneyPhase>("idle");
   const [activeId, setActiveId] = useState<string>(EXPLORE_MINDMAP_BRANCHES[0]!.id);
-  const [pulseCount, setPulseCount] = useState(1);
+  const [movingSegment, setMovingSegment] = useState<MovingSegment>(null);
+  const [orbPos, setOrbPos] = useState<{ x: number; y: number }>(HUB_POINT);
+  const [drawnProgress, setDrawnProgress] = useState(1);
 
-  const activeBranch =
-    EXPLORE_MINDMAP_BRANCHES.find((b) => b.id === activeId) ?? EXPLORE_MINDMAP_BRANCHES[0]!;
+  const pathRefs = useRef<Record<string, SVGPathElement | null>>({});
+  const animFrameRef = useRef<number | null>(null);
 
-  function handleTriggerLightPath(branchId: string) {
+  const activeIndex = Math.max(
+    0,
+    EXPLORE_MINDMAP_BRANCHES.findIndex((b) => b.id === activeId),
+  );
+  const activeBranch = EXPLORE_MINDMAP_BRANCHES[activeIndex] ?? EXPLORE_MINDMAP_BRANCHES[0]!;
+
+  function runSingleShotLight(
+    pathKey: string,
+    segment: Exclude<MovingSegment, null>,
+    endFallback: { x: number; y: number },
+  ) {
+    if (animFrameRef.current !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const pathEl = pathRefs.current[pathKey];
+    const hasGeometry =
+      !reduced &&
+      pathEl &&
+      typeof pathEl.getTotalLength === "function" &&
+      typeof pathEl.getPointAtLength === "function" &&
+      typeof requestAnimationFrame === "function";
+
+    if (!hasGeometry) {
+      setMovingSegment(null);
+      setDrawnProgress(1);
+      setOrbPos(endFallback);
+      return;
+    }
+
+    const totalLen = Math.max(1, pathEl.getTotalLength());
+    const startPt = pathEl.getPointAtLength(0);
+    setMovingSegment(segment);
+    setDrawnProgress(0);
+    setOrbPos({ x: startPt.x, y: startPt.y });
+
+    const durationMs = 680;
+    const startTime = performance.now();
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const rawT = Math.min(1, elapsed / durationMs);
+      // Ease-out cubic so light slows cleanly as it docks at the node
+      const eased = 1 - Math.pow(1 - rawT, 3);
+      const pt = pathEl.getPointAtLength(eased * totalLen);
+      setOrbPos({ x: pt.x, y: pt.y });
+      setDrawnProgress(eased);
+
+      if (rawT < 1) {
+        animFrameRef.current = requestAnimationFrame(tick);
+      } else {
+        animFrameRef.current = null;
+        setMovingSegment(null);
+        setDrawnProgress(1);
+      }
+    };
+
+    animFrameRef.current = requestAnimationFrame(tick);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (animFrameRef.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(animFrameRef.current);
+      }
+    };
+  }, []);
+
+  function handleSelectStartHub() {
+    const firstId = EXPLORE_MINDMAP_BRANCHES[0]!.id;
+    const y0 = BRANCH_Y_COORDS[0] ?? 44;
+    setActiveId(firstId);
+    setPhase("at_feature");
+    runSingleShotLight(`in-${firstId}`, "hub_to_feature", { x: FEATURE_LEFT_X, y: y0 });
+  }
+
+  function handleSelectFeatureNode(branchId: string, idx: number) {
+    const targetY = BRANCH_Y_COORDS[idx] ?? 240;
     setActiveId(branchId);
-    setPulseCount((c) => c + 1);
+    setPhase("at_feature");
+    runSingleShotLight(`in-${branchId}`, "hub_to_feature", { x: FEATURE_LEFT_X, y: targetY });
+  }
+
+  function handleContinueToGoal() {
+    if (phase === "idle") {
+      handleSelectStartHub();
+      return;
+    }
+    setPhase("at_goal");
+    runSingleShotLight(`out-${activeBranch.id}`, "feature_to_goal", GOAL_POINT);
   }
 
   const targetHref = signedIn
     ? activeBranch.goalRoute
     : `/signin?next=${encodeURIComponent(activeBranch.goalRoute)}`;
 
+  const showInGlow = phase === "at_feature" || phase === "at_goal";
+  const showOutGlow = phase === "at_goal";
+  const pausedAtFeature = phase === "at_feature" && movingSegment === null;
+  const arrivedAtGoal = phase === "at_goal" && movingSegment === null;
+
   return (
     <section
       className="card stack"
-      style={{ gap: "18px", padding: "20px" }}
-      aria-label="Campus Book Interactive Capabilities Mind Map"
+      style={{
+        gap: "10px",
+        padding: "14px 16px",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+      aria-label="Campus Book Beginner Mind Map"
     >
+      {/* Compact Header Strip inside Diagram */}
       <div
         className="row"
         style={{
           justifyContent: "space-between",
           alignItems: "center",
           flexWrap: "wrap",
-          gap: "10px",
+          gap: "8px",
         }}
       >
-        <div className="stack" style={{ gap: "4px" }}>
-          <span className="badge badge--ok" style={{ width: "fit-content" }}>
-            Interactive Architecture Mind Map
-          </span>
-          <h2 className="card__title" style={{ margin: 0, fontSize: "1.22rem" }}>
-            Explore Every Campus Book Flow Before You Sign In
-          </h2>
-          <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
-            Press <strong>&ldquo;What if user presses this button?&rdquo;</strong> on any branch to
-            watch the glowing light path travel to its next redirecting goal.
-          </p>
+        <div className="row" style={{ alignItems: "center", gap: "10px", minWidth: 0 }}>
+          <img
+            src="/images/campus-crest.png"
+            alt="Campus Book logo"
+            width={34}
+            height={34}
+            style={{ objectFit: "cover", borderRadius: "9px", flexShrink: 0 }}
+          />
+          <div>
+            <h1 className="page-title" style={{ margin: 0, fontSize: "1.08rem", lineHeight: 1.2 }}>
+              How Campus Book Works
+            </h1>
+            <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
+              {phase === "idle"
+                ? "Step 1: Click Start or any feature node on the map to move the light."
+                : pausedAtFeature
+                  ? `Paused at "${activeBranch.title}" — click the Continuation node on the right to finish the path.`
+                  : movingSegment !== null
+                    ? "Moving light along the selected path…"
+                    : `Arrived at destination for "${activeBranch.title}" — click another feature anytime.`}
+            </p>
+          </div>
         </div>
 
-        <button
-          type="button"
-          className="btn btn--secondary !min-h-9 !px-3 text-xs"
-          onClick={() => {
-            const idx = EXPLORE_MINDMAP_BRANCHES.findIndex((b) => b.id === activeId);
-            const next = EXPLORE_MINDMAP_BRANCHES[(idx + 1) % EXPLORE_MINDMAP_BRANCHES.length]!;
-            handleTriggerLightPath(next.id);
-          }}
-        >
-          <Zap className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
-          Step Next Light Path
-        </button>
+        <div className="row" style={{ gap: "8px" }}>
+          {signedIn ? (
+            <Link href="/" className="btn sc-btn-primary !min-h-8 !px-3 !py-1 text-xs">
+              Home Dashboard
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          ) : (
+            <>
+              <Link href="/signin" className="btn sc-btn-primary !min-h-8 !px-3.5 !py-1 text-xs">
+                Sign In
+              </Link>
+              <Link
+                href="/signin?mode=register"
+                className="btn btn--secondary !min-h-8 !px-3 !py-1 text-xs"
+              >
+                Create Account
+              </Link>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Desktop / Tablet SVG + 3-Column Mind Map Canvas */}
+      {/* Main Window-Fit Interactive Diagram Canvas */}
       <div
         style={{
           position: "relative",
-          borderRadius: "16px",
+          flex: 1,
+          borderRadius: "14px",
           border: "1px solid var(--border)",
           background:
-            "radial-gradient(circle at 20% 50%, rgba(45, 212, 191, 0.08), transparent 45%), radial-gradient(circle at 85% 50%, rgba(56, 189, 248, 0.09), transparent 45%), rgba(8, 15, 26, 0.55)",
-          padding: "16px",
+            "radial-gradient(circle at 18% 50%, rgba(45, 212, 191, 0.08), transparent 44%), radial-gradient(circle at 86% 50%, rgba(56, 189, 248, 0.08), transparent 44%), rgba(8, 15, 26, 0.62)",
+          padding: "12px 14px",
           overflow: "hidden",
+          display: "flex",
+          alignItems: "center",
         }}
       >
-        {/* SVG Animated Glowing Paths Layer (visible behind cards) */}
+        {/* SVG Path Layer */}
         <svg
-          viewBox="0 0 1000 582"
+          viewBox="0 0 960 478"
           preserveAspectRatio="none"
           aria-hidden="true"
           className="hidden md:block"
@@ -253,8 +387,8 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
           }}
         >
           <defs>
-            <filter id="sc-photon-glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="4.5" result="blur" />
+            <filter id="sc-photon-glow" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="4" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -263,131 +397,177 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
           </defs>
 
           {EXPLORE_MINDMAP_BRANCHES.map((branch, idx) => {
-            const nodeY = BRANCH_Y_COORDS[idx] ?? 290;
-            const nodeLeftX = 290;
-            const nodeRightX = 630;
-            const hubToNodePath = `M ${HUB_POINT.x},${HUB_POINT.y} C ${HUB_POINT.x + 85},${HUB_POINT.y} ${nodeLeftX - 85},${nodeY} ${nodeLeftX},${nodeY}`;
-            const nodeToGoalPath = `M ${nodeRightX},${nodeY} C ${nodeRightX + 105},${nodeY} ${GOAL_POINT.x - 105},${GOAL_POINT.y} ${GOAL_POINT.x},${GOAL_POINT.y}`;
-            const fullPath = `${hubToNodePath} L ${nodeRightX},${nodeY} ${nodeToGoalPath.replace(/^M\s+[^\s]+/, "")}`;
-            const isActive = branch.id === activeId;
+            const nodeY = BRANCH_Y_COORDS[idx] ?? 240;
+            const inD = `M ${HUB_POINT.x},${HUB_POINT.y} C ${HUB_POINT.x + 80},${HUB_POINT.y} ${FEATURE_LEFT_X - 80},${nodeY} ${FEATURE_LEFT_X},${nodeY}`;
+            const outD = `M ${FEATURE_RIGHT_X},${nodeY} C ${FEATURE_RIGHT_X + 90},${nodeY} ${GOAL_POINT.x - 90},${GOAL_POINT.y} ${GOAL_POINT.x},${GOAL_POINT.y}`;
+            const isSelected = branch.id === activeId;
+            const isLitIn = isSelected && showInGlow;
+            const isLitOut = isSelected && showOutGlow;
 
             return (
               <g key={branch.id}>
-                {/* Passive wire */}
+                {/* Base quiet guide lines */}
                 <path
-                  d={hubToNodePath}
+                  ref={(el) => {
+                    pathRefs.current[`in-${branch.id}`] = el;
+                  }}
+                  d={inD}
                   fill="none"
-                  stroke={isActive ? branch.accent : "rgba(148, 163, 184, 0.22)"}
-                  strokeOpacity={isActive ? 0.5 : 1}
-                  strokeWidth={isActive ? 3 : 1.5}
+                  stroke="rgba(148, 163, 184, 0.22)"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 4"
                 />
                 <path
-                  d={nodeToGoalPath}
+                  ref={(el) => {
+                    pathRefs.current[`out-${branch.id}`] = el;
+                  }}
+                  d={outD}
                   fill="none"
-                  stroke={isActive ? branch.accent : "rgba(148, 163, 184, 0.22)"}
-                  strokeOpacity={isActive ? 0.55 : 1}
-                  strokeWidth={isActive ? 3.2 : 1.5}
+                  stroke={isLitIn && !isLitOut ? branch.accent : "rgba(148, 163, 184, 0.2)"}
+                  strokeOpacity={isLitIn && !isLitOut ? 0.32 : 1}
+                  strokeWidth={isLitIn && !isLitOut ? 2 : 1.5}
+                  strokeDasharray="4 4"
                 />
 
-                {/* Active Glowing Light Pulse + Traveling Light Orb */}
-                {isActive && (
-                  <>
-                    <path
-                      key={`glow-in-${branch.id}-${pulseCount}`}
-                      d={hubToNodePath}
-                      fill="none"
-                      stroke={branch.accent}
-                      strokeWidth="4.5"
-                      strokeLinecap="round"
-                      filter="url(#sc-photon-glow)"
-                      className="sc-light-beam"
-                    />
-                    <path
-                      key={`glow-out-${branch.id}-${pulseCount}`}
-                      d={nodeToGoalPath}
-                      fill="none"
-                      stroke={branch.accent}
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                      filter="url(#sc-photon-glow)"
-                      className="sc-light-beam"
-                    />
-                    <circle
-                      key={`orb-${branch.id}-${pulseCount}`}
-                      cx="-20"
-                      cy="-20"
-                      r="7"
-                      fill="#ffffff"
-                      stroke={branch.accent}
-                      strokeWidth="3"
-                      filter="url(#sc-photon-glow)"
-                    >
-                      <animateMotion dur="1.45s" repeatCount="indefinite" path={fullPath} />
-                    </circle>
-                  </>
+                {/* Illuminated path segments (only after user clicks node -> paused cleanly) */}
+                {isLitIn && (
+                  <path
+                    d={inD}
+                    fill="none"
+                    stroke={branch.accent}
+                    strokeWidth="3.8"
+                    strokeLinecap="round"
+                    filter="url(#sc-photon-glow)"
+                    pathLength={100}
+                    strokeDasharray="100"
+                    strokeDashoffset={
+                      movingSegment === "hub_to_feature"
+                        ? Math.max(0, 100 - drawnProgress * 100)
+                        : 0
+                    }
+                  />
+                )}
+                {isLitOut && (
+                  <path
+                    d={outD}
+                    fill="none"
+                    stroke={branch.accent}
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    filter="url(#sc-photon-glow)"
+                    pathLength={100}
+                    strokeDasharray="100"
+                    strokeDashoffset={
+                      movingSegment === "feature_to_goal"
+                        ? Math.max(0, 100 - drawnProgress * 100)
+                        : 0
+                    }
+                  />
                 )}
               </g>
             );
           })}
+
+          {/* Single Light Orb: rests at Start (idle), travels on click, pauses at destination node */}
+          <circle
+            cx={
+              phase === "idle"
+                ? HUB_POINT.x
+                : movingSegment !== null
+                  ? orbPos.x
+                  : phase === "at_feature"
+                    ? FEATURE_RIGHT_X
+                    : GOAL_POINT.x
+            }
+            cy={
+              phase === "idle"
+                ? HUB_POINT.y
+                : movingSegment !== null
+                  ? orbPos.y
+                  : phase === "at_feature"
+                    ? (BRANCH_Y_COORDS[activeIndex] ?? 240)
+                    : GOAL_POINT.y
+            }
+            r={movingSegment !== null ? 7 : 6}
+            fill="#ffffff"
+            stroke={phase === "idle" ? "#2dd4bf" : activeBranch.accent}
+            strokeWidth="3"
+            filter="url(#sc-photon-glow)"
+          />
         </svg>
 
-        {/* Responsive 3-Column Mind Map Foreground */}
+        {/* Responsive 3-Column Interactive Grid */}
         <div
           style={{
             position: "relative",
             zIndex: 1,
+            width: "100%",
             display: "grid",
-            gridTemplateColumns: "minmax(160px, 0.72fr) minmax(280px, 1.35fr) minmax(250px, 1fr)",
-            gap: "16px",
+            gridTemplateColumns:
+              "minmax(150px, 0.65fr) minmax(270px, 1.35fr) minmax(240px, 0.95fr)",
+            gap: "14px",
             alignItems: "center",
           }}
           className="max-md:!grid-cols-1"
         >
-          {/* Column 1: Central Campus Book Hub */}
+          {/* Column 1: Start Hub */}
           <div className="flex flex-col items-center justify-center">
-            <div
-              className="card stack items-center text-center"
+            <button
+              type="button"
+              onClick={handleSelectStartHub}
+              className="card stack items-center text-center cursor-pointer w-full"
               style={{
-                padding: "16px",
-                gap: "6px",
-                borderColor: activeBranch.accent,
-                boxShadow: `0 0 26px ${activeBranch.glowRgba}`,
-                maxWidth: "220px",
-                width: "100%",
+                padding: "14px 12px",
+                gap: "5px",
+                maxWidth: "185px",
+                borderColor: phase === "idle" ? "#2dd4bf" : activeBranch.accent,
+                boxShadow:
+                  phase === "idle"
+                    ? "0 0 22px rgba(45, 212, 191, 0.32)"
+                    : `0 0 18px ${activeBranch.glowRgba}`,
               }}
             >
-              <span className="badge badge--ok" style={{ fontSize: "0.68rem" }}>
-                CORE HUB
+              <span className="badge badge--ok" style={{ fontSize: "0.66rem" }}>
+                START HERE
               </span>
-              <strong style={{ fontSize: "1.05rem" }}>Campus Book</strong>
-              <span className="muted" style={{ fontSize: "0.78rem" }}>
-                6 integrated workflows powered by real permissions &amp; live schedules.
+              <strong style={{ fontSize: "0.98rem" }}>Campus Book</strong>
+              <span className="muted" style={{ fontSize: "0.73rem", lineHeight: 1.3 }}>
+                Click to start, or pick any topic →
               </span>
-            </div>
+            </button>
           </div>
 
-          {/* Column 2: 6 Feature Mind Map Nodes + "What if user presses this button?" */}
-          <div className="stack" style={{ gap: "10px" }}>
-            {EXPLORE_MINDMAP_BRANCHES.map((branch) => {
-              const isActive = branch.id === activeId;
+          {/* Column 2: 6 Beginner-Friendly Feature Nodes (Click Node -> Light Moves & Pauses) */}
+          <div className="stack" style={{ gap: "7px" }}>
+            {EXPLORE_MINDMAP_BRANCHES.map((branch, idx) => {
+              const isSelected = phase !== "idle" && branch.id === activeId;
               return (
-                <div
+                <button
                   key={branch.id}
+                  type="button"
                   data-branch-id={branch.id}
-                  className="list-item"
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectFeatureNode(branch.id, idx)}
+                  className="list-item text-left w-full cursor-pointer"
                   style={{
-                    padding: "10px 12px",
-                    borderTopColor: isActive ? branch.accent : "var(--border)",
-                    borderRightColor: isActive ? branch.accent : "var(--border)",
-                    borderBottomColor: isActive ? branch.accent : "var(--border)",
+                    padding: "8px 11px",
+                    borderTopWidth: "1px",
+                    borderRightWidth: "1px",
+                    borderBottomWidth: "1px",
+                    borderTopStyle: "solid",
+                    borderRightStyle: "solid",
+                    borderBottomStyle: "solid",
+                    borderTopColor: isSelected ? branch.accent : "var(--border)",
+                    borderRightColor: isSelected ? branch.accent : "var(--border)",
+                    borderBottomColor: isSelected ? branch.accent : "var(--border)",
                     borderLeftWidth: "4px",
                     borderLeftStyle: "solid",
                     borderLeftColor: branch.accent,
-                    background: isActive ? "rgba(15, 23, 42, 0.88)" : "rgba(15, 23, 42, 0.58)",
-                    boxShadow: isActive ? `0 0 22px ${branch.glowRgba}` : undefined,
+                    background: isSelected ? "rgba(15, 23, 42, 0.9)" : "rgba(15, 23, 42, 0.62)",
+                    boxShadow: isSelected ? `0 0 18px ${branch.glowRgba}` : undefined,
                     transition:
-                      "border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease",
-                    transform: isActive ? "translateX(3px)" : undefined,
+                      "border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease",
+                    transform: isSelected ? "translateX(3px)" : undefined,
                   }}
                 >
                   <div
@@ -395,121 +575,199 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                     style={{
                       justifyContent: "space-between",
                       alignItems: "center",
-                      gap: "10px",
-                      flexWrap: "wrap",
+                      gap: "8px",
                     }}
                   >
                     <div className="row" style={{ alignItems: "center", gap: "8px", minWidth: 0 }}>
                       <span style={{ color: branch.accent }}>{renderBranchIcon(branch.id)}</span>
                       <div style={{ minWidth: 0 }}>
-                        <strong style={{ fontSize: "0.9rem" }}>{branch.title}</strong>
-                        <div className="muted" style={{ fontSize: "0.75rem", lineHeight: 1.35 }}>
-                          {branch.summary}
-                        </div>
+                        <strong style={{ fontSize: "0.86rem", display: "block" }}>
+                          {branch.title}
+                        </strong>
+                        <span
+                          className="muted"
+                          style={{
+                            fontSize: "0.73rem",
+                            display: "block",
+                            lineHeight: 1.25,
+                          }}
+                        >
+                          {branch.beginnerHint}
+                        </span>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => handleTriggerLightPath(branch.id)}
-                      className={`btn ${isActive ? "sc-btn-primary" : "btn--secondary"} !min-h-8 !px-3 !py-1 text-xs shrink-0`}
-                      style={isActive ? { boxShadow: `0 0 14px ${branch.glowRgba}` } : undefined}
-                    >
-                      What if user presses this button?
-                    </button>
+                    {isSelected && (
+                      <span
+                        className="badge badge--ok shrink-0"
+                        style={{
+                          fontSize: "0.65rem",
+                          borderColor: branch.accent,
+                          color: branch.accent,
+                        }}
+                      >
+                        {phase === "at_feature" ? "Paused here" : "Connected"}
+                      </span>
+                    )}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
 
-          {/* Column 3: Illuminated Next Redirecting Goal */}
+          {/* Column 3: Continuation Node -> Destination Goal */}
           <div className="flex flex-col justify-center">
             <div
-              key={`${activeBranch.id}-${pulseCount}`}
               role="region"
               aria-live="polite"
-              aria-label="Next Redirecting Goal"
-              className="card stack sc-goal-illuminated"
+              aria-label="Destination Goal"
+              className={`card stack ${arrivedAtGoal ? "sc-goal-illuminated" : ""}`}
               style={{
-                padding: "16px",
-                gap: "10px",
-                borderColor: activeBranch.accent,
+                padding: "13px 14px",
+                gap: "8px",
+                borderColor:
+                  phase === "at_goal"
+                    ? activeBranch.accent
+                    : phase === "at_feature"
+                      ? activeBranch.accent
+                      : "var(--border)",
                 background: "rgba(10, 20, 34, 0.92)",
               }}
             >
-              <div
-                className="row"
-                style={{ justifyContent: "space-between", alignItems: "center" }}
-              >
-                <span
-                  className="badge badge--ok"
-                  style={{
-                    fontSize: "0.68rem",
-                    borderColor: activeBranch.accent,
-                    color: activeBranch.accent,
-                  }}
-                >
-                  NEXT REDIRECTING GOAL
-                </span>
-                <span className="badge" style={{ fontSize: "0.7rem" }}>
-                  {activeBranch.goalRoute}
-                </span>
-              </div>
-
-              <div className="stack" style={{ gap: "4px" }}>
-                <span className="muted" style={{ fontSize: "0.72rem" }}>
-                  Button simulated: <strong>{activeBranch.buttonPrompt}</strong>
-                </span>
-                <h3 style={{ margin: 0, fontSize: "1.05rem", color: "#f8fafc" }}>
-                  {activeBranch.goalTitle}
-                </h3>
-                <p className="muted" style={{ margin: 0, fontSize: "0.82rem", lineHeight: 1.45 }}>
-                  {activeBranch.goalDescription}
-                </p>
-              </div>
-
-              <div
-                className="stack"
-                style={{
-                  gap: "5px",
-                  padding: "10px",
-                  borderRadius: "10px",
-                  background: "rgba(255,255,255,0.04)",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                }}
-              >
-                <span
-                  className="muted"
-                  style={{ fontSize: "0.68rem", fontWeight: 700, textTransform: "uppercase" }}
-                >
-                  Path Trace
-                </span>
-                {activeBranch.steps.map((step, i) => (
-                  <div key={step} style={{ fontSize: "0.78rem", color: "#e2e8f0" }}>
-                    <span style={{ color: activeBranch.accent, fontWeight: 700 }}>{i + 1}. </span>
-                    {step}
+              {phase === "idle" ? (
+                <>
+                  <span className="badge" style={{ width: "fit-content", fontSize: "0.66rem" }}>
+                    STEP-BY-STEP GUIDE
+                  </span>
+                  <h2 style={{ margin: 0, fontSize: "0.98rem", color: "#f8fafc" }}>
+                    Choose Any Feature Node
+                  </h2>
+                  <p className="muted" style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4 }}>
+                    Press any of the 6 topics in the middle column. The light beam will travel to
+                    that topic and pause until you click to continue here.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn sc-btn-primary !min-h-8 text-xs justify-center w-full"
+                    onClick={handleSelectStartHub}
+                  >
+                    Start With Step 1
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              ) : phase === "at_feature" ? (
+                <>
+                  <div
+                    className="row"
+                    style={{ justifyContent: "space-between", alignItems: "center" }}
+                  >
+                    <span
+                      className="badge badge--ok"
+                      style={{
+                        fontSize: "0.66rem",
+                        borderColor: activeBranch.accent,
+                        color: activeBranch.accent,
+                      }}
+                    >
+                      NEXT STEP (CLICK TO CONTINUE)
+                    </span>
                   </div>
-                ))}
-              </div>
+                  <h2 style={{ margin: 0, fontSize: "0.96rem", color: "#f8fafc" }}>
+                    {activeBranch.title}
+                  </h2>
+                  <p className="muted" style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4 }}>
+                    {activeBranch.summary}
+                  </p>
+                  <div
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      background: "rgba(255,255,255,0.04)",
+                      border: `1px dashed ${activeBranch.accent}`,
+                      fontSize: "0.75rem",
+                    }}
+                  >
+                    Light is paused at <strong>{activeBranch.title}</strong>. Press below to send it
+                    to the final destination:
+                  </div>
+                  <button
+                    type="button"
+                    className="btn sc-btn-primary !min-h-9 text-xs justify-center w-full"
+                    style={{ boxShadow: `0 0 16px ${activeBranch.glowRgba}` }}
+                    onClick={handleContinueToGoal}
+                  >
+                    Continue to Destination Goal
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div
+                    className="row"
+                    style={{ justifyContent: "space-between", alignItems: "center" }}
+                  >
+                    <span
+                      className="badge badge--ok"
+                      style={{
+                        fontSize: "0.66rem",
+                        borderColor: activeBranch.accent,
+                        color: activeBranch.accent,
+                      }}
+                    >
+                      <CheckCircle2 className="h-3 w-3 mr-1 inline" aria-hidden="true" />
+                      GOAL REACHED
+                    </span>
+                    <span className="badge" style={{ fontSize: "0.68rem" }}>
+                      {activeBranch.goalRoute}
+                    </span>
+                  </div>
 
-              <div
-                className="row"
-                style={{ alignItems: "center", gap: "6px", fontSize: "0.75rem" }}
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-teal-400 shrink-0" aria-hidden="true" />
-                <span className="muted">{activeBranch.permissions}</span>
-              </div>
+                  <h2 style={{ margin: 0, fontSize: "0.98rem", color: "#f8fafc" }}>
+                    {activeBranch.goalTitle}
+                  </h2>
+                  <p className="muted" style={{ margin: 0, fontSize: "0.77rem", lineHeight: 1.38 }}>
+                    {activeBranch.goalDescription}
+                  </p>
 
-              <Link
-                href={targetHref}
-                className="btn sc-btn-primary justify-center w-full"
-                style={{ marginTop: "2px" }}
-              >
-                {signedIn ? `Open ${activeBranch.goalRoute}` : "Sign In to Reach This Goal"}
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+                  <div
+                    className="stack"
+                    style={{
+                      gap: "4px",
+                      padding: "8px 10px",
+                      borderRadius: "9px",
+                      background: "rgba(255,255,255,0.04)",
+                      border: "1px solid rgba(255,255,255,0.1)",
+                    }}
+                  >
+                    {activeBranch.steps.map((step, i) => (
+                      <div key={step} style={{ fontSize: "0.74rem", color: "#e2e8f0" }}>
+                        <span style={{ color: activeBranch.accent, fontWeight: 700 }}>
+                          {i + 1}.{" "}
+                        </span>
+                        {step}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div
+                    className="row"
+                    style={{ alignItems: "center", gap: "6px", fontSize: "0.72rem" }}
+                  >
+                    <ShieldCheck
+                      className="h-3.5 w-3.5 text-teal-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="muted">{activeBranch.permissions}</span>
+                  </div>
+
+                  <Link
+                    href={targetHref}
+                    className="btn sc-btn-primary !min-h-9 text-xs justify-center w-full"
+                  >
+                    {signedIn ? `Open ${activeBranch.goalRoute}` : "Sign In"}
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </>
+              )}
             </div>
           </div>
         </div>

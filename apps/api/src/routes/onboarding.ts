@@ -221,11 +221,13 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
         sectionName: body.sectionName,
       });
 
-      const rollOwner = await options.prisma.studentProfile.findUnique({
+      const normalizedRollNumber = body.rollNumber.trim().toUpperCase();
+      const rollOwner = await options.prisma.studentProfile.findFirst({
         where: {
-          branchId_rollNumber: {
-            branchId: body.branchId,
-            rollNumber: body.rollNumber,
+          branchId: body.branchId,
+          rollNumber: {
+            equals: normalizedRollNumber,
+            mode: "insensitive",
           },
         },
       });
@@ -240,14 +242,14 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
             universityId: body.universityId,
             collegeId: body.collegeId,
             branchId: body.branchId,
-            rollNumber: body.rollNumber,
+            rollNumber: normalizedRollNumber,
           },
           create: {
             userId,
             universityId: body.universityId,
             collegeId: body.collegeId,
             branchId: body.branchId,
-            rollNumber: body.rollNumber,
+            rollNumber: normalizedRollNumber,
           },
         });
 

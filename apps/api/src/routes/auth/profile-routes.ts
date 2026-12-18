@@ -519,11 +519,14 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
           sectionName: body.academic.sectionName,
         });
 
-        const rollOwner = await options.prisma.studentProfile.findUnique({
+        const normalizedRollNumber = body.academic.rollNumber.trim().toUpperCase();
+        body.academic.rollNumber = normalizedRollNumber;
+        const rollOwner = await options.prisma.studentProfile.findFirst({
           where: {
-            branchId_rollNumber: {
-              branchId: body.academic.branchId,
-              rollNumber: body.academic.rollNumber,
+            branchId: body.academic.branchId,
+            rollNumber: {
+              equals: normalizedRollNumber,
+              mode: "insensitive",
             },
           },
         });

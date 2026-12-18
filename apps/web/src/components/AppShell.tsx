@@ -5,7 +5,14 @@ import { Bell, ChevronDown, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import type { AuthenticatedUser, NotificationDto } from "@smartcampus/contracts";
 import {
@@ -335,8 +342,8 @@ function AppShellInner({ children }: { children: ReactNode }) {
   async function handleSignOut(e?: ReactMouseEvent<HTMLButtonElement>) {
     setProfileMenuOpen(false);
     const role: "teacher" | "student" = user?.role === "teacher" ? "teacher" : "student";
-    let dx = 280;
-    let dy = -220;
+    let dx: number;
+    let dy: number;
     if (typeof window !== "undefined") {
       const rect = e?.currentTarget?.getBoundingClientRect();
       if (rect && rect.width > 0) {

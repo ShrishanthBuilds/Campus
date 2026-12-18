@@ -150,8 +150,12 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
         filename: uploaded.originalname,
         declaredMimeType: uploaded.mimetype || "application/octet-stream",
         base64Bytes: uploaded.buffer.toString("base64"),
+        skipAiAnalysis: true,
         ...(branchId === undefined ? {} : { branchId }),
         ...(resolvedClassId === undefined ? {} : { classId: resolvedClassId }),
+        ...(customModuleName === undefined ? {} : { moduleName: customModuleName }),
+        ...(customGeneratedName === undefined ? {} : { generatedName: customGeneratedName }),
+        ...(customCategory === undefined ? {} : { category: customCategory }),
         ...(req.ip === undefined ? {} : { ipAddress: req.ip }),
       });
       if (jobId) {
@@ -189,11 +193,15 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
         bytes: uploaded.buffer,
       },
       {
+        skipAiAnalysis: true,
         ...(branchId === undefined
           ? resolvedClassId && classScope.classesById.get(resolvedClassId)?.branchId
             ? { branchId: classScope.classesById.get(resolvedClassId)!.branchId! }
             : {}
           : { branchId }),
+        ...(customModuleName === undefined ? {} : { moduleName: customModuleName }),
+        ...(customGeneratedName === undefined ? {} : { generatedName: customGeneratedName }),
+        ...(customCategory === undefined ? {} : { category: customCategory }),
         ...(req.ip === undefined ? {} : { ipAddress: req.ip }),
       },
     );

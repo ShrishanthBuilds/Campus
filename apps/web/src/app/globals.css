@@ -1594,8 +1594,8 @@ html {
     opacity: 1;
   }
   100% {
-    transform: translate(var(--sc-sp-tx, 0px), var(--sc-sp-ty, 0px))
-      rotate(var(--sc-sp-rot, 0deg)) scale(0.7);
+    transform: translate(var(--sc-sp-tx, 0px), var(--sc-sp-ty, 0px)) rotate(var(--sc-sp-rot, 0deg))
+      scale(0.7);
     opacity: 0;
   }
 }

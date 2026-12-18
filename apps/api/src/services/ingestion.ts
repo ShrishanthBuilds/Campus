@@ -182,7 +182,15 @@ export class IngestionPipelineService {
   async ingest(
     principal: AuthPrincipal,
     payload: UploadPayload,
-    options: { readonly branchId?: string; readonly ipAddress?: string } = {},
+    options: {
+      readonly branchId?: string;
+      readonly ipAddress?: string;
+      readonly skipAiAnalysis?: boolean;
+      readonly subjectId?: string;
+      readonly moduleName?: string;
+      readonly generatedName?: string;
+      readonly category?: string;
+    } = {},
   ): Promise<FileIngestionOutcomePayload> {
     const context = await this.loadAcademicContext(principal, options.branchId);
     const fileId = randomUUID();
@@ -261,6 +269,39 @@ export class IngestionPipelineService {
           : { mimeType: validation.detectedMimeType }),
       },
     });
+
+    // Direct upload mode for notes: skip AI analysis & acceptance gate, store directly.
+    if (options.skipAiAnalysis) {
+      const requestedSubject = options.subjectId
+        ? context.subjectMap.get(options.subjectId)
+        : undefined;
+      const subjectCode = requestedSubject ? sanitizeSegment(requestedSubject.code) : "general";
+      const directGeneratedName = options.generatedName?.trim() || payload.filename;
+      const directModuleName = options.moduleName?.trim() || null;
+      const directCategory = options.category?.trim() || "notes";
+      const permanentKey = `${context.collegeCode}/${context.branchCode}/${context.semesterCode}/${subjectCode}/${initialFile.id}-${sanitizeSegment(directGeneratedName)}`;
+
+      const accepted = await this.promoteAndPersist({
+        fileId: initialFile.id,
+        quarantineKey,
+        permanentKey,
+        sha256,
+        actorId: principal.userId,
+        branchId: context.branchId,
+        semesterId: requestedSubject?.semesterId ?? context.semesterId,
+        subjectId: requestedSubject?.id ?? null,
+        moduleName: directModuleName,
+        category: directCategory,
+        generatedName: directGeneratedName,
+        ...(options.ipAddress === undefined ? {} : { ipAddress: options.ipAddress }),
+      });
+
+      return {
+        outcome: "accepted",
+        file: toFileRecordDto(accepted),
+        message: "File validated and stored permanently.",
+      };
+    }
 
     // 4. AI understanding (PDFs analyze first 3 pages initially, expanding if unclear).
     const taskType = validation.kind === "pdf" ? "pdf_understanding" : "document_classification";
@@ -505,27 +546,30 @@ export class IngestionPipelineService {
     readonly permanentKey: string;
     readonly sha256?: string;
     readonly actorId: string;
-    readonly branchId: string;
+    readonly branchId: string | null;
     readonly semesterId: string | null;
-    readonly subjectId: string;
+    readonly subjectId: string | null;
     readonly moduleName: string | null;
     readonly category: string;
     readonly generatedName: string;
     readonly reviewedById?: string;
     readonly ipAddress?: string;
   }): Promise<PrismaFile> {
-    const previousVersion = await this.prisma.file.findFirst({
-      where: {
-        branchId: params.branchId,
-        subjectId: params.subjectId,
-        category: params.category,
-        moduleName: params.moduleName,
-        status: "accepted",
-        id: { not: params.fileId },
-      },
-      orderBy: { version: "desc" },
-      select: { id: true, version: true },
-    });
+    const previousVersion =
+      params.branchId !== null && params.subjectId !== null
+        ? await this.prisma.file.findFirst({
+            where: {
+              branchId: params.branchId,
+              subjectId: params.subjectId,
+              category: params.category,
+              moduleName: params.moduleName,
+              status: "accepted",
+              id: { not: params.fileId },
+            },
+            orderBy: { version: "desc" },
+            select: { id: true, version: true },
+          })
+        : null;
 
     await this.storage.promoteAccepted(
       params.quarantineKey,

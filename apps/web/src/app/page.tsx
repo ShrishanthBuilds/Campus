@@ -39,5 +39,5 @@ export default function HomePage() {
     return <LoadingScreen />;
   }
 
-  return <RoleHeroBanner role={user?.role ?? "guest"} userName={user?.name ?? "Guest"} userId={user?.id} />;
+  return <RoleHeroBanner role={user.role} userName={user.name} userId={user.id} />;
 }

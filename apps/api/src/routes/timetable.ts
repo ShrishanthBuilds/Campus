@@ -1049,12 +1049,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       const progress = createProgressResponder(req, res);
       try {
         const mime = uploaded.mimetype || "application/octet-stream";
-        progress.sendStage(
-          "reading",
-          mime.startsWith("image/")
-            ? `Reading & running OCR on "${uploaded.originalname}"…`
-            : `Reading "${uploaded.originalname}"…`,
-        );
+        progress.sendStage("reading", "Reading data…");
 
         const extractedText = await extractUploadedScheduleText({
           buffer: uploaded.buffer,
@@ -1072,11 +1067,11 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           filename: uploaded.originalname,
           onAiStart: () => {
             aiStarted = true;
-            progress.sendStage("ai_thinking", "AI is thinking… analyzing schedule periods");
+            progress.sendStage("ai_thinking", "Analyzing & sorting schedule data…");
           },
         });
         if (!aiStarted && extractedText.trim().length > 0) {
-          progress.sendStage("parsing", "Parsing detected schedule text…");
+          progress.sendStage("parsing", "Sorting & matching schedule periods…");
         }
 
         const timings = deriveTimingsFromSchedule(extracted.entries, extractedText);
@@ -1279,7 +1274,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           classes: classInputs,
           assignments: assignmentSummaries,
           onAiStart: () => {
-            progress.sendStage("ai_thinking", "AI is thinking… comparing all classes' schedules");
+            progress.sendStage("ai_thinking", "Analyzing & sorting class schedules…");
           },
           ...(body.currentEntries ? { currentDraftEntries: body.currentEntries } : {}),
         });
@@ -1503,7 +1498,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           })),
         ];
 
-        progress.sendStage("ai_thinking", "Resolving batch splits and conflicts…");
+        progress.sendStage("ai_thinking", "Analyzing & sorting batch conflicts…");
         const arranged = arrangeStudentSchedule({
           now: nowFn(),
           classes: classInputs,

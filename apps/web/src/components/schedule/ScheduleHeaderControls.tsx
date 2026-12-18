@@ -99,7 +99,7 @@ export function ScheduleHeaderControls({
                 disabled={Boolean(aiThinkingLabel)}
                 onClick={onAutoArrange}
               >
-                {aiThinkingLabel ? "AI is thinking…" : "Auto Arrange"}
+                {aiThinkingLabel ? "Analyzing & sorting…" : "Auto Arrange"}
               </button>
               <Link href="/profile#teaching" className="btn btn--secondary">
                 Customize

@@ -1,5 +1,5 @@
 import { parseCookie } from "cookie";
-import type { Router } from "express";
+import type { Request, Response, Router } from "express";
 import type { z } from "zod";
 import {
   success,
@@ -22,15 +22,17 @@ import {
 } from "../../auth/google-oauth.js";
 import { requireAuth } from "../../auth/session-middleware.js";
 import type { AuthenticatedRequest } from "../../authz/authorize.js";
-import { UnauthenticatedRequestError } from "../../lib/errors.js";
+import { BadRequestError, UnauthenticatedRequestError } from "../../lib/errors.js";
 import { validate, validated } from "../../lib/validation.js";
 import {
   callbackQuerySchema,
   clearCookieString,
   clientIp,
   clientUserAgent,
+  deriveWebStartUrl,
   logoutBodySchema,
   mapOAuthError,
+  mapOAuthErrorToReason,
   mobileAuthBodySchema,
   OAUTH_STATE_COOKIE_NAME,
   signInWithVerifiedGoogleIdentity,
@@ -38,6 +40,30 @@ import {
   toCookieString,
   type AuthRouteContext,
 } from "./shared.js";
+
+function wantsJsonCallbackResponse(req: Request, format: string | undefined): boolean {
+  if (format === "json") return true;
+  const accept = String(req.headers.accept ?? "");
+  return !accept.includes("text/html");
+}
+
+function redirectToSignInWithError(
+  res: Response,
+  webOrigin: string,
+  oauthError: string,
+  isProduction: boolean,
+  state?: string,
+): void {
+  res.append("Set-Cookie", clearCookieString(OAUTH_STATE_COOKIE_NAME, isProduction));
+  if (state) {
+    res.append(
+      "Set-Cookie",
+      clearCookieString(`${OAUTH_STATE_COOKIE_NAME}_${state.slice(0, 12)}`, isProduction),
+    );
+  }
+  const base = webOrigin.replace(/\/$/, "");
+  res.redirect(302, `${base}/signin?oauthError=${encodeURIComponent(oauthError)}`);
+}
 
 export function registerOAuthRoutes(router: Router, ctx: AuthRouteContext): void {
   const { options, nowFn, limitRoute } = ctx;
@@ -47,10 +73,11 @@ export function registerOAuthRoutes(router: Router, ctx: AuthRouteContext): void
     validate({ query: startQuerySchema }),
     async (req, res) => {
       const { query } = validated<{ query: z.infer<typeof startQuerySchema> }>(req);
+      const startUrl = deriveWebStartUrl(options.googleRedirectUri);
       if (query.surface === "web" && query.format !== "json") {
         const redirectUrl = new URL(options.googleRedirectUri);
         if (req.hostname && req.hostname.toLowerCase() !== redirectUrl.hostname.toLowerCase()) {
-          res.redirect(302, `${redirectUrl.origin}/auth/google/start?surface=web`);
+          res.redirect(302, startUrl);
           return;
         }
       }
@@ -60,19 +87,33 @@ export function registerOAuthRoutes(router: Router, ctx: AuthRouteContext): void
       const pkce = generatePkcePair();
       const expiresAt = new Date(now.getTime() + options.oauthTransactionTtlMinutes * 60_000);
 
+      let authorizationUrl: string;
+      try {
+        authorizationUrl = options.oauthAdapter.buildAuthorizationUrl({
+          state,
+          nonce,
+          codeChallenge: pkce.codeChallenge,
+          redirectUri: options.googleRedirectUri,
+        });
+      } catch (err) {
+        if (query.surface === "web" && !wantsJsonCallbackResponse(req, query.format)) {
+          redirectToSignInWithError(
+            res,
+            options.webOrigin,
+            mapOAuthErrorToReason(err),
+            options.isProduction,
+          );
+          return;
+        }
+        mapOAuthError(err);
+      }
+
       await createOAuthTransaction(options.prisma, {
         state,
         nonce,
         codeVerifier: pkce.codeVerifier,
         surface: query.surface,
         expiresAt,
-      });
-
-      const authorizationUrl = options.oauthAdapter.buildAuthorizationUrl({
-        state,
-        nonce,
-        codeChallenge: pkce.codeChallenge,
-        redirectUri: options.googleRedirectUri,
       });
 
       if (query.surface === "web") {
@@ -88,7 +129,7 @@ export function registerOAuthRoutes(router: Router, ctx: AuthRouteContext): void
       }
 
       if (query.surface === "mobile" || query.format === "json") {
-        res.status(200).json(success({ authorizationUrl, state }));
+        res.status(200).json(success({ authorizationUrl, state, startUrl }));
         return;
       }
 
@@ -103,9 +144,48 @@ export function registerOAuthRoutes(router: Router, ctx: AuthRouteContext): void
     async (req, res) => {
       const { query } = validated<{ query: z.infer<typeof callbackQuerySchema> }>(req);
       const now = nowFn();
+      const prefersJson = wantsJsonCallbackResponse(req, query.format);
+
+      if (query.error) {
+        if (!prefersJson) {
+          redirectToSignInWithError(
+            res,
+            options.webOrigin,
+            query.error === "access_denied" ? "access_denied" : "provider_error",
+            options.isProduction,
+            query.state,
+          );
+          return;
+        }
+        throw new UnauthenticatedRequestError("Google sign-in was cancelled or denied");
+      }
+
+      if (!query.code || !query.state) {
+        if (!prefersJson) {
+          redirectToSignInWithError(
+            res,
+            options.webOrigin,
+            "invalid_request",
+            options.isProduction,
+            query.state,
+          );
+          return;
+        }
+        throw new BadRequestError("Missing OAuth authorization code or state");
+      }
 
       const tx = await consumeOAuthTransaction(options.prisma, query.state, now);
       if (tx === null) {
+        if (!prefersJson) {
+          redirectToSignInWithError(
+            res,
+            options.webOrigin,
+            "expired",
+            options.isProduction,
+            query.state,
+          );
+          return;
+        }
         throw new UnauthenticatedRequestError("Invalid or expired OAuth transaction");
       }
 
@@ -133,6 +213,16 @@ export function registerOAuthRoutes(router: Router, ctx: AuthRouteContext): void
               ),
             }),
           );
+          if (!prefersJson) {
+            redirectToSignInWithError(
+              res,
+              options.webOrigin,
+              "state_mismatch",
+              options.isProduction,
+              query.state,
+            );
+            return;
+          }
           throw new UnauthenticatedRequestError("OAuth state mismatch");
         }
       }
@@ -155,6 +245,16 @@ export function registerOAuthRoutes(router: Router, ctx: AuthRouteContext): void
               metadata: { reason: "unverified_email" },
             },
           });
+        }
+        if (tx.surface === "web" && !prefersJson) {
+          redirectToSignInWithError(
+            res,
+            options.webOrigin,
+            mapOAuthErrorToReason(err),
+            options.isProduction,
+            query.state,
+          );
+          return;
         }
         mapOAuthError(err);
       }

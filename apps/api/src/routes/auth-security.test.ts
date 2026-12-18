@@ -137,4 +137,121 @@ describe("Phase 1 API security hardening", () => {
       assert.equal(postNoSecret.status, 503);
     });
   });
+
+  it("redirects mismatched OAuth start hosts to callback host and turns HTML callback errors into friendly /signin redirects", async () => {
+    const txRecord = {
+      id: "tx-1",
+      state: "expected_state_123456",
+      nonce: "nonce_1",
+      codeVerifier: "verifier_1",
+      surface: "web",
+      expiresAt: new Date(Date.now() + 600_000),
+      consumedAt: null as Date | null,
+    };
+    const fakePrisma = {
+      oAuthTransaction: {
+        updateMany: async () => ({ count: 0 }),
+      },
+      $transaction: async <T>(fn: (tx: unknown) => Promise<T>) =>
+        fn({
+          oAuthTransaction: {
+            updateMany: async ({ where }: { where: { state: string } }) => {
+              if (where.state === txRecord.state && !txRecord.consumedAt) {
+                txRecord.consumedAt = new Date();
+                return { count: 1 };
+              }
+              return { count: 0 };
+            },
+            findUnique: async ({ where }: { where: { state: string } }) =>
+              where.state === txRecord.state ? txRecord : null,
+            deleteMany: async () => ({ count: 0 }),
+          },
+        }),
+    } as unknown as PrismaClient;
+
+    const app = createApp({
+      serviceName: "api-test",
+      version: "0.1.0",
+      webOrigin: "http://localhost:3010",
+      routers: [
+        createAuthRouter({
+          prisma: fakePrisma,
+          oauthAdapter: new UnconfiguredOAuthProviderAdapter(),
+          googleRedirectUri: "http://localhost:4010/auth/google/callback",
+          webOrigin: "http://localhost:3010",
+          sessionCookieName: "smartcampus_session",
+          sessionTtlHours: 24,
+          oauthTransactionTtlMinutes: 10,
+          isProduction: false,
+          rateLimit: {
+            windowSeconds: 60,
+            maxIp: 50,
+            maxEmail: 50,
+            store: createMemoryRateLimitStore(),
+          },
+        }),
+      ],
+    });
+
+    await withServer(app, async (baseUrl) => {
+      // Request arrives on 127.0.0.1 while googleRedirectUri is localhost:4010 -> 302 to localhost startUrl
+      const startMismatch = await fetch(`${baseUrl}/auth/google/start?surface=web`, {
+        redirect: "manual",
+        headers: { Accept: "text/html" },
+      });
+      assert.equal(startMismatch.status, 302);
+      assert.equal(
+        startMismatch.headers.get("location"),
+        "http://localhost:4010/auth/google/start?surface=web",
+      );
+
+      // Browser HTML callback with access_denied -> friendly redirect to /signin?oauthError=access_denied
+      const htmlDenied = await fetch(`${baseUrl}/auth/google/callback?error=access_denied`, {
+        redirect: "manual",
+        headers: { Accept: "text/html" },
+      });
+      assert.equal(htmlDenied.status, 302);
+      assert.equal(
+        htmlDenied.headers.get("location"),
+        "http://localhost:3010/signin?oauthError=access_denied",
+      );
+
+      // Browser HTML callback with missing OAuth cookie -> friendly redirect to /signin?oauthError=state_mismatch
+      const htmlStateMismatch = await fetch(
+        `${baseUrl}/auth/google/callback?code=abc&state=${txRecord.state}`,
+        {
+          redirect: "manual",
+          headers: { Accept: "text/html", cookie: "smartcampus_session=existing" },
+        },
+      );
+      assert.equal(htmlStateMismatch.status, 302);
+      assert.equal(
+        htmlStateMismatch.headers.get("location"),
+        "http://localhost:3010/signin?oauthError=state_mismatch",
+      );
+
+      // Browser HTML callback with expired/unknown state -> friendly redirect to /signin?oauthError=expired
+      const htmlExpired = await fetch(
+        `${baseUrl}/auth/google/callback?code=abc&state=nonexistent_state`,
+        {
+          redirect: "manual",
+          headers: { Accept: "text/html" },
+        },
+      );
+      assert.equal(htmlExpired.status, 302);
+      assert.equal(
+        htmlExpired.headers.get("location"),
+        "http://localhost:3010/signin?oauthError=expired",
+      );
+
+      // JSON/API caller with expired/unknown state still gets 401 JSON envelope
+      const apiExpired = await fetch(
+        `${baseUrl}/auth/google/callback?code=abc&state=nonexistent_state`,
+      );
+      assert.equal(apiExpired.status, 401);
+      const apiBody = (await apiExpired.json()) as { ok: boolean; error: { code: string } };
+      assert.equal(apiBody.ok, false);
+      assert.equal(apiBody.error.code, "UNAUTHORIZED");
+    });
+  });
 });

@@ -76,126 +76,126 @@ export function ScheduleSlotEditorModal({
         className="card stack sc-enter"
         style={{ width: "100%", maxWidth: "700px", maxHeight: "90vh", overflowY: "auto" }}
       >
-      <div className="row items-center justify-between">
-        <strong>
-          {isTeacher ? "Edit Teaching Slot" : `Edit ${crClass?.name ?? `${dept} (${sem})`}`} ·{" "}
-          {editingKey.replace("|", " · ")}
-        </strong>
-        <button type="button" className="btn btn--secondary" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-      <form className="stack" onSubmit={onSave}>
-        <div className="grid-2">
-          <label className="sc-field">
-            <span className="sc-field__label">Day</span>
-            <select
-              className="select sc-input"
-              value={editDay}
-              onChange={(e) => onChangeDay(e.target.value)}
-            >
-              {SCHEDULE_DAYS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="sc-field">
-            <span className="sc-field__label">Time Slot</span>
-            <div className="row" style={{ gap: "6px", flexWrap: "nowrap" }}>
-              <input
-                type="time"
-                aria-label="Period start time"
-                className="input sc-input"
-                style={{ minWidth: 0, flex: 1 }}
-                value={range ? minsToInputTime(range[0]) : "09:00"}
-                onChange={(e) => {
-                  const endStr = range ? minsToInputTime(range[1]) : "10:00";
-                  onChangeTimeSlot(`${e.target.value}-${endStr}`);
-                }}
-              />
-              <input
-                type="time"
-                aria-label="Period end time"
-                className="input sc-input"
-                style={{ minWidth: 0, flex: 1 }}
-                value={range ? minsToInputTime(range[1]) : "10:00"}
-                onChange={(e) => {
-                  const startStr = range ? minsToInputTime(range[0]) : "09:00";
-                  onChangeTimeSlot(`${startStr}-${e.target.value}`);
-                }}
-              />
-              <input
-                type="text"
-                className="input sc-input"
-                style={{ minWidth: 0, flex: 1.15 }}
-                placeholder="09:00-10:00"
-                value={editTimeSlot}
-                onChange={(e) => onChangeTimeSlot(e.target.value)}
-                required
-              />
-            </div>
-          </label>
-          {isTeacher ? (
-            <>
-              <input
-                type="text"
-                className="input sc-input"
-                placeholder="Class & Sem (e.g. AIML · Sem 3)"
-                value={editTeacher}
-                onChange={(e) => onChangeTeacher(e.target.value)}
-                required
-              />
-              <input
-                type="text"
-                className="input sc-input"
-                placeholder="Subject name & code (e.g. Machine Learning AI301)"
-                value={editSubject}
-                onChange={(e) => onChangeSubject(e.target.value)}
-                required
-              />
-            </>
-          ) : (
-            <>
-              <input
-                type="text"
-                className="input sc-input"
-                placeholder="Subject name & code (e.g. Machine Learning AI301)"
-                value={editSubject}
-                onChange={(e) => onChangeSubject(e.target.value)}
-                required
-              />
-              <input
-                type="text"
-                className="input sc-input"
-                placeholder="Teacher name"
-                value={editTeacher}
-                onChange={(e) => onChangeTeacher(e.target.value)}
-              />
-            </>
-          )}
+        <div className="row items-center justify-between">
+          <strong>
+            {isTeacher ? "Edit Teaching Slot" : `Edit ${crClass?.name ?? `${dept} (${sem})`}`} ·{" "}
+            {editingKey.replace("|", " · ")}
+          </strong>
+          <button type="button" className="btn btn--secondary" onClick={onCancel}>
+            Cancel
+          </button>
         </div>
-        <div className="row flex-wrap items-center justify-between">
-          <input
-            type="text"
-            className="input sc-input max-w-[240px]"
-            placeholder="Room / Lab (optional)"
-            value={editRoom}
-            onChange={(e) => onChangeRoom(e.target.value)}
-          />
-          <div className="row gap-2">
-            {hasExistingCell && (
-              <button type="button" className="btn btn--secondary" onClick={onRemove}>
-                Remove Class
-              </button>
+        <form className="stack" onSubmit={onSave}>
+          <div className="grid-2">
+            <label className="sc-field">
+              <span className="sc-field__label">Day</span>
+              <select
+                className="select sc-input"
+                value={editDay}
+                onChange={(e) => onChangeDay(e.target.value)}
+              >
+                {SCHEDULE_DAYS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="sc-field">
+              <span className="sc-field__label">Time Slot</span>
+              <div className="row" style={{ gap: "6px", flexWrap: "nowrap" }}>
+                <input
+                  type="time"
+                  aria-label="Period start time"
+                  className="input sc-input"
+                  style={{ minWidth: 0, flex: 1 }}
+                  value={range ? minsToInputTime(range[0]) : "09:00"}
+                  onChange={(e) => {
+                    const endStr = range ? minsToInputTime(range[1]) : "10:00";
+                    onChangeTimeSlot(`${e.target.value}-${endStr}`);
+                  }}
+                />
+                <input
+                  type="time"
+                  aria-label="Period end time"
+                  className="input sc-input"
+                  style={{ minWidth: 0, flex: 1 }}
+                  value={range ? minsToInputTime(range[1]) : "10:00"}
+                  onChange={(e) => {
+                    const startStr = range ? minsToInputTime(range[0]) : "09:00";
+                    onChangeTimeSlot(`${startStr}-${e.target.value}`);
+                  }}
+                />
+                <input
+                  type="text"
+                  className="input sc-input"
+                  style={{ minWidth: 0, flex: 1.15 }}
+                  placeholder="09:00-10:00"
+                  value={editTimeSlot}
+                  onChange={(e) => onChangeTimeSlot(e.target.value)}
+                  required
+                />
+              </div>
+            </label>
+            {isTeacher ? (
+              <>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="Class & Sem (e.g. AIML · Sem 3)"
+                  value={editTeacher}
+                  onChange={(e) => onChangeTeacher(e.target.value)}
+                  required
+                />
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="Subject name & code (e.g. Machine Learning AI301)"
+                  value={editSubject}
+                  onChange={(e) => onChangeSubject(e.target.value)}
+                  required
+                />
+              </>
+            ) : (
+              <>
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="Subject name & code (e.g. Machine Learning AI301)"
+                  value={editSubject}
+                  onChange={(e) => onChangeSubject(e.target.value)}
+                  required
+                />
+                <input
+                  type="text"
+                  className="input sc-input"
+                  placeholder="Teacher name"
+                  value={editTeacher}
+                  onChange={(e) => onChangeTeacher(e.target.value)}
+                />
+              </>
             )}
-            <button type="submit" className="btn sc-btn-primary">
-              Save Class
-            </button>
           </div>
-        </div>
-      </form>
+          <div className="row flex-wrap items-center justify-between">
+            <input
+              type="text"
+              className="input sc-input max-w-[240px]"
+              placeholder="Room / Lab (optional)"
+              value={editRoom}
+              onChange={(e) => onChangeRoom(e.target.value)}
+            />
+            <div className="row gap-2">
+              {hasExistingCell && (
+                <button type="button" className="btn btn--secondary" onClick={onRemove}>
+                  Remove Class
+                </button>
+              )}
+              <button type="submit" className="btn sc-btn-primary">
+                Save Class
+              </button>
+            </div>
+          </div>
+        </form>
       </section>
     </div>
   );

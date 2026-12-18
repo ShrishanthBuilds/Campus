@@ -200,12 +200,13 @@ export function resolveRealCurrentAndNext(input: {
   >();
 
   for (const item of raw) {
-    const day = normalizeScheduleDay(item.day);
-    const timeSlot = normalizeScheduleTimeSlot(item.timeSlot);
+    const day = normalizeScheduleDay(String(item.day ?? ""));
+    const timeSlot = normalizeScheduleTimeSlot(String(item.timeSlot ?? ""));
+    const subjectStr = String(item.subject ?? "").trim();
     const range = parseSlotRangeMinutes(timeSlot);
-    if (!day || !range || isBreakLabel(item.subject)) continue;
+    if (!day || !range || isBreakLabel(subjectStr)) continue;
     const [startMin, endMin] = range;
-    const normSubj = item.subject.trim().toLowerCase();
+    const normSubj = subjectStr.toLowerCase();
     const key = `${day}|${timeSlot}|${normSubj}`;
     const existing = deduped.get(key);
     if (!existing || item.priority > existing.priority) {
@@ -214,8 +215,8 @@ export function resolveRealCurrentAndNext(input: {
         timeSlot,
         startMin,
         endMin,
-        subject: item.subject.trim(),
-        detail: item.detail.trim() || "Class Schedule",
+        subject: subjectStr,
+        detail: String(item.detail ?? "").trim() || "Class Schedule",
         ...(item.classId ? { classId: item.classId } : {}),
         ...(item.className ? { className: item.className } : {}),
         ...(item.room ? { room: item.room } : {}),

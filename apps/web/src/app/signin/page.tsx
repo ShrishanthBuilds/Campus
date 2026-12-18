@@ -20,6 +20,8 @@ function SignInContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextRaw = searchParams.get("next");
+  const oauthError = searchParams.get("oauthError");
+  const modeParam = searchParams.get("mode");
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
@@ -81,7 +83,11 @@ function SignInContent() {
             </Link>
           </div>
 
-          <AuthSignInPanel nextPath={nextRaw} />
+          <AuthSignInPanel
+            nextPath={nextRaw}
+            oauthError={oauthError}
+            initialMode={modeParam === "register" ? "signup" : "login"}
+          />
         </section>
       </div>
     </div>

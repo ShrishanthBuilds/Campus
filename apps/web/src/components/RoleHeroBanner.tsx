@@ -187,9 +187,8 @@ export function RoleHeroBanner({
     };
   }, [role, userId, showClassCard]);
 
-  const { current, next, upcoming } = scheduleState;
+  const { current, next } = scheduleState;
   const primarySlot = current ?? next;
-  const followUpSlots = current ? upcoming.slice(0, 3) : upcoming.slice(1, 3);
   const primaryTint = primarySlot ? getSubjectTint(primarySlot.subject) : null;
 
   return (
@@ -199,14 +198,14 @@ export function RoleHeroBanner({
         <p
           className="sc-role-hero__quote"
           style={{
-            marginTop: "1.2rem",
-            marginBottom: "0.75rem",
-            fontSize: "0.94rem",
+            marginTop: "0.9rem",
+            marginBottom: "0.5rem",
+            fontSize: "0.9rem",
             fontWeight: 400,
             letterSpacing: "0.18em",
             textTransform: "uppercase",
             opacity: 0.84,
-            lineHeight: 1.7,
+            lineHeight: 1.6,
             maxWidth: "40rem",
             marginLeft: "auto",
             marginRight: "auto",
@@ -221,11 +220,12 @@ export function RoleHeroBanner({
             aria-label="Real schedule next status"
             style={{
               width: "100%",
-              maxWidth: "590px",
-              padding: "0.95rem 1.15rem",
+              maxWidth: "460px",
+              padding: "0.65rem 0.9rem",
               textAlign: "left",
-              marginTop: "0.4rem",
+              marginTop: "0.25rem",
               background: "rgba(11, 18, 28, 0.90)",
+              gap: "0.28rem",
               ...(primaryTint ? { borderLeft: `4px solid ${primaryTint.border}` } : {}),
             }}
           >
@@ -234,18 +234,17 @@ export function RoleHeroBanner({
               style={{
                 justifyContent: "space-between",
                 alignItems: "center",
-                gap: "0.65rem",
-                flexWrap: "wrap",
+                gap: "0.5rem",
               }}
             >
-              <div className="row" style={{ alignItems: "center", gap: "0.5rem" }}>
+              <div className="row" style={{ alignItems: "center", gap: "0.45rem" }}>
                 <span
-                  className={`badge ${current ? "badge--ok" : next ? "badge--ok" : "badge--pending"}`}
-                  style={{ fontSize: "0.72rem", letterSpacing: "0.03em" }}
+                  className={`badge ${current || next ? "badge--ok" : "badge--pending"}`}
+                  style={{ fontSize: "0.68rem", letterSpacing: "0.03em", padding: "2px 8px" }}
                 >
-                  {current ? "● LIVE CLASS NOW" : next ? "UP NEXT IN SCHEDULE" : "SCHEDULE"}
+                  {current ? "● LIVE" : next ? "UP NEXT" : "SCHEDULE"}
                 </span>
-                <span style={{ fontSize: "0.82rem", fontWeight: 600, opacity: 0.88 }}>
+                <span style={{ fontSize: "0.78rem", fontWeight: 600, opacity: 0.9 }}>
                   {current
                     ? `${current.timeLabel}${current.minutesRemaining ? ` · ${current.minutesRemaining}m left` : ""}`
                     : next
@@ -254,47 +253,45 @@ export function RoleHeroBanner({
                             ? ` (${formatCountdownLabel(next.startsInMinutes)})`
                             : ""
                         }`
-                      : "Today"}
+                      : "No slots yet"}
                 </span>
               </div>
-              <div className="row" style={{ gap: "10px", alignItems: "center" }}>
-                {primarySlot?.classId && (
-                  <Link
-                    href={`/classes?classId=${encodeURIComponent(primarySlot.classId)}`}
-                    className="sc-text-btn"
-                    style={{ fontSize: "0.8rem" }}
-                  >
-                    Enter Classroom →
-                  </Link>
-                )}
-                <Link href="/schedule" className="sc-text-btn" style={{ fontSize: "0.82rem" }}>
-                  Schedule →
-                </Link>
-              </div>
+              <Link href="/schedule" className="sc-text-btn" style={{ fontSize: "0.78rem" }}>
+                Schedule →
+              </Link>
             </div>
 
             {primarySlot ? (
-              <div className="stack" style={{ gap: "0.35rem", marginTop: "0.35rem" }}>
+              <div className="stack" style={{ gap: "0.18rem" }}>
                 <div
                   className="row"
-                  style={{ justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem" }}
+                  style={{ justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}
                 >
-                  <strong style={{ fontSize: "1.02rem" }}>{primarySlot.subject}</strong>
+                  <strong style={{ fontSize: "0.94rem", lineHeight: 1.25 }}>
+                    {primarySlot.subject}
+                  </strong>
                   {primarySlot.room && (
-                    <span className="badge" style={{ fontSize: "0.7rem" }}>
+                    <span className="badge" style={{ fontSize: "0.66rem", padding: "1px 7px" }}>
                       {primarySlot.room}
                     </span>
                   )}
                 </div>
-                <div className="muted" style={{ fontSize: "0.82rem" }}>
+                <div
+                  className="muted"
+                  style={{
+                    fontSize: "0.77rem",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
                   {primarySlot.detail}
                 </div>
-
                 {current?.progressPercent !== undefined && (
                   <div
                     aria-label={`Lecture progress ${current.progressPercent}%`}
                     style={{
-                      height: "5px",
+                      height: "4px",
                       borderRadius: "999px",
                       background: "var(--border)",
                       overflow: "hidden",
@@ -312,61 +309,10 @@ export function RoleHeroBanner({
                     />
                   </div>
                 )}
-
-                {followUpSlots.length > 0 && (
-                  <div
-                    className="stack"
-                    style={{
-                      gap: "0.3rem",
-                      marginTop: "0.4rem",
-                      paddingTop: "0.45rem",
-                      borderTop: "1px solid var(--border)",
-                    }}
-                  >
-                    <span
-                      className="muted"
-                      style={{
-                        fontSize: "0.7rem",
-                        fontWeight: 700,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.06em",
-                      }}
-                    >
-                      {current ? "Schedule Next" : "Coming Up Later"}
-                    </span>
-                    {followUpSlots.map((slot) => (
-                      <div
-                        key={slot.id}
-                        className="row"
-                        style={{
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: "0.5rem",
-                          fontSize: "0.8rem",
-                        }}
-                      >
-                        <span style={{ fontWeight: 500, minWidth: 0 }}>
-                          {slot.subject}
-                          {slot.room ? ` · ${slot.room}` : ""}
-                        </span>
-                        <span
-                          className="muted"
-                          style={{ whiteSpace: "nowrap", fontSize: "0.76rem" }}
-                        >
-                          {slot.dayShort} · {slot.timeLabel}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             ) : (
-              <div className="muted" style={{ fontSize: "0.84rem", marginTop: "0.3rem" }}>
-                No classes in your schedule yet. Open{" "}
-                <Link href="/schedule" className="sc-text-btn" style={{ fontSize: "0.84rem" }}>
-                  Schedule
-                </Link>{" "}
-                to Auto Arrange or add periods from your classes.
+              <div className="muted" style={{ fontSize: "0.78rem" }}>
+                Open Schedule to Auto Arrange or add periods.
               </div>
             )}
           </div>

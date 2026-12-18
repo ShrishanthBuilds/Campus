@@ -1432,270 +1432,278 @@ export default function ProfilePage() {
       {detail.user.role !== "teacher" && (
         <section className="card stack sc-reveal">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <h2 className="card__title" style={{ margin: 0 }}>
-              Academic &amp; Class Details
-            </h2>
-            <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
-              Editable for 1 week after registration (until verified by a teacher). Class membership
-              is locked for 6 months after the 1-week grace period or teacher verification.
-            </p>
-          </div>
-          {detail.locks.canEditAcademic ? (
-            <span className="badge badge--ok">1-Week Grace Period Active</span>
-          ) : (
-            <span className="badge badge--warn">Locked</span>
-          )}
-        </div>
-
-        {detail.academic ? (
-          <div className="grid-2">
-            <div className="list-item">
-              <div className="muted" style={{ fontSize: "0.78rem" }}>
-                University
-              </div>
-              <strong>{detail.academic.universityName}</strong>
-            </div>
-            <div className="list-item">
-              <div className="muted" style={{ fontSize: "0.78rem" }}>
-                College
-              </div>
-              <strong>{detail.academic.collegeName}</strong>
-            </div>
-            <div className="list-item">
-              <div className="muted" style={{ fontSize: "0.78rem" }}>
-                Branch &amp; Roll Number
-              </div>
-              <strong>
-                {detail.academic.branchName} · {detail.academic.rollNumber}
-              </strong>
-            </div>
-            <div className="list-item">
-              <div className="muted" style={{ fontSize: "0.78rem" }}>
-                Teacher Verification
-              </div>
-              <strong>{detail.academic.verificationStatus ?? "pending"}</strong>
-            </div>
-          </div>
-        ) : (
-          <p className="muted">No academic registration saved yet.</p>
-        )}
-
-        {detail.locks.academicLockReason ? (
-          <div className="alert">{detail.locks.academicLockReason}</div>
-        ) : (
-          <div>
-            <button
-              type="button"
-              className="btn btn--secondary"
-              onClick={() => setEditAcademic((v) => !v)}
-            >
-              {editAcademic ? "Cancel Academic Edit" : "Modify Academic Details"}
-            </button>
-          </div>
-        )}
-
-        {editAcademic && detail.locks.canEditAcademic && catalog && (
-          <div className="grid-2" style={{ marginTop: "0.5rem" }}>
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>University</span>
-              <select
-                className="input"
-                value={universityId}
-                onChange={(e) => {
-                  setUniversityId(e.target.value);
-                  setCollegeId("");
-                  setBranchId("");
-                  setSemesterId("");
-                  setSectionId("");
-                }}
-              >
-                <option value="">Select university</option>
-                {dedupedUniversities.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>College</span>
-              <select
-                className="input"
-                value={collegeId}
-                onChange={(e) => {
-                  setCollegeId(e.target.value);
-                  setBranchId("");
-                  setSemesterId("");
-                  setSectionId("");
-                }}
-              >
-                <option value="">Select college</option>
-                {filteredColleges.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Branch</span>
-              <select
-                className="input"
-                value={branchId}
-                onChange={(e) => {
-                  setBranchId(e.target.value);
-                  setSemesterId("");
-                  setSectionId("");
-                }}
-              >
-                <option value="">Select branch</option>
-                {filteredBranches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Sem</span>
-              <select
-                className="input"
-                value={semesterId}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSemesterId(val);
-                  if (val === "__custom__" || val.startsWith("__num__:")) {
-                    setSectionId("__sec__:A");
-                  } else {
-                    setSectionId("");
-                  }
-                }}
-              >
-                <option value="">Select sem</option>
-                {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => {
-                  const match = filteredSemesters.find((s) => parseSemesterNumber(s) === num);
-                  return (
-                    <option key={`profile-sem-${num}`} value={match ? match.id : `__num__:${num}`}>
-                      {match ? formatSemLabel(match.name) : `Sem ${num}`}
-                    </option>
-                  );
-                })}
-                {filteredSemesters
-                  .filter((s) => {
-                    const n = parseSemesterNumber(s);
-                    return n === null || n < 1 || n > 12;
-                  })
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {formatSemLabel(s.name)}
-                    </option>
-                  ))}
-                <option value="__custom__">Custom sem…</option>
-              </select>
-              {semesterId === "__custom__" && (
-                <input
-                  type="number"
-                  min={1}
-                  max={99}
-                  step={1}
-                  className="input"
-                  aria-label="Academic custom sem number"
-                  placeholder="Enter sem # (e.g. 13)"
-                  value={academicCustomSemNum}
-                  onChange={(e) => setAcademicCustomSemNum(e.target.value)}
-                />
-              )}
-            </label>
-
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Section</span>
-              <select
-                className="input"
-                value={sectionId}
-                onChange={(e) => setSectionId(e.target.value)}
-              >
-                <option value="">Select section</option>
-                {filteredSections.map((sec) => (
-                  <option key={sec.id} value={sec.id}>
-                    {sec.name}
-                  </option>
-                ))}
-                {semesterId && filteredSections.length === 0 && (
-                  <>
-                    <option value="__sec__:A">A</option>
-                    <option value="__sec__:B">B</option>
-                    <option value="__sec__:C">C</option>
-                  </>
-                )}
-                <option value="__custom_section__">Custom section…</option>
-              </select>
-              {sectionId === "__custom_section__" && (
-                <input
-                  type="text"
-                  maxLength={20}
-                  className="input"
-                  aria-label="Academic custom section name"
-                  placeholder="Enter section (e.g. C, D, AIML-A)"
-                  value={academicCustomSection}
-                  onChange={(e) => setAcademicCustomSection(e.target.value)}
-                />
-              )}
-            </label>
-
-            <label className="stack" style={{ gap: "0.3rem" }}>
-              <span>Roll Number / USN</span>
-              <input
-                className="input"
-                value={rollNumber}
-                onChange={(e) => setRollNumber(e.target.value)}
-              />
-            </label>
-
-            <div className="row" style={{ gridColumn: "1 / -1", justifyContent: "flex-end" }}>
-              <button
-                type="button"
-                className="btn sc-btn-primary"
-                onClick={() => void handleSaveAcademic()}
-                disabled={saving}
-              >
-                Save Academic Changes
-              </button>
-            </div>
-          </div>
-        )}
-
-        {detail.classMembership && (
-          <div
-            className="list-item row"
-            style={{ justifyContent: "space-between", alignItems: "center" }}
-          >
             <div>
-              <strong>
-                {detail.classMembership.className}
-                {detail.classMembership.branchName ? ` — ${detail.classMembership.branchName}` : ""}
-              </strong>
-              <div className="muted" style={{ fontSize: "0.82rem" }}>
-                Joined {new Date(detail.classMembership.joinedAt).toLocaleDateString()}
-                {detail.locks.classLeaveLockReason ? ` · ${detail.locks.classLeaveLockReason}` : ""}
+              <h2 className="card__title" style={{ margin: 0 }}>
+                Academic &amp; Class Details
+              </h2>
+              <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.86rem" }}>
+                Editable for 1 week after registration (until verified by a teacher). Class
+                membership is locked for 6 months after the 1-week grace period or teacher
+                verification.
+              </p>
+            </div>
+            {detail.locks.canEditAcademic ? (
+              <span className="badge badge--ok">1-Week Grace Period Active</span>
+            ) : (
+              <span className="badge badge--warn">Locked</span>
+            )}
+          </div>
+
+          {detail.academic ? (
+            <div className="grid-2">
+              <div className="list-item">
+                <div className="muted" style={{ fontSize: "0.78rem" }}>
+                  University
+                </div>
+                <strong>{detail.academic.universityName}</strong>
+              </div>
+              <div className="list-item">
+                <div className="muted" style={{ fontSize: "0.78rem" }}>
+                  College
+                </div>
+                <strong>{detail.academic.collegeName}</strong>
+              </div>
+              <div className="list-item">
+                <div className="muted" style={{ fontSize: "0.78rem" }}>
+                  Branch &amp; Roll Number
+                </div>
+                <strong>
+                  {detail.academic.branchName} · {detail.academic.rollNumber}
+                </strong>
+              </div>
+              <div className="list-item">
+                <div className="muted" style={{ fontSize: "0.78rem" }}>
+                  Teacher Verification
+                </div>
+                <strong>{detail.academic.verificationStatus ?? "pending"}</strong>
               </div>
             </div>
-            {detail.locks.canLeaveClass ? (
+          ) : (
+            <p className="muted">No academic registration saved yet.</p>
+          )}
+
+          {detail.locks.academicLockReason ? (
+            <div className="alert">{detail.locks.academicLockReason}</div>
+          ) : (
+            <div>
               <button
                 type="button"
                 className="btn btn--secondary"
-                onClick={() => void handleLeaveClass()}
+                onClick={() => setEditAcademic((v) => !v)}
               >
-                Leave Class
+                {editAcademic ? "Cancel Academic Edit" : "Modify Academic Details"}
               </button>
-            ) : (
-              <span className="badge badge--warn">6-Month Lock</span>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+
+          {editAcademic && detail.locks.canEditAcademic && catalog && (
+            <div className="grid-2" style={{ marginTop: "0.5rem" }}>
+              <label className="stack" style={{ gap: "0.3rem" }}>
+                <span>University</span>
+                <select
+                  className="input"
+                  value={universityId}
+                  onChange={(e) => {
+                    setUniversityId(e.target.value);
+                    setCollegeId("");
+                    setBranchId("");
+                    setSemesterId("");
+                    setSectionId("");
+                  }}
+                >
+                  <option value="">Select university</option>
+                  {dedupedUniversities.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="stack" style={{ gap: "0.3rem" }}>
+                <span>College</span>
+                <select
+                  className="input"
+                  value={collegeId}
+                  onChange={(e) => {
+                    setCollegeId(e.target.value);
+                    setBranchId("");
+                    setSemesterId("");
+                    setSectionId("");
+                  }}
+                >
+                  <option value="">Select college</option>
+                  {filteredColleges.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="stack" style={{ gap: "0.3rem" }}>
+                <span>Branch</span>
+                <select
+                  className="input"
+                  value={branchId}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    setSemesterId("");
+                    setSectionId("");
+                  }}
+                >
+                  <option value="">Select branch</option>
+                  {filteredBranches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="stack" style={{ gap: "0.3rem" }}>
+                <span>Sem</span>
+                <select
+                  className="input"
+                  value={semesterId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSemesterId(val);
+                    if (val === "__custom__" || val.startsWith("__num__:")) {
+                      setSectionId("__sec__:A");
+                    } else {
+                      setSectionId("");
+                    }
+                  }}
+                >
+                  <option value="">Select sem</option>
+                  {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => {
+                    const match = filteredSemesters.find((s) => parseSemesterNumber(s) === num);
+                    return (
+                      <option
+                        key={`profile-sem-${num}`}
+                        value={match ? match.id : `__num__:${num}`}
+                      >
+                        {match ? formatSemLabel(match.name) : `Sem ${num}`}
+                      </option>
+                    );
+                  })}
+                  {filteredSemesters
+                    .filter((s) => {
+                      const n = parseSemesterNumber(s);
+                      return n === null || n < 1 || n > 12;
+                    })
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {formatSemLabel(s.name)}
+                      </option>
+                    ))}
+                  <option value="__custom__">Custom sem…</option>
+                </select>
+                {semesterId === "__custom__" && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    step={1}
+                    className="input"
+                    aria-label="Academic custom sem number"
+                    placeholder="Enter sem # (e.g. 13)"
+                    value={academicCustomSemNum}
+                    onChange={(e) => setAcademicCustomSemNum(e.target.value)}
+                  />
+                )}
+              </label>
+
+              <label className="stack" style={{ gap: "0.3rem" }}>
+                <span>Section</span>
+                <select
+                  className="input"
+                  value={sectionId}
+                  onChange={(e) => setSectionId(e.target.value)}
+                >
+                  <option value="">Select section</option>
+                  {filteredSections.map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.name}
+                    </option>
+                  ))}
+                  {semesterId && filteredSections.length === 0 && (
+                    <>
+                      <option value="__sec__:A">A</option>
+                      <option value="__sec__:B">B</option>
+                      <option value="__sec__:C">C</option>
+                    </>
+                  )}
+                  <option value="__custom_section__">Custom section…</option>
+                </select>
+                {sectionId === "__custom_section__" && (
+                  <input
+                    type="text"
+                    maxLength={20}
+                    className="input"
+                    aria-label="Academic custom section name"
+                    placeholder="Enter section (e.g. C, D, AIML-A)"
+                    value={academicCustomSection}
+                    onChange={(e) => setAcademicCustomSection(e.target.value)}
+                  />
+                )}
+              </label>
+
+              <label className="stack" style={{ gap: "0.3rem" }}>
+                <span>Roll Number / USN</span>
+                <input
+                  className="input"
+                  value={rollNumber}
+                  onChange={(e) => setRollNumber(e.target.value)}
+                />
+              </label>
+
+              <div className="row" style={{ gridColumn: "1 / -1", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="btn sc-btn-primary"
+                  onClick={() => void handleSaveAcademic()}
+                  disabled={saving}
+                >
+                  Save Academic Changes
+                </button>
+              </div>
+            </div>
+          )}
+
+          {detail.classMembership && (
+            <div
+              className="list-item row"
+              style={{ justifyContent: "space-between", alignItems: "center" }}
+            >
+              <div>
+                <strong>
+                  {detail.classMembership.className}
+                  {detail.classMembership.branchName
+                    ? ` — ${detail.classMembership.branchName}`
+                    : ""}
+                </strong>
+                <div className="muted" style={{ fontSize: "0.82rem" }}>
+                  Joined {new Date(detail.classMembership.joinedAt).toLocaleDateString()}
+                  {detail.locks.classLeaveLockReason
+                    ? ` · ${detail.locks.classLeaveLockReason}`
+                    : ""}
+                </div>
+              </div>
+              {detail.locks.canLeaveClass ? (
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => void handleLeaveClass()}
+                >
+                  Leave Class
+                </button>
+              ) : (
+                <span className="badge badge--warn">6-Month Lock</span>
+              )}
+            </div>
+          )}
         </section>
       )}
     </div>

@@ -20,16 +20,43 @@ function getSafeNextPath(raw: string | null): string | null {
   return raw;
 }
 
-export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: string | null }) {
+function formatOAuthErrorMessage(code: string | null | undefined): string | null {
+  if (!code) return null;
+  switch (code) {
+    case "state_mismatch":
+    case "expired":
+      return "Your Google sign-in session expired or came from a different browser tab/host. Click 'Sign in with Google' below to try again.";
+    case "access_denied":
+      return "Google sign-in was cancelled. You can try again or use your email and password.";
+    case "unverified_email":
+      return "Your Google account email must be verified before signing in.";
+    case "not_configured":
+      return "Google sign-in is not configured on this server. Please use email and password.";
+    case "invalid_request":
+    case "provider_error":
+    default:
+      return "Google sign-in could not be completed. Please try again.";
+  }
+}
+
+export function AuthSignInPanel({
+  nextPath = null,
+  oauthError = null,
+  initialMode = "login",
+}: {
+  readonly nextPath?: string | null;
+  readonly oauthError?: string | null;
+  readonly initialMode?: "login" | "signup";
+}) {
   const router = useRouter();
-  const [mode, setMode] = useState<AuthMode>("login");
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [signupRole, setSignupRole] = useState<"student" | "teacher">("student");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => formatOAuthErrorMessage(oauthError));
   const [notice, setNotice] = useState<string | null>(null);
 
   function switchMode(next: AuthMode) {
@@ -44,7 +71,7 @@ export function AuthSignInPanel({ nextPath = null }: { readonly nextPath?: strin
     if (typeof window !== "undefined") {
       sessionStorage.setItem("sc_guest_demo", "1");
     }
-    router.push("/");
+    router.push("/explore");
   }
 
   async function handleSubmit(e: FormEvent) {

@@ -145,7 +145,8 @@ export function googleSignInUrl(): string {
 }
 
 export type GoogleSignInPrepResult =
-  { readonly ok: true; readonly url: string } | { readonly ok: false; readonly message: string };
+  | { readonly ok: true; readonly url: string; readonly startUrl: string }
+  | { readonly ok: false; readonly message: string };
 
 export async function prepareGoogleSignInSafe(): Promise<GoogleSignInPrepResult> {
   try {
@@ -156,11 +157,16 @@ export async function prepareGoogleSignInSafe(): Promise<GoogleSignInPrepResult>
     });
     const json = (await res.json()) as {
       ok?: boolean;
-      data?: { authorizationUrl?: string };
+      data?: { authorizationUrl?: string; startUrl?: string };
       error?: { code?: string; message?: string };
     };
-    if (res.ok && json.ok && json.data?.authorizationUrl) {
-      return { ok: true, url: json.data.authorizationUrl };
+    if (res.ok && json.ok && (json.data?.startUrl || json.data?.authorizationUrl)) {
+      const startUrl = json.data?.startUrl ?? json.data!.authorizationUrl!;
+      return {
+        ok: true,
+        url: startUrl,
+        startUrl,
+      };
     }
     return {
       ok: false,

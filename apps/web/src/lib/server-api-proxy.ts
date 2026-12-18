@@ -110,6 +110,15 @@ function buildForwardHeaders(request: Request): Headers {
     }
   }
 
+  const forwardedHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (forwardedHost && !headers.has("x-forwarded-host")) {
+    headers.set("x-forwarded-host", forwardedHost);
+  }
+  const forwardedProto = request.headers.get("x-forwarded-proto");
+  if (forwardedProto && !headers.has("x-forwarded-proto")) {
+    headers.set("x-forwarded-proto", forwardedProto);
+  }
+
   return headers;
 }
 

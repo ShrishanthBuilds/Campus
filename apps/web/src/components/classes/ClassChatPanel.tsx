@@ -85,10 +85,7 @@ export function ClassChatPanel({
 
   return (
     <>
-      <div
-        ref={messagesScrollRef}
-        className="stack min-h-0 flex-1 gap-2.5 overflow-y-auto pr-1"
-      >
+      <div ref={messagesScrollRef} className="stack min-h-0 flex-1 gap-2.5 overflow-y-auto pr-1">
         {loadingMessages ? (
           <p className="muted">Loading class messages…</p>
         ) : messages.length === 0 ? (
