@@ -1,5 +1,6 @@
 import { wrapUntrustedDocumentData } from "../lib/quotas.js";
 import type { AiRouterService } from "./ai-router.js";
+import { cleanScheduleTextFragment } from "./timetable-parser.js";
 import {
   parseClassTimetableText,
   type ParsedClassTimetableEntry,
@@ -83,6 +84,19 @@ function normalizeTimeSlot(raw: string | undefined): string {
   return `${fmt(startMins)}-${fmt(endMins)}`;
 }
 
+function slotMinuteRange(slot: string): [number, number] | null {
+  const m = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(slot);
+  if (!m) return null;
+  return [Number(m[1]) * 60 + Number(m[2]), Number(m[3]) * 60 + Number(m[4])];
+}
+
+function timeSlotsOverlap(a: string, b: string): boolean {
+  const ra = slotMinuteRange(a);
+  const rb = slotMinuteRange(b);
+  if (!ra || !rb) return a === b;
+  return ra[0] < rb[1] && rb[0] < ra[1];
+}
+
 function parseJsonObjectSafe(rawText: string): Record<string, unknown> | null {
   const cleaned = rawText
     .trim()
@@ -105,11 +119,13 @@ function parseJsonObjectSafe(rawText: string): Record<string, unknown> | null {
 }
 
 const BREAK_LETTER_RE = /^[a-z]$/i;
-const BREAK_WORD_RE = /^(?:tea\s*break|lunch\s*break|recess|break)$/i;
+const BREAK_WORD_RE = /^(?:tea\s*break|lunch\s*break|recess|break|day\s*\/?\s*time|time|to)$/i;
+const TIME_NOISE_RE = /^\d{1,2}[:.]\d{2}\s*(?:AM|PM)?$/i;
 
 function isBreakSlotArtifact(subject: string, timeSlot: string): boolean {
   const clean = subject.trim();
   if (BREAK_WORD_RE.test(clean)) return true;
+  if (TIME_NOISE_RE.test(clean)) return true;
   if (BREAK_LETTER_RE.test(clean)) return true;
   const isKnownBreakWindow = timeSlot === "11:00-11:15" || timeSlot === "13:15-14:00";
   return isKnownBreakWindow && clean.length <= 2;
@@ -123,7 +139,7 @@ function normalizeExtractedEntries(rawItems: readonly unknown[]): ParsedClassTim
     const rec = item as Record<string, unknown>;
     const day = normalizeDay(typeof rec["day"] === "string" ? rec["day"] : undefined);
     const rawSubject = typeof rec["subject"] === "string" ? rec["subject"] : "";
-    const subject = rawSubject.replace(/^[-–—•.\s]+|[-–—•.\s]+$/g, "").trim();
+    const subject = cleanScheduleTextFragment(rawSubject);
     if (!day || !subject) continue;
     const timeSlot = normalizeTimeSlot(
       typeof rec["timeSlot"] === "string"
@@ -166,6 +182,7 @@ export async function extractTimetableEntriesWithAi(options: {
   readonly entries: ParsedClassTimetableEntry[];
   readonly aiPowered: boolean;
 }> {
+  const fallbackEntries = normalizeExtractedEntries(parseClassTimetableText(options.extractedText));
   const isImage = options.mimeType.startsWith("image/");
   const hasExtractedText = options.extractedText.trim().length > 0;
   if (options.aiRouter && (isImage || hasExtractedText)) {
@@ -214,15 +231,90 @@ export async function extractTimetableEntriesWithAi(options: {
       if (Array.isArray(rawEntries)) {
         const normalized = normalizeExtractedEntries(rawEntries);
         if (normalized.length > 0) {
-          return { entries: normalized, aiPowered: true };
+          const isStructuredCoordGrid =
+            options.extractedText.includes("[x=") && fallbackEntries.length >= 10;
+
+          if (isStructuredCoordGrid) {
+            // Coordinate-tagged RapidOCR grids preserve exact row/column geometry and spans;
+            // reconcile AI phrasing/faculty enrichment onto the coordinate grid slots so AI
+            // never shifts afternoon/lab columns or creates intra-day overlaps.
+            const aiByKey = new Map(normalized.map((e) => [`${e.day}|${e.timeSlot}`, e]));
+            const reconciled = fallbackEntries.map((fb) => {
+              const aiExact = aiByKey.get(`${fb.day}|${fb.timeSlot}`);
+              const aiOverlap =
+                aiExact ??
+                normalized.find(
+                  (e) => e.day === fb.day && timeSlotsOverlap(e.timeSlot, fb.timeSlot),
+                );
+              let finalSubject = fb.subject;
+              if (aiExact) {
+                const aiNorm = aiExact.subject.toLowerCase().replace(/[^a-z0-9]/g, "");
+                const fbNorm = fb.subject.toLowerCase().replace(/[^a-z0-9]/g, "");
+                const isSameSubjectRoot =
+                  aiNorm.length >= 2 &&
+                  fbNorm.length >= 2 &&
+                  (aiNorm.includes(fbNorm) || fbNorm.includes(aiNorm));
+                const isTruncatedAi =
+                  isSameSubjectRoot && fb.subject.length > aiExact.subject.length;
+                if (
+                  isSameSubjectRoot &&
+                  !isTruncatedAi &&
+                  aiExact.subject.length > fb.subject.length
+                ) {
+                  finalSubject = aiExact.subject;
+                }
+              }
+              return {
+                day: fb.day,
+                timeSlot: fb.timeSlot,
+                subject: finalSubject,
+                room: fb.room ?? aiOverlap?.room ?? null,
+                teacherName: fb.teacherName ?? aiOverlap?.teacherName ?? null,
+              };
+            });
+            return { entries: reconciled.slice(0, 120), aiPowered: true };
+          }
+
+          const fallbackByKey = new Map(fallbackEntries.map((e) => [`${e.day}|${e.timeSlot}`, e]));
+          const enriched = normalized.map((item) => {
+            const match = fallbackByKey.get(`${item.day}|${item.timeSlot}`);
+            if (!match) return item;
+            const itemNorm = item.subject.toLowerCase().replace(/[^a-z0-9]/g, "");
+            const matchNorm = match.subject.toLowerCase().replace(/[^a-z0-9]/g, "");
+            const useFullerSubject =
+              itemNorm.length >= 3 &&
+              matchNorm.includes(itemNorm) &&
+              match.subject.length > item.subject.length;
+            return {
+              ...item,
+              subject: useFullerSubject ? match.subject : item.subject,
+              teacherName: item.teacherName ?? match.teacherName,
+              room: item.room ?? match.room,
+            };
+          });
+          if (fallbackEntries.length > enriched.length) {
+            const existingKeys = new Set(enriched.map((e) => `${e.day}|${e.timeSlot}`));
+            for (const fb of fallbackEntries) {
+              const fbStart = normalizeTimeSlot(fb.timeSlot);
+              const dayHasOverlap = enriched.some(
+                (ex) =>
+                  ex.day === fb.day &&
+                  (ex.timeSlot === fbStart || timeSlotsOverlap(ex.timeSlot, fbStart)),
+              );
+              if (!existingKeys.has(`${fb.day}|${fb.timeSlot}`) && !dayHasOverlap) {
+                enriched.push(fb);
+                existingKeys.add(`${fb.day}|${fb.timeSlot}`);
+              }
+            }
+          }
+          return { entries: enriched.slice(0, 120), aiPowered: true };
         }
       }
     } catch {
-      // Fall back to deterministic text parsing below when AI is unavailable
+      // Fall back to deterministic coordinate/text parsing below when AI is unavailable
     }
   }
 
-  const fallbackEntries = normalizeExtractedEntries(parseClassTimetableText(options.extractedText));
   return { entries: fallbackEntries, aiPowered: false };
 }
 

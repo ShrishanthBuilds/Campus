@@ -186,4 +186,74 @@ describe("timetable-ai", () => {
     assert.equal(result.aiPowered, false);
     assert.equal(result.entries.length, 1);
   });
+
+  it("extracts every Mon-Sat period, merged afternoon span, room, and faculty name from RapidOCR coordinate text", async () => {
+    const ocrGrid = [
+      "[x=13..22%] CLASS:IIISEM | [x=66..77%] ROOMNO:LH-305",
+      "[x=18..23%] 9:00AM | [x=24..30%] 10:00AM | [x=31..34%] 11:00 | [x=35..41%] 11:15AM | [x=43..48%] 12:15PM | [x=51..54%] 1:15 | [x=57..61%] 2:00PM | [x=65..69%] 2:50PM | [x=72..77%] 3.50PM",
+      "[x=13..16%] DAY/ | [x=19..21%] To | [x=26..28%] To | [x=32..34%] To | [x=37..39%] To | [x=45..47%] To | [x=51..53%] To | [x=58..60%] TO | [x=66..68%] TO | [x=74..76%] TO",
+      "[x=13..16%] TIME | [x=18..23%] 10:00AM | [x=25..30%] 11:00AM | [x=31..35%] 11:15 | [x=36..41%] 12:15PM | [x=44..48%] 1:15PM | [x=51..54%] 2:00 | [x=57..61%] 2:50PM | [x=65..69%] 3:50PM | [x=72..77%] 4.30PM",
+      "[x=13..16%] MON | [x=19..21%] M3 | [x=25..29%] DD&CO | [x=36..40%] JAVA | [x=45..47%] OS | [x=59..73%] -DSA(B1)/AEC(B2)-",
+      "[x=13..16%] TUE | [x=19..21%] OS | [x=25..29%] JAVA | [x=32..33%] E | [x=37..39%] M3 | [x=43..48%] DD&CO | [x=52..53%] N | [x=58..72%] --AEC(B1)/JAVA(B2)--",
+      "[x=42..50%] --Community | [x=52..53%] H",
+      "[x=12..16%] WED | [x=18..23%] DD&CO | [x=26..28%] DSA | [x=32..33%] B | [x=37..39%] M3 | [x=43..49%] Project.--- | [x=58..73%] --DSA(B2)/JAVA(B1)-",
+      "[x=13..16%] THU | [x=19..21%] M3 | [x=24..29%] DD&CO | [x=32..33%] E | [x=36..40%] JAVA | [x=44..47%] DSA | [x=52..53%] R | [x=56..62%] LIBRARY | [x=67..75%] PLACEMENT",
+      "[x=32..33%] A | [x=52..53%] E | [x=68..74%] ACTIVITY",
+      "[x=32..33%] K | [x=42..50%] --Community | [x=52..53%] A",
+      "[x=13..15%] FRI | [x=18..22%] JAVA | [x=26..28%] DSA | [x=37..39%] OS | [x=43..49%] Project--- | [x=52..53%] K | [x=55..62%] MENTORING | [x=64..77%] --CLUBACTIVITY-.",
+      "[x=13..16%] SAT | [x=19..21%] M3 | [x=24..29%] DD&CO | [x=38..47%] ..-SPORTS-.... | [x=60..74%] ---AICTEACTIVITY-",
+      "[x=17..23%] (Tutorial) | [x=24..30%] (Tutorial)",
+      "[x=11..16%] COURE | [x=19..25%] COURSE | [x=27..49%] NAMEOFTHESUBJECT(L-T-P-S) | [x=51..65%] NAMEOFTHESTAFF",
+      "[x=12..16%] ASC | [x=19..24%] 1BCS301 | [x=27..48%] Probability,Distributions andStatistics | [x=51..63%] Prof.Sindhu.N",
+      "[x=12..16%] IPCC | [x=19..24%] 1BCS302 | [x=26..49%] Object OrientedProgrammingwithJava | [x=51..59%] Prof.G Amala",
+      "[x=12..15%] PCC | [x=19..24%] 1BCS303 | [x=26..43%] DigitalDesign and Computer Organization | [x=51..64%] Prof.K Priyanka Pavani",
+      "[x=12..15%] PCC | [x=19..24%] 1BCS304 | [x=26..42%] Operating Systems | [x=51..59%] Prof.Sindhu K",
+      "[x=12..15%] PCC | [x=19..24%] 1BCS305 | [x=26..44%] Data Structures and Applications | [x=51..62%] Prof.Shantarani S B",
+    ].join("\n");
+
+    const result = await extractTimetableEntriesWithAi({
+      extractedText: ocrGrid,
+      mimeType: "image/jpeg",
+      filename: "timetable.jpg",
+    });
+
+    assert.equal(result.aiPowered, false);
+    assert.equal(result.entries.length, 31);
+    assert.equal(
+      result.entries.find((e) => e.day === "Monday" && e.timeSlot === "09:00-10:00")?.subject,
+      "M3",
+    );
+    assert.equal(
+      result.entries.find((e) => e.day === "Monday" && e.timeSlot === "10:00-11:00")?.subject,
+      "DD&CO",
+    );
+    assert.equal(
+      result.entries.find((e) => e.day === "Monday" && e.timeSlot === "11:15-12:15")?.teacherName,
+      "Prof. G Amala",
+    );
+    assert.equal(
+      result.entries.find((e) => e.day === "Monday" && e.timeSlot === "12:15-13:15")?.room,
+      "LH-305",
+    );
+    assert.equal(
+      result.entries.find((e) => e.day === "Monday" && e.timeSlot === "14:00-16:30")?.subject,
+      "DSA(B1) / AEC(B2)",
+    );
+    assert.equal(
+      result.entries.find((e) => e.day === "Wednesday" && e.timeSlot === "12:15-13:15")?.subject,
+      "Community Project",
+    );
+    assert.equal(
+      result.entries.find((e) => e.day === "Thursday" && e.timeSlot === "14:50-16:30")?.subject,
+      "Placement Activity",
+    );
+    assert.equal(
+      result.entries.find((e) => e.day === "Friday" && e.timeSlot === "14:50-16:30")?.subject,
+      "Club Activity",
+    );
+    assert.equal(
+      result.entries.find((e) => e.day === "Saturday" && e.timeSlot === "11:15-13:15")?.subject,
+      "Sports",
+    );
+  });
 });

@@ -2,6 +2,11 @@
 
 import type { FormEvent } from "react";
 import type { ClassRoomDto } from "@smartcampus/contracts";
+import { parseSlotRangeMinutes, SCHEDULE_DAYS } from "../../lib/schedule-grid";
+
+function minsToInputTime(mins: number): string {
+  return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+}
 
 export function ScheduleSlotEditorModal({
   editingKey,
@@ -10,9 +15,13 @@ export function ScheduleSlotEditorModal({
   dept,
   sem,
   hasExistingCell,
+  editDay,
+  editTimeSlot,
   editSubject,
   editTeacher,
   editRoom,
+  onChangeDay,
+  onChangeTimeSlot,
   onChangeSubject,
   onChangeTeacher,
   onChangeRoom,
@@ -26,9 +35,13 @@ export function ScheduleSlotEditorModal({
   readonly dept: string;
   readonly sem: string;
   readonly hasExistingCell: boolean;
+  readonly editDay: string;
+  readonly editTimeSlot: string;
   readonly editSubject: string;
   readonly editTeacher: string;
   readonly editRoom: string;
+  readonly onChangeDay: (val: string) => void;
+  readonly onChangeTimeSlot: (val: string) => void;
   readonly onChangeSubject: (val: string) => void;
   readonly onChangeTeacher: (val: string) => void;
   readonly onChangeRoom: (val: string) => void;
@@ -36,6 +49,8 @@ export function ScheduleSlotEditorModal({
   readonly onRemove: () => void;
   readonly onCancel: () => void;
 }) {
+  const range = parseSlotRangeMinutes(editTimeSlot);
+
   return (
     <section className="card stack sc-enter">
       <div className="row items-center justify-between">
@@ -49,6 +64,53 @@ export function ScheduleSlotEditorModal({
       </div>
       <form className="stack" onSubmit={onSave}>
         <div className="grid-2">
+          <label className="sc-field">
+            <span className="sc-field__label">Day</span>
+            <select
+              className="select sc-input"
+              value={editDay}
+              onChange={(e) => onChangeDay(e.target.value)}
+            >
+              {SCHEDULE_DAYS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="sc-field">
+            <span className="sc-field__label">Time Slot</span>
+            <div className="row" style={{ gap: "6px" }}>
+              <input
+                type="time"
+                aria-label="Period start time"
+                className="input sc-input"
+                value={range ? minsToInputTime(range[0]) : "09:00"}
+                onChange={(e) => {
+                  const endStr = range ? minsToInputTime(range[1]) : "10:00";
+                  onChangeTimeSlot(`${e.target.value}-${endStr}`);
+                }}
+              />
+              <input
+                type="time"
+                aria-label="Period end time"
+                className="input sc-input"
+                value={range ? minsToInputTime(range[1]) : "10:00"}
+                onChange={(e) => {
+                  const startStr = range ? minsToInputTime(range[0]) : "09:00";
+                  onChangeTimeSlot(`${startStr}-${e.target.value}`);
+                }}
+              />
+              <input
+                type="text"
+                className="input sc-input"
+                placeholder="09:00-10:00"
+                value={editTimeSlot}
+                onChange={(e) => onChangeTimeSlot(e.target.value)}
+                required
+              />
+            </div>
+          </label>
           {isTeacher ? (
             <>
               <input

@@ -1,5 +1,11 @@
 import type { ClassRoomDto, TimetableCellDto } from "@smartcampus/contracts";
-import { DEFAULT_PERIOD_SLOTS, SCHEDULE_DAYS } from "./schedule-grid";
+import {
+  buildPeriodRowsForEntries,
+  DEFAULT_PERIOD_SLOTS,
+  normalizeScheduleDay,
+  normalizeScheduleTimeSlot,
+  SCHEDULE_DAYS,
+} from "./schedule-grid";
 
 export const DAYS = SCHEDULE_DAYS;
 export const DEPARTMENTS = ["AIML", "DSA", "CSE", "ECE", "EEE", "MECH", "CIVIL"] as const;
@@ -144,7 +150,9 @@ export function gridToClassEntries(grid: GridMap) {
 export function classEntriesToGrid(entries: ClassRoomDto["timetableEntries"]): GridMap {
   const next: GridMap = {};
   for (const slot of entries) {
-    next[`${slot.day}|${slot.timeSlot}`] = {
+    const day = normalizeScheduleDay(slot.day);
+    const timeSlot = normalizeScheduleTimeSlot(slot.timeSlot);
+    next[`${day}|${timeSlot}`] = {
       subject: slot.subject,
       teacher: slot.teacherName ?? "Faculty",
       ...(slot.room ? { room: slot.room } : {}),
@@ -180,7 +188,10 @@ export function buildTeacherGridFromSchedule(
 export function orderKeysRowByRow(targetGrid: GridMap): string[] {
   const ordered: string[] = [];
   const seen = new Set<string>();
-  for (const slot of PERIOD_SLOTS) {
+  const rows = buildPeriodRowsForEntries(
+    Object.keys(targetGrid).map((k) => ({ timeSlot: k.split("|")[1] ?? "" })),
+  );
+  for (const slot of rows) {
     if (slot.isBreak) continue;
     for (const day of DAYS) {
       const key = `${day}|${slot.id}`;

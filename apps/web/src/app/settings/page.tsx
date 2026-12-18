@@ -1,16 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { SignInButton } from "../../components/SignInButton";
-import { fetchCurrentUser, logoutSession } from "../../lib/api";
+import { fetchCurrentUser } from "../../lib/api";
 import { triggerThemeWaveTransition } from "../../components/ThemeWaveTransition";
 
 export default function SettingsPage() {
-  const router = useRouter();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -40,17 +38,6 @@ export default function SettingsPage() {
     };
   }, []);
 
-  async function handleSignOut() {
-    await logoutSession();
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem("sc_pending_teacher_choice");
-      sessionStorage.removeItem("sc_onboarding_deferred");
-      sessionStorage.removeItem("sc_guest_demo");
-      window.dispatchEvent(new CustomEvent("sc-auth-changed"));
-    }
-    router.replace("/signin");
-  }
-
   if (loading) return <LoadingScreen message="Loading settings..." />;
 
   return (
@@ -61,8 +48,8 @@ export default function SettingsPage() {
         </h1>
         <p className="muted" style={{ margin: 0 }}>
           {user?.role === "admin"
-            ? "Manage appearance, API keys, AI providers, and account settings."
-            : "Manage appearance and account sign out."}
+            ? "Manage appearance, API keys, and AI providers."
+            : "Manage appearance settings."}
         </p>
       </section>
 
@@ -121,30 +108,6 @@ export default function SettingsPage() {
                 }}
               >
                 Light Mode
-              </button>
-            </div>
-          </section>
-
-          <section className="card stack" style={{ gridColumn: "1 / -1" }}>
-            <div
-              className="row"
-              style={{
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "0.75rem",
-              }}
-            >
-              <div>
-                <h2 className="card__title" style={{ margin: 0 }}>
-                  Account &amp; Sign Out
-                </h2>
-                <p className="muted" style={{ margin: "0.2rem 0 0" }}>
-                  Signed in as <strong>{user.name}</strong> ({user.role.toUpperCase()}).
-                </p>
-              </div>
-              <button type="button" className="btn btn--danger" onClick={handleSignOut}>
-                Sign out
               </button>
             </div>
           </section>

@@ -48,57 +48,226 @@ export function normalizeScheduleDay(raw: string): string {
   return match ?? raw.trim();
 }
 
+function parseClockMinutes(hourRaw: number, minRaw: number, meridiem?: string): number {
+  let hour = hourRaw;
+  const med = meridiem?.toLowerCase();
+  if (med === "pm" && hour < 12) {
+    hour += 12;
+  } else if (med === "am" && hour === 12) {
+    hour = 0;
+  } else if (!med && hour >= 1 && hour <= 6) {
+    hour += 12;
+  }
+  return hour * 60 + minRaw;
+}
+
+function fmtMins(total: number): string {
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
 export function normalizeScheduleTimeSlot(raw: string): string {
-  const normalized = raw.trim().replace(/[–—]/g, "-").replace(/\s+/g, "");
-  const m = normalized.match(/^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/);
-  if (!m) return normalized;
+  const trimmed = raw.trim().replace(/[–—]/g, "-");
+  const match =
+    /^(\d{1,2})[:.](\d{2})\s*(AM|PM)?\s*(?:-|to)\s*(\d{1,2})[:.](\d{2})\s*(AM|PM)?$/i.exec(trimmed);
+  if (match) {
+    const startMins = parseClockMinutes(Number(match[1]), Number(match[2]), match[3]);
+    let endMins = parseClockMinutes(Number(match[4]), Number(match[5]), match[6]);
+    if (!match[3] && !match[6] && endMins <= startMins && endMins < 12 * 60) {
+      endMins += 12 * 60;
+    }
+    if (endMins > startMins) {
+      return `${fmtMins(startMins)}-${fmtMins(endMins)}`;
+    }
+  }
+  const compact = trimmed.replace(/\s+/g, "");
+  const m = compact.match(/^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/);
+  if (!m) return compact;
   return `${m[1]!.padStart(2, "0")}:${m[2]}-${m[3]!.padStart(2, "0")}:${m[4]}`;
 }
 
+export function parseSlotRangeMinutes(slotId: string): [number, number] | null {
+  const normalized = normalizeScheduleTimeSlot(slotId);
+  const m = normalized.match(/^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const start = Number(m[1]) * 60 + Number(m[2]);
+  const end = Number(m[3]) * 60 + Number(m[4]);
+  return end > start ? [start, end] : null;
+}
+
+export function formatSlotLabel(slotId: string, isBreak?: boolean): string {
+  const normalized = normalizeScheduleTimeSlot(slotId);
+  const pretty = normalized.replace("-", " – ");
+  return isBreak ? `${pretty} (Break)` : pretty;
+}
+
 function startMinutesOfSlot(slotId: string): number {
+  const range = parseSlotRangeMinutes(slotId);
+  if (range) return range[0];
   const m = slotId.match(/^(\d{1,2}):(\d{2})/);
   if (!m) return 9999;
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+function isPartitionedCompositeSlot(
+  candidateId: string,
+  otherSlotIds: ReadonlySet<string>,
+): boolean {
+  const range = parseSlotRangeMinutes(candidateId);
+  if (!range) return false;
+  const [s0, s1] = range;
+  const innerCount = [...otherSlotIds].filter((otherId) => {
+    if (otherId === candidateId) return false;
+    const r = parseSlotRangeMinutes(otherId);
+    return r !== null && r[0] >= s0 && r[1] <= s1 && !(r[0] === s0 && r[1] === s1);
+  }).length;
+  return innerCount >= 2;
+}
+
+export interface CustomTimingRow {
+  readonly id: string;
+  readonly isBreak?: boolean;
+  readonly replacedDefaultId?: string;
+}
+
 export function buildPeriodRowsForEntries(
   entries: ReadonlyArray<{ readonly timeSlot: string }>,
+  customRows: ReadonlyArray<CustomTimingRow> = [],
 ): PeriodSlot[] {
-  const known = new Set(DEFAULT_PERIOD_SLOTS.map((s) => s.id));
-  const usedIds = new Set<string>();
-  const extraIds = new Set<string>();
-  let hasCustomAfternoon = false;
-
-  for (const e of entries) {
-    const id = normalizeScheduleTimeSlot(e.timeSlot);
+  const customById = new Map<string, CustomTimingRow>();
+  const hiddenDefaults = new Set<string>();
+  for (const cr of customRows) {
+    const id = normalizeScheduleTimeSlot(cr.id);
     if (!id) continue;
-    usedIds.add(id);
-    if (!known.has(id)) {
-      extraIds.add(id);
-      if (startMinutesOfSlot(id) >= 13 * 60 + 30) {
-        hasCustomAfternoon = true;
-      }
+    customById.set(id, { ...cr, id });
+    if (cr.replacedDefaultId) {
+      hiddenDefaults.add(normalizeScheduleTimeSlot(cr.replacedDefaultId));
     }
   }
 
-  const baseRows = DEFAULT_PERIOD_SLOTS.filter((slot) => {
+  const entryIds = new Set<string>();
+  let hasCustomAfternoon = false;
+  for (const e of entries) {
+    const id = normalizeScheduleTimeSlot(e.timeSlot);
+    if (!id) continue;
+    entryIds.add(id);
+    const range = parseSlotRangeMinutes(id);
+    if (range && range[0] >= 13 * 60 + 30 && !DEFAULT_PERIOD_SLOTS.some((d) => d.id === id)) {
+      hasCustomAfternoon = true;
+    }
+  }
+
+  const baseDefaults = DEFAULT_PERIOD_SLOTS.filter((slot) => {
+    if (hiddenDefaults.has(slot.id)) return false;
     if (
       hasCustomAfternoon &&
       !slot.isBreak &&
       startMinutesOfSlot(slot.id) >= 14 * 60 &&
-      !usedIds.has(slot.id)
+      !entryIds.has(slot.id) &&
+      !customById.has(slot.id)
     ) {
       return false;
     }
     return true;
   });
 
-  const extraRows: PeriodSlot[] = [...extraIds].map((id) => ({
-    id,
-    label: id.replace("-", " – "),
-  }));
+  const nonCompositeCandidateIds = new Set<string>();
+  for (const d of baseDefaults) {
+    if (!d.isBreak) nonCompositeCandidateIds.add(d.id);
+  }
+  for (const cr of customById.values()) {
+    if (!cr.isBreak) nonCompositeCandidateIds.add(cr.id);
+  }
+  for (const eid of entryIds) {
+    if (!customById.has(eid) && !baseDefaults.some((d) => d.id === eid)) {
+      nonCompositeCandidateIds.add(eid);
+    }
+  }
 
-  return [...baseRows, ...extraRows].sort(
+  const rowsMap = new Map<string, PeriodSlot>();
+  for (const d of baseDefaults) {
+    rowsMap.set(d.id, d);
+  }
+  for (const cr of customById.values()) {
+    rowsMap.set(cr.id, {
+      id: cr.id,
+      label: formatSlotLabel(cr.id, cr.isBreak),
+      ...(cr.isBreak ? { isBreak: true } : {}),
+    });
+  }
+  for (const eid of entryIds) {
+    if (rowsMap.has(eid)) continue;
+    // Do not spawn extra duplicate rows for merged multi-period blocks (e.g. 11:15-13:15 or 14:00-16:30)
+    // when atomic rows already partition that span; they render with rowSpan!
+    if (isPartitionedCompositeSlot(eid, nonCompositeCandidateIds)) {
+      continue;
+    }
+    rowsMap.set(eid, {
+      id: eid,
+      label: formatSlotLabel(eid),
+    });
+  }
+
+  return [...rowsMap.values()].sort(
     (a, b) => startMinutesOfSlot(a.id) - startMinutesOfSlot(b.id) || a.id.localeCompare(b.id),
   );
+}
+
+export type GridRenderCell<T> =
+  | { readonly kind: "entry"; readonly item: T; readonly rowSpan: number }
+  | { readonly kind: "covered" }
+  | { readonly kind: "empty" };
+
+export function buildGridSpanLayout<T extends { readonly day: string; readonly timeSlot: string }>(
+  periodRows: readonly PeriodSlot[],
+  items: readonly T[],
+): Map<string, GridRenderCell<T>> {
+  const layout = new Map<string, GridRenderCell<T>>();
+
+  for (const day of SCHEDULE_DAYS) {
+    const dayItems = items.filter((it) => normalizeScheduleDay(it.day) === day);
+    const coveredIndices = new Set<number>();
+
+    for (let rIdx = 0; rIdx < periodRows.length; rIdx += 1) {
+      const row = periodRows[rIdx]!;
+      const cellKey = `${day}|${row.id}`;
+      if (row.isBreak) continue;
+      if (coveredIndices.has(rIdx)) {
+        layout.set(cellKey, { kind: "covered" });
+        continue;
+      }
+
+      const exact = dayItems.find((it) => normalizeScheduleTimeSlot(it.timeSlot) === row.id);
+      if (exact) {
+        layout.set(cellKey, { kind: "entry", item: exact, rowSpan: 1 });
+        continue;
+      }
+
+      // Check for a multi-period entry whose time interval begins at this row's start time
+      const rowRange = parseSlotRangeMinutes(row.id);
+      const spanning = rowRange
+        ? dayItems.find((it) => {
+            const r = parseSlotRangeMinutes(it.timeSlot);
+            return r !== null && r[0] === rowRange[0] && r[1] > rowRange[1];
+          })
+        : undefined;
+
+      if (spanning && rowRange) {
+        const spanRange = parseSlotRangeMinutes(spanning.timeSlot)!;
+        let rowSpan = 1;
+        for (let k = rIdx + 1; k < periodRows.length; k += 1) {
+          const nextRow = periodRows[k]!;
+          if (nextRow.isBreak) break;
+          const nr = parseSlotRangeMinutes(nextRow.id);
+          if (!nr || nr[1] > spanRange[1]) break;
+          coveredIndices.add(k);
+          rowSpan += 1;
+        }
+        layout.set(cellKey, { kind: "entry", item: spanning, rowSpan });
+      } else {
+        layout.set(cellKey, { kind: "empty" });
+      }
+    }
+  }
+
+  return layout;
 }

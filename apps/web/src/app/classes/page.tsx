@@ -553,6 +553,7 @@ function ClassesWorkspaceContent() {
             />
           ) : activeTab === "schedule" ? (
             <ClassScheduleGrid
+              classId={selectedClass.id}
               classNameTitle={selectedClass.name}
               entries={selectedClass.timetableEntries}
               canModify={

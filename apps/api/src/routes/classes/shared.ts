@@ -11,6 +11,7 @@ import type { PrismaClient } from "@smartcampus/database";
 import type { requireCsrfForCookieAuth } from "../../auth/csrf.js";
 import type { AiRouterService } from "../../services/ai-router.js";
 import type { PushNotificationAdapter } from "../../services/notifications.js";
+import { parseStructuredTimetableText } from "../../services/timetable-parser.js";
 
 export interface ClassesRouterOptions {
   readonly prisma: PrismaClient;
@@ -28,65 +29,8 @@ export interface ParsedClassTimetableEntry {
   teacherName: string | null;
 }
 
-const DAY_NAMES = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-] as const;
-
 export function parseClassTimetableText(text: string): ParsedClassTimetableEntry[] {
-  const entries: ParsedClassTimetableEntry[] = [];
-  const normalized = text.replace(/\[x=[\d.]+%\]\s*/gi, "").replace(/\r/g, "\n");
-  const lines = normalized
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 3);
-
-  const dayRegex =
-    /\b(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i;
-  const timeRegex =
-    /(\d{1,2}[:.]\d{2}\s*(?:AM|PM)?(?:\s*[-–to]+\s*\d{1,2}[:.]\d{2}\s*(?:AM|PM)?)?)/i;
-
-  for (const line of lines) {
-    const dayMatch = line.match(dayRegex);
-    const timeMatch = line.match(timeRegex);
-    if (!dayMatch && !timeMatch) continue;
-
-    const rawDay = dayMatch?.[1]?.toLowerCase() ?? "mon";
-    const fullDay =
-      DAY_NAMES.find((d) => d.toLowerCase().startsWith(rawDay.slice(0, 3))) ?? "Monday";
-    const timeSlot = timeMatch?.[1]?.trim() ?? "09:00 - 10:00";
-
-    const remainder = line
-      .replace(dayRegex, "")
-      .replace(timeRegex, "")
-      .replace(/^[\s|,:;-]+|[\s|,:;-]+$/g, "")
-      .trim();
-
-    if (!remainder) continue;
-
-    const parts = remainder
-      .split(/\s*[|,-]\s*/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-    const subject = parts[0] ?? remainder;
-    const room = parts.find((p) => /^(?:room|lt|lh|lab|r)[-:\s]*\w+|\d{3}$/i.test(p)) ?? null;
-    const teacherName = parts.find((p) => p !== subject && p !== room && p.length > 2) ?? null;
-
-    entries.push({
-      day: fullDay,
-      timeSlot,
-      subject: subject.slice(0, 120),
-      room: room ? room.slice(0, 40) : null,
-      teacherName: teacherName ? teacherName.slice(0, 80) : null,
-    });
-  }
-
-  return entries.slice(0, 120);
+  return parseStructuredTimetableText(text);
 }
 
 export const timetableUpload = multer({

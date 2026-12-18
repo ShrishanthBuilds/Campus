@@ -86,4 +86,46 @@ describe("ClassScheduleGrid", () => {
     expect(screen.getByText("AI is thinking…")).toBeInTheDocument();
     expect(screen.getByText("AI is thinking… analyzing schedule periods")).toBeInTheDocument();
   });
+
+  it("renders multi-period spans cleanly and lets users edit row timings", async () => {
+    const onSaveEntries = vi.fn().mockResolvedValue(true);
+
+    render(
+      <ClassScheduleGrid
+        classId="class-timing-1"
+        classNameTitle="III SEM"
+        entries={[
+          { day: "Monday", timeSlot: "09:00-10:00", subject: "M3" },
+          { day: "Saturday", timeSlot: "11:15-13:15", subject: "Sports" },
+          { day: "Monday", timeSlot: "11:15-12:15", subject: "JAVA" },
+          { day: "Monday", timeSlot: "12:15-13:15", subject: "OS" },
+        ]}
+        canModify
+        uploading={false}
+        saving={false}
+        onUploadFile={vi.fn()}
+        onSaveEntries={onSaveEntries}
+      />,
+    );
+
+    const sportsBtn = screen.getByRole("button", { name: /Sports/i });
+    const sportsTd = sportsBtn.closest("td");
+    expect(sportsTd).toHaveAttribute("rowspan", "2");
+
+    // Click time cell to change 09:00-10:00 row timing
+    fireEvent.click(screen.getByRole("button", { name: "Edit timing for 09:00-10:00" }));
+    fireEvent.change(screen.getByLabelText("Start Time"), { target: { value: "08:30" } });
+    fireEvent.change(screen.getByLabelText("End Time"), { target: { value: "09:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Timing" }));
+
+    await waitFor(() => {
+      expect(onSaveEntries).toHaveBeenCalledTimes(1);
+    });
+    const updated = onSaveEntries.mock.calls[0]![0] as Array<{
+      day: string;
+      timeSlot: string;
+      subject: string;
+    }>;
+    expect(updated.find((e) => e.subject === "M3")?.timeSlot).toBe("08:30-09:30");
+  });
 });

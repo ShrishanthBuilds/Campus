@@ -23,7 +23,12 @@ import {
 import { ScheduleHeaderControls } from "../../components/schedule/ScheduleHeaderControls";
 import { ScheduleSlotEditorModal } from "../../components/schedule/ScheduleSlotEditorModal";
 import { ScheduleWeeklyTable } from "../../components/schedule/ScheduleWeeklyTable";
-import type { PeriodSlot } from "../../lib/schedule-grid";
+import {
+  normalizeScheduleDay,
+  normalizeScheduleTimeSlot,
+  type CustomTimingRow,
+  type PeriodSlot,
+} from "../../lib/schedule-grid";
 import {
   buildTeacherGridFromSchedule,
   classEntriesToGrid,
@@ -67,9 +72,12 @@ function SchedulePageContent() {
 
   const [showScheduleHelp, setShowScheduleHelp] = useState(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editDay, setEditDay] = useState("Monday");
+  const [editTimeSlot, setEditTimeSlot] = useState("09:00-10:00");
   const [editSubject, setEditSubject] = useState("");
   const [editTeacher, setEditTeacher] = useState("");
   const [editRoom, setEditRoom] = useState("");
+  const [customRows, setCustomRows] = useState<CustomTimingRow[]>([]);
   const [aiThinkingLabel, setAiThinkingLabel] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -241,11 +249,14 @@ function SchedulePageContent() {
   const isCr = user?.role === "cr";
   const canEdit = isCr || isTeacher;
 
-  function openEditor(day: string, slot: PeriodSlot) {
+  function openEditor(day: string, slot: PeriodSlot, existingKey?: string) {
     if (!canEdit || slot.isBreak) return;
-    const key = `${day}|${slot.id}`;
+    const key = existingKey ?? `${day}|${slot.id}`;
     const existing = grid[key];
+    const [keyDay = day, keyTime = slot.id] = key.split("|");
     setEditingKey(key);
+    setEditDay(normalizeScheduleDay(keyDay));
+    setEditTimeSlot(normalizeScheduleTimeSlot(keyTime));
     setEditSubject(existing?.subject ?? "");
     setEditTeacher(
       existing?.teacher ?? (isTeacher ? `${dept} · ${sem} (${year})` : (user?.name ?? "")),
@@ -253,6 +264,96 @@ function SchedulePageContent() {
     setEditRoom(existing?.room ?? "");
     setNotice(null);
     setMatchError(null);
+  }
+
+  async function persistScheduleChange(next: GridMap, message: string) {
+    setGrid(next);
+    if (isTeacher && user) {
+      saveTeacherGrid(user.id, next);
+      await applyTeacherTimetable({
+        entries: Object.entries(next).map(([slotKey, cell]) => {
+          const [day = "", timeSlot = ""] = slotKey.split("|");
+          return {
+            day,
+            timeSlot,
+            classLabel: cell.teacher,
+            subject: cell.subject,
+            ...(cell.room ? { room: cell.room } : {}),
+          };
+        }),
+      }).catch(() => undefined);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.timetable });
+      setNotice(message);
+    } else {
+      await persistCrGrid(next, message);
+    }
+  }
+
+  async function handleSaveTimingRow(input: {
+    oldId: string | null;
+    newId: string;
+    isBreak: boolean;
+  }) {
+    if (input.oldId) {
+      const filtered = customRows.filter((r) => r.id !== input.oldId && r.id !== input.newId);
+      setCustomRows([
+        ...filtered,
+        {
+          id: input.newId,
+          ...(input.isBreak ? { isBreak: true } : {}),
+          replacedDefaultId: input.oldId,
+        },
+      ]);
+      if (input.oldId !== input.newId) {
+        const next: GridMap = {};
+        let moved = false;
+        for (const [k, v] of Object.entries(grid)) {
+          const [d = "", t = ""] = k.split("|");
+          const normT = normalizeScheduleTimeSlot(t);
+          if (normT === input.oldId) {
+            next[`${d}|${input.newId}`] = v;
+            moved = true;
+          } else if (!next[k]) {
+            next[k] = v;
+          }
+        }
+        if (moved) {
+          await persistScheduleChange(
+            next,
+            `Updated schedule timing ${input.oldId} → ${input.newId}.`,
+          );
+          return;
+        }
+      }
+      setNotice(`Updated timing row to ${input.newId}.`);
+    } else {
+      const filtered = customRows.filter((r) => r.id !== input.newId);
+      setCustomRows([
+        ...filtered,
+        { id: input.newId, ...(input.isBreak ? { isBreak: true } : {}) },
+      ]);
+      setNotice(`Added custom time slot ${input.newId}.`);
+    }
+  }
+
+  async function handleRemoveTimingRow(slotId: string) {
+    const filtered = customRows.filter((r) => r.id !== slotId);
+    setCustomRows([...filtered, { id: `__hidden__${slotId}`, replacedDefaultId: slotId }]);
+    const next: GridMap = {};
+    let changed = false;
+    for (const [k, v] of Object.entries(grid)) {
+      const [, t = ""] = k.split("|");
+      if (normalizeScheduleTimeSlot(t) === slotId) {
+        changed = true;
+      } else {
+        next[k] = v;
+      }
+    }
+    if (changed) {
+      await persistScheduleChange(next, `Removed ${slotId} time slot from schedule.`);
+    } else {
+      setNotice(`Removed ${slotId} timing row.`);
+    }
   }
 
   async function persistCrGrid(next: GridMap, message: string) {
@@ -275,26 +376,29 @@ function SchedulePageContent() {
   async function handleSaveCell(e: FormEvent) {
     e.preventDefault();
     if (!editingKey) return;
+    const targetDay = normalizeScheduleDay(editDay) || "Monday";
+    const targetTime = normalizeScheduleTimeSlot(editTimeSlot) || "09:00-10:00";
+    const targetKey = `${targetDay}|${targetTime}`;
     const next: GridMap = { ...grid };
-    if (!editSubject.trim()) {
+    if (targetKey !== editingKey) {
       delete next[editingKey];
+    }
+    if (!editSubject.trim()) {
+      delete next[targetKey];
     } else {
-      next[editingKey] = {
+      next[targetKey] = {
         subject: editSubject.trim(),
         teacher: editTeacher.trim() || (isTeacher ? `${dept} · ${sem} (${year})` : "Faculty"),
         room: editRoom.trim() || undefined,
       };
     }
-    setGrid(next);
     setEditingKey(null);
-    if (isTeacher && user) {
-      saveTeacherGrid(user.id, next);
-      setNotice(
-        "Saved to your Teaching Schedule. Click Auto arrange classes to sync across all classes.",
-      );
-    } else {
-      await persistCrGrid(next, `Saved class schedule for ${dept} · ${sem} · ${year}.`);
-    }
+    await persistScheduleChange(
+      next,
+      isTeacher
+        ? "Saved to your Teaching Schedule."
+        : `Saved class schedule for ${dept} · ${sem} · ${year}.`,
+    );
   }
 
   async function handleRemoveCell(key: string) {
@@ -337,10 +441,12 @@ function SchedulePageContent() {
         );
         return;
       }
-      const nextGrid: GridMap = { ...grid };
+      const nextGrid: GridMap = res.data.entries.length >= 5 ? {} : { ...grid };
       const items: ScheduleConfirmItem[] = [];
       for (const entry of res.data.entries) {
-        nextGrid[`${entry.day}|${entry.timeSlot}`] = {
+        const day = normalizeScheduleDay(entry.day);
+        const timeSlot = normalizeScheduleTimeSlot(entry.timeSlot);
+        nextGrid[`${day}|${timeSlot}`] = {
           subject: entry.subject,
           teacher:
             entry.teacherName?.trim() ||
@@ -348,8 +454,8 @@ function SchedulePageContent() {
           ...(entry.room ? { room: entry.room } : {}),
         };
         items.push({
-          day: entry.day,
-          timeSlot: entry.timeSlot,
+          day,
+          timeSlot,
           title: entry.subject,
           subtitle: entry.teacherName ?? entry.room ?? null,
         });
@@ -530,9 +636,13 @@ function SchedulePageContent() {
           dept={dept}
           sem={sem}
           hasExistingCell={Boolean(grid[editingKey])}
+          editDay={editDay}
+          editTimeSlot={editTimeSlot}
           editSubject={editSubject}
           editTeacher={editTeacher}
           editRoom={editRoom}
+          onChangeDay={setEditDay}
+          onChangeTimeSlot={setEditTimeSlot}
           onChangeSubject={setEditSubject}
           onChangeTeacher={setEditTeacher}
           onChangeRoom={setEditRoom}
@@ -544,10 +654,13 @@ function SchedulePageContent() {
 
       <ScheduleWeeklyTable
         grid={grid}
+        customRows={customRows}
         animatingKeys={animatingKeys}
         canEdit={canEdit}
         isTeacher={isTeacher}
         onSelectSlot={openEditor}
+        onSaveTimingRow={handleSaveTimingRow}
+        onRemoveTimingRow={handleRemoveTimingRow}
       />
 
       {pendingConfirm && (
