@@ -1,6 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type { ClassRoomDto } from "@smartcampus/contracts";
 import { parseSlotRangeMinutes, SCHEDULE_DAYS } from "../../lib/schedule-grid";
 
@@ -51,8 +52,30 @@ export function ScheduleSlotEditorModal({
 }) {
   const range = parseSlotRangeMinutes(editTimeSlot);
 
-  return (
-    <section className="card stack sc-enter">
+  const modalNode = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isTeacher ? "Edit Teaching Slot" : "Edit Class Slot"}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(5, 8, 22, 0.72)",
+        backdropFilter: "blur(6px)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 10000,
+        padding: "16px",
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <section
+        className="card stack sc-enter"
+        style={{ width: "100%", maxWidth: "700px", maxHeight: "90vh", overflowY: "auto" }}
+      >
       <div className="row items-center justify-between">
         <strong>
           {isTeacher ? "Edit Teaching Slot" : `Edit ${crClass?.name ?? `${dept} (${sem})`}`} ·{" "}
@@ -80,11 +103,12 @@ export function ScheduleSlotEditorModal({
           </label>
           <label className="sc-field">
             <span className="sc-field__label">Time Slot</span>
-            <div className="row" style={{ gap: "6px" }}>
+            <div className="row" style={{ gap: "6px", flexWrap: "nowrap" }}>
               <input
                 type="time"
                 aria-label="Period start time"
                 className="input sc-input"
+                style={{ minWidth: 0, flex: 1 }}
                 value={range ? minsToInputTime(range[0]) : "09:00"}
                 onChange={(e) => {
                   const endStr = range ? minsToInputTime(range[1]) : "10:00";
@@ -95,6 +119,7 @@ export function ScheduleSlotEditorModal({
                 type="time"
                 aria-label="Period end time"
                 className="input sc-input"
+                style={{ minWidth: 0, flex: 1 }}
                 value={range ? minsToInputTime(range[1]) : "10:00"}
                 onChange={(e) => {
                   const startStr = range ? minsToInputTime(range[0]) : "09:00";
@@ -104,6 +129,7 @@ export function ScheduleSlotEditorModal({
               <input
                 type="text"
                 className="input sc-input"
+                style={{ minWidth: 0, flex: 1.15 }}
                 placeholder="09:00-10:00"
                 value={editTimeSlot}
                 onChange={(e) => onChangeTimeSlot(e.target.value)}
@@ -170,6 +196,9 @@ export function ScheduleSlotEditorModal({
           </div>
         </div>
       </form>
-    </section>
+      </section>
+    </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 }

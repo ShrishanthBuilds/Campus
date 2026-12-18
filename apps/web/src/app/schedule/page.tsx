@@ -727,7 +727,7 @@ function SchedulePageContent() {
   }
 
   return (
-    <div className="stack">
+    <div className="stack sc-schedule-shell" style={{ gap: "10px", paddingBottom: "84px" }}>
       <ScheduleHeaderControls
         isTeacher={isTeacher}
         canEdit={canEdit}

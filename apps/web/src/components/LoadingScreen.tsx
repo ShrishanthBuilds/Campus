@@ -4,7 +4,12 @@ export function LoadingScreen({
   readonly message?: string;
 }) {
   return (
-    <div className="stack sc-enter" role="status" aria-live="polite" aria-busy="true">
+    <div
+      className="stack sc-enter sc-classes-shell"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
       <div className="sc-indeterminate-bar" aria-hidden="true">
         <div className="sc-indeterminate-bar__fill" />
       </div>
@@ -19,18 +24,11 @@ export function LoadingScreen({
         </div>
       </section>
 
-      <div className="grid-2">
-        <section className="card stack">
-          <div className="sc-skeleton sc-skeleton--title" />
-          <div className="sc-skeleton sc-skeleton--line" />
-          <div className="sc-skeleton sc-skeleton--line sc-skeleton--short" />
-        </section>
-        <section className="card stack">
-          <div className="sc-skeleton sc-skeleton--title" />
-          <div className="sc-skeleton sc-skeleton--line" />
-          <div className="sc-skeleton sc-skeleton--line sc-skeleton--short" />
-        </section>
-      </div>
+      <section className="card stack">
+        <div className="sc-skeleton sc-skeleton--title" />
+        <div className="sc-skeleton sc-skeleton--line" />
+        <div className="sc-skeleton sc-skeleton--line sc-skeleton--short" />
+      </section>
     </div>
   );
 }

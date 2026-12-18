@@ -298,6 +298,18 @@ export default function ProfilePage() {
       });
   }, [catalog, branchId, semesterId]);
 
+  const availableClassesList = detail?.availableClasses ?? [];
+  const allClassScheduleSubjects = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cls of availableClassesList) {
+      for (const s of cls.scheduleSubjects ?? []) {
+        const key = s.trim().toLowerCase();
+        if (key && !map.has(key)) map.set(key, s.trim());
+      }
+    }
+    return [...map.values()];
+  }, [availableClassesList]);
+
   if (loading) return <LoadingScreen message="Loading profile..." />;
 
   if (!detail) {
@@ -335,7 +347,7 @@ export default function ProfilePage() {
       name: name.trim(),
       photoUrl: photoUrl.trim() || null,
       tag: tag.trim() || null,
-      bio: bio.trim() || null,
+      bio: detail?.user.role === "teacher" ? bio.trim() || null : null,
       githubUrl: githubUrl.trim() || null,
       linkedinUrl: linkedinUrl.trim() || null,
       isProfilePublic,
@@ -474,17 +486,6 @@ export default function ProfilePage() {
     window.dispatchEvent(new Event("sc-auth-changed"));
   }
 
-  const availableClassesList = detail?.availableClasses ?? [];
-  const allClassScheduleSubjects = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const cls of availableClassesList) {
-      for (const s of cls.scheduleSubjects ?? []) {
-        const key = s.trim().toLowerCase();
-        if (key && !map.has(key)) map.set(key, s.trim());
-      }
-    }
-    return [...map.values()];
-  }, [availableClassesList]);
   const classesWithoutSchedule = availableClassesList.filter((c) => !c.hasSchedule);
   const strictJoinedScheduleMode =
     availableClassesList.length > 0 &&
@@ -693,7 +694,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="stack" ref={containerRef}>
+    <div className="stack sc-classes-shell" ref={containerRef} style={{ paddingBottom: "84px" }}>
       <div ref={parallaxRef} className="sc-parallax">
         <TiltCard className="card stack sc-enter">
           <div
@@ -705,7 +706,9 @@ export default function ProfilePage() {
                 My Profile
               </h1>
               <p className="muted" style={{ margin: "0.25rem 0 0" }}>
-                Customize your avatar/logo, tag, bio, optional social links, and privacy settings.
+                {detail.user.role === "teacher"
+                  ? "Customize your avatar/logo, bio, GitHub & LinkedIn links, and privacy settings."
+                  : "Customize your avatar/logo, GitHub & LinkedIn links, and privacy settings."}
               </p>
             </div>
             <span className="badge badge--ok">{detail.user.role.toUpperCase()}</span>
@@ -890,19 +893,32 @@ export default function ProfilePage() {
                 placeholder="https://github.com/username"
               />
             </label>
+
+            <label className="stack" style={{ gap: "0.3rem" }}>
+              <span>LinkedIn Account Link (optional)</span>
+              <input
+                className="input"
+                type="url"
+                value={linkedinUrl}
+                onChange={(e) => setLinkedinUrl(e.target.value)}
+                placeholder="https://linkedin.com/in/username"
+              />
+            </label>
           </div>
 
-          <label className="stack" style={{ gap: "0.3rem" }}>
-            <span>Bio (optional)</span>
-            <textarea
-              className="input"
-              rows={3}
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              placeholder="Write a short bio about yourself..."
-              maxLength={500}
-            />
-          </label>
+          {detail.user.role === "teacher" && (
+            <label className="stack" style={{ gap: "0.3rem" }}>
+              <span>Bio (optional — visible publicly)</span>
+              <textarea
+                className="input"
+                rows={3}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="Write a short bio about yourself..."
+                maxLength={500}
+              />
+            </label>
+          )}
 
           <div
             className="row"
@@ -917,8 +933,10 @@ export default function ProfilePage() {
               <strong style={{ fontSize: "0.92rem" }}>Profile Visibility</strong>
               <div className="muted" style={{ fontSize: "0.8rem" }}>
                 {isProfilePublic
-                  ? "Public: Anyone in your classes can view your profile."
-                  : "Private: Hidden from classmates; visible only to your Teacher and Admin."}
+                  ? detail.user.role === "teacher"
+                    ? "Public: Anyone can view your name, email, bio, GitHub, and LinkedIn links."
+                    : "Public: Anyone can view your name, email, GitHub, and LinkedIn links."
+                  : "Private: Your email, GitHub, and LinkedIn links are hidden from classmates; visible only to Teacher & Admin."}
               </div>
             </div>
             <div className="row" style={{ gap: "0.45rem" }}>
@@ -1411,8 +1429,9 @@ export default function ProfilePage() {
           </section>
         )}
 
-      <section className="card stack sc-reveal">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+      {detail.user.role !== "teacher" && (
+        <section className="card stack sc-reveal">
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <h2 className="card__title" style={{ margin: 0 }}>
               Academic &amp; Class Details
@@ -1677,7 +1696,8 @@ export default function ProfilePage() {
             )}
           </div>
         )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }

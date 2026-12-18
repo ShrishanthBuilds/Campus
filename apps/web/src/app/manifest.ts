@@ -14,7 +14,7 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ["education", "productivity"],
     icons: [
       {
-        src: "/images/logo-mark.png",
+        src: "/images/campus-crest.png",
         sizes: "512x512",
         type: "image/png",
       },

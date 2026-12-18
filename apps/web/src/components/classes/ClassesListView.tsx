@@ -43,7 +43,7 @@ export function ClassesListView({
   const canCreateClass = user.role === "teacher";
 
   return (
-    <div className="stack sc-step-enter" key="classes-list">
+    <div className="stack sc-step-enter sc-classes-shell" key="classes-list">
       <section className="card row flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title m-0">Classes</h1>

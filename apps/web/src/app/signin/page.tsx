@@ -58,7 +58,7 @@ function SignInContent() {
           >
             <div className="sc-auth-brand">
               <img
-                src="/images/logo-mark.png"
+                src="/images/campus-crest.png"
                 alt="Campus logo"
                 width={44}
                 height={44}

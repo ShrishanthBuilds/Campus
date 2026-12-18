@@ -459,15 +459,19 @@ function ClassesWorkspaceContent() {
     (selectedClass.permissions.whoCanPostResources === "teachers_cr" && selectedClass.isCrInClass);
 
   return (
-    <div className="stack sc-step-enter" key={`class-room-${selectedClass.id}`}>
+    <div
+      className="stack sc-step-enter sc-classes-shell"
+      key={`class-room-${selectedClass.id}`}
+      style={{ gap: "10px", paddingBottom: "84px" }}
+    >
       <section
         className="card row"
         style={{
           justifyContent: "space-between",
           alignItems: "center",
-          gap: "12px",
+          gap: "10px",
           flexWrap: "wrap",
-          padding: "14px 18px",
+          padding: "10px 14px",
         }}
       >
         <div className="row" style={{ gap: "12px", alignItems: "center", minWidth: 0 }}>
@@ -556,7 +560,7 @@ function ClassesWorkspaceContent() {
           <div
             className="muted"
             style={{
-              fontSize: "0.76rem",
+              fontSize: "0.74rem",
               fontWeight: 700,
               textTransform: "uppercase",
               letterSpacing: "0.04em",
@@ -574,25 +578,26 @@ function ClassesWorkspaceContent() {
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                gap: "10px",
+                gap: "8px",
                 width: "100%",
                 height: "auto",
                 lineHeight: 1.25,
-                padding: "10px 12px",
+                padding: "8px 10px",
                 textAlign: "left",
+                fontSize: "0.84rem",
               }}
             >
               <span style={{ fontWeight: 600 }}>{btn.label}</span>
-              <span style={{ fontSize: "0.74rem", opacity: 0.78, whiteSpace: "nowrap" }}>
+              <span style={{ fontSize: "0.72rem", opacity: 0.78, whiteSpace: "nowrap" }}>
                 {btn.subtitle}
               </span>
             </button>
           ))}
-          <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "4px 0" }} />
+          <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "2px 0" }} />
           <button
             type="button"
             className={`btn ${activeTab === "chat" ? "sc-btn-primary" : "btn--ghost"}`}
-            style={{ justifyContent: "flex-start", width: "100%", padding: "10px 12px" }}
+            style={{ justifyContent: "flex-start", width: "100%", padding: "8px 10px", fontSize: "0.84rem" }}
             onClick={() => setActiveTab("chat")}
           >
             💬 Class Chat
@@ -602,10 +607,13 @@ function ClassesWorkspaceContent() {
         <section
           className="card stack"
           style={{
-            minHeight: "500px",
+            height: "clamp(260px, calc(100vh - 280px), 460px)",
+            minHeight: "260px",
             display: "flex",
             flexDirection: "column",
             justifyContent: "space-between",
+            overflowY: "auto",
+            padding: "14px 16px",
           }}
         >
           {activeTab === "room" ? (

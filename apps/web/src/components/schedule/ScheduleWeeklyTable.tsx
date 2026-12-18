@@ -97,13 +97,19 @@ export function ScheduleWeeklyTable({
   }
 
   return (
-    <section className="card stack" style={{ overflowX: "auto" }}>
+    <section
+      className="card stack"
+      style={{
+        overflowX: "auto",
+        padding: "10px 14px",
+      }}
+    >
       <table
         style={{
           width: "100%",
           borderCollapse: "collapse",
-          minWidth: "780px",
-          fontSize: "0.86rem",
+          minWidth: "680px",
+          fontSize: "0.78rem",
         }}
       >
         <thead>
@@ -111,7 +117,7 @@ export function ScheduleWeeklyTable({
             <th
               style={{
                 textAlign: "left",
-                padding: "0.65rem",
+                padding: "0.45rem 0.5rem",
                 borderBottom: "1px solid var(--border)",
               }}
             >
@@ -122,7 +128,7 @@ export function ScheduleWeeklyTable({
                 key={day}
                 style={{
                   textAlign: "left",
-                  padding: "0.65rem",
+                  padding: "0.45rem 0.5rem",
                   borderBottom: "1px solid var(--border)",
                 }}
               >
@@ -139,7 +145,7 @@ export function ScheduleWeeklyTable({
             >
               <td
                 style={{
-                  padding: "0.65rem",
+                  padding: "0.4rem 0.5rem",
                   borderBottom: "1px solid var(--border)",
                   fontWeight: 600,
                   whiteSpace: "nowrap",
@@ -213,7 +219,7 @@ export function ScheduleWeeklyTable({
                 <td
                   colSpan={DAYS.length}
                   style={{
-                    padding: "0.65rem",
+                    padding: "0.4rem 0.5rem",
                     borderBottom: "1px solid var(--border)",
                     textAlign: "center",
                     color: "#5eead4",
@@ -240,7 +246,7 @@ export function ScheduleWeeklyTable({
                       key={key}
                       rowSpan={rowSpan > 1 ? rowSpan : undefined}
                       style={{
-                        padding: "0.5rem",
+                        padding: "0.35rem 0.45rem",
                         borderBottom: "1px solid var(--border)",
                         verticalAlign: "top",
                       }}

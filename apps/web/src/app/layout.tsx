@@ -24,6 +24,11 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Campus — AI-Powered Collaboration",
   description: "AI-powered college collaboration, notes, schedule, and campus resources",
+  icons: {
+    icon: "/images/campus-crest.png",
+    shortcut: "/images/campus-crest.png",
+    apple: "/images/campus-crest.png",
+  },
 };
 
 const PREPAINT_TIER_AND_THEME_SCRIPT = `

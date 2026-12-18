@@ -5,7 +5,8 @@ import { Bell, ChevronDown, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { AuthenticatedUser, NotificationDto } from "@smartcampus/contracts";
 import {
   fetchCurrentUser,
@@ -82,6 +83,12 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const [aiMode, setAiMode] = useState<"general" | "assignment_builder">("general");
   const [aiClassId, setAiClassId] = useState<string | undefined>(undefined);
   const [aiStarter, setAiStarter] = useState<string | undefined>(undefined);
+  const [signOutFx, setSignOutFx] = useState<{
+    readonly role: "teacher" | "student";
+    readonly dx: number;
+    readonly dy: number;
+    readonly stage: "move" | "burst";
+  } | null>(null);
   const appLayoutRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -325,8 +332,28 @@ function AppShellInner({ children }: { children: ReactNode }) {
     router.push(resolveNotificationHref(n));
   }
 
-  async function handleSignOut() {
+  async function handleSignOut(e?: ReactMouseEvent<HTMLButtonElement>) {
     setProfileMenuOpen(false);
+    const role: "teacher" | "student" = user?.role === "teacher" ? "teacher" : "student";
+    let dx = 280;
+    let dy = -220;
+    if (typeof window !== "undefined") {
+      const rect = e?.currentTarget?.getBoundingClientRect();
+      if (rect && rect.width > 0) {
+        dx = rect.left + rect.width / 2 - window.innerWidth / 2;
+        dy = rect.top + rect.height / 2 - window.innerHeight / 2;
+      } else {
+        dx = window.innerWidth / 2 - 140;
+        dy = -(window.innerHeight / 2) + 72;
+      }
+      setSignOutFx({ role, dx, dy, stage: "move" });
+    }
+
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 280);
+    });
+
+    setSignOutFx((prev) => (prev ? { ...prev, stage: "burst" } : null));
     await logoutSession();
     queryClient.clear();
     if (typeof window !== "undefined") {
@@ -336,10 +363,82 @@ function AppShellInner({ children }: { children: ReactNode }) {
       window.dispatchEvent(new CustomEvent("sc-auth-changed"));
     }
     router.replace("/signin");
+
+    window.setTimeout(() => {
+      setSignOutFx(null);
+    }, 560);
   }
 
+  const teacherSplitPieces = [
+    { text: "Si", tx: "-320px", ty: "-170px", rot: "-28deg" },
+    { text: "gn", tx: "320px", ty: "-150px", rot: "26deg" },
+    { text: "O", tx: "-280px", ty: "160px", rot: "-22deg" },
+    { text: "ut", tx: "290px", ty: "180px", rot: "24deg" },
+    { text: "↗", tx: "150px", ty: "-240px", rot: "35deg" },
+    { text: "↙", tx: "-150px", ty: "240px", rot: "-35deg" },
+    { text: "←", tx: "-360px", ty: "10px", rot: "-18deg" },
+    { text: "→", tx: "360px", ty: "-10px", rot: "18deg" },
+  ] as const;
+
+  const signOutOverlayNode =
+    signOutFx && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            aria-hidden="true"
+            className="sc-signout-stage"
+            style={
+              {
+                "--sc-so-dx": `${signOutFx.dx}px`,
+                "--sc-so-dy": `${signOutFx.dy}px`,
+              } as CSSProperties
+            }
+          >
+            {signOutFx.stage === "move" ? (
+              <div className="sc-signout-pill sc-signout-pill--moving">Sign Out</div>
+            ) : signOutFx.role === "student" ? (
+              <div className="sc-signout-blast">
+                <span className="sc-signout-blast__ring" />
+                <span className="sc-signout-blast__ring sc-signout-blast__ring--outer" />
+                <span className="sc-signout-pill sc-signout-pill--blasting">Sign Out</span>
+                {Array.from({ length: 20 }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className="sc-signout-blast__shard"
+                    style={{ "--sc-shard-deg": `${idx * 18}deg` } as CSSProperties}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="sc-signout-multisplit">
+                {teacherSplitPieces.map((piece, idx) => (
+                  <span
+                    key={idx}
+                    className="sc-signout-multisplit__piece"
+                    style={
+                      {
+                        "--sc-sp-tx": piece.tx,
+                        "--sc-sp-ty": piece.ty,
+                        "--sc-sp-rot": piece.rot,
+                      } as CSSProperties
+                    }
+                  >
+                    {piece.text}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>,
+          document.body,
+        )
+      : null;
+
   if (isFullPageAuth) {
-    return <main className="sc-fullpage-main">{children}</main>;
+    return (
+      <>
+        {signOutOverlayNode}
+        <main className="sc-fullpage-main">{children}</main>
+      </>
+    );
   }
 
   const navItems: NavItem[] = !user
@@ -390,6 +489,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
       </div>
       <SplashIntro />
       <ThemeWaveTransition />
+      {signOutOverlayNode}
 
       <main className="app-main sc-stage w-full">
         <header className="sc-topbar sc-glass">
@@ -400,7 +500,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
               className="inline-flex items-center gap-2 text-[1.02rem] font-bold text-inherit no-underline"
             >
               <Image
-                src="/images/logo-mark.png"
+                src="/images/campus-crest.png"
                 alt="Campus logo"
                 width={30}
                 height={30}
@@ -572,7 +672,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
                         type="button"
                         role="menuitem"
                         className="btn btn--danger justify-start w-full"
-                        onClick={handleSignOut}
+                        onClick={(e) => void handleSignOut(e)}
                       >
                         Sign Out
                       </button>

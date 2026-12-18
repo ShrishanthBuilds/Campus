@@ -50,7 +50,7 @@ export function triggerThemeWaveTransition(
       const anim = root.animate(
         [{ clipPath: fromClip }, { clipPath: "inset(0 0 0 0)" }] as Keyframe[],
         {
-          duration: 180,
+          duration: 1000,
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           pseudoElement: "::view-transition-new(root)",
         },
