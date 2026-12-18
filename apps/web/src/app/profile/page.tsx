@@ -77,6 +77,14 @@ export default function ProfilePage() {
   const [semesterId, setSemesterId] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [rollNumber, setRollNumber] = useState("");
+
+  // Teacher teaching preferences (Subjects You Teach & taught classes)
+  const [teachingSubjects, setTeachingSubjects] = useState<string[]>([]);
+  const [subjectDraft, setSubjectDraft] = useState("");
+  const [teachingClassIds, setTeachingClassIds] = useState<string[]>([]);
+  const [teachingClassesCustom, setTeachingClassesCustom] = useState(false);
+  const [savingTeaching, setSavingTeaching] = useState(false);
+
   const containerRef = useContainerReveal(loading);
   const parallaxRef = useParallax<HTMLDivElement>();
 
@@ -167,6 +175,13 @@ export default function ProfilePage() {
       setSemesterId(d.academic.semesterId ?? "");
       setSectionId(d.academic.sectionId ?? "");
       setRollNumber(d.academic.rollNumber);
+    }
+    if (d.user.role === "teacher") {
+      const prefs = d.teachingPreferences;
+      const allIds = (d.availableClasses ?? []).map((c) => c.id);
+      setTeachingSubjects(prefs ? [...prefs.subjects] : []);
+      setTeachingClassesCustom(Boolean(prefs?.classesCustomized));
+      setTeachingClassIds(prefs?.classesCustomized ? [...prefs.classIds] : allIds);
     }
     if (catRes.ok) {
       setCatalog(catRes.data);
@@ -343,6 +358,61 @@ export default function ProfilePage() {
     setNotice(`You left ${detail.classMembership.className}.`);
     await loadProfile();
     window.dispatchEvent(new Event("sc-auth-changed"));
+  }
+
+  function handleAddTeachingSubject() {
+    const clean = subjectDraft.trim();
+    if (!clean) return;
+    if (teachingSubjects.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      setSubjectDraft("");
+      return;
+    }
+    setTeachingSubjects([...teachingSubjects, clean]);
+    setSubjectDraft("");
+  }
+
+  function handleToggleTeachingClass(classId: string) {
+    const allIds = (detail?.availableClasses ?? []).map((c) => c.id);
+    const current = new Set(teachingClassesCustom ? teachingClassIds : allIds);
+    if (current.has(classId)) {
+      current.delete(classId);
+    } else {
+      current.add(classId);
+    }
+    const nextIds = allIds.filter((id) => current.has(id));
+    setTeachingClassIds(nextIds);
+    setTeachingClassesCustom(nextIds.length !== allIds.length);
+  }
+
+  async function handleSaveTeachingPreferences() {
+    if (!detail) return;
+    setSavingTeaching(true);
+    setError(null);
+    setNotice(null);
+    const pendingSubject = subjectDraft.trim();
+    const subjectsToSave =
+      pendingSubject &&
+      !teachingSubjects.some((s) => s.toLowerCase() === pendingSubject.toLowerCase())
+        ? [...teachingSubjects, pendingSubject]
+        : teachingSubjects;
+    if (pendingSubject) {
+      setTeachingSubjects(subjectsToSave);
+      setSubjectDraft("");
+    }
+    const res = await updateUserProfile({
+      teachingPreferences: {
+        subjects: subjectsToSave,
+        classIds: teachingClassIds,
+        classesCustomized: teachingClassesCustom,
+      },
+    });
+    setSavingTeaching(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setDetail(res.data);
+    setNotice("Teaching subjects and classes saved.");
   }
 
   return (
@@ -601,6 +671,131 @@ export default function ProfilePage() {
           </div>
         </form>
       </section>
+
+      {detail.user.role === "teacher" && (
+        <section id="teaching" className="card stack sc-reveal">
+          <div
+            className="row"
+            style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
+          >
+            <div>
+              <h2 className="card__title" style={{ margin: 0 }}>
+                Subjects You Teach
+              </h2>
+              <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.84rem" }}>
+                Select subjects and classes used for Auto Arrange in Schedule.
+              </p>
+            </div>
+            <span className="badge badge--ok">
+              {teachingSubjects.length} {teachingSubjects.length === 1 ? "subject" : "subjects"}
+            </span>
+          </div>
+
+          <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              className="input sc-input"
+              style={{ flex: "1 1 220px" }}
+              placeholder="Add subject (e.g. OS, DSA, M3)"
+              aria-label="Add teaching subject"
+              value={subjectDraft}
+              onChange={(e) => setSubjectDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddTeachingSubject();
+                }
+              }}
+            />
+            <button type="button" className="btn btn--secondary" onClick={handleAddTeachingSubject}>
+              Add Subject
+            </button>
+          </div>
+
+          {teachingSubjects.length > 0 ? (
+            <div className="row" style={{ gap: "0.45rem", flexWrap: "wrap" }}>
+              {teachingSubjects.map((subj) => (
+                <span key={subj} className="badge badge--ok inline-flex items-center gap-1.5">
+                  <span>{subj}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${subj}`}
+                    className="cursor-pointer font-bold opacity-80 hover:opacity-100"
+                    onClick={() => setTeachingSubjects(teachingSubjects.filter((s) => s !== subj))}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="muted" style={{ fontSize: "0.82rem" }}>
+              No subjects added yet.
+            </div>
+          )}
+
+          {(detail.availableClasses ?? []).length > 0 && (
+            <div className="stack" style={{ gap: "0.4rem" }}>
+              <div
+                className="row"
+                style={{ justifyContent: "space-between", alignItems: "center" }}
+              >
+                <strong style={{ fontSize: "0.9rem" }}>Classes You Teach</strong>
+                {teachingClassesCustom && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary !min-h-7 !px-2 !py-0.5 text-xs"
+                    onClick={() => {
+                      const allIds = (detail.availableClasses ?? []).map((c) => c.id);
+                      setTeachingClassIds(allIds);
+                      setTeachingClassesCustom(false);
+                    }}
+                  >
+                    Select All
+                  </button>
+                )}
+              </div>
+              <div className="grid-2">
+                {(detail.availableClasses ?? []).map((cls) => {
+                  const checked = teachingClassesCustom ? teachingClassIds.includes(cls.id) : true;
+                  return (
+                    <label
+                      key={cls.id}
+                      className="list-item row cursor-pointer"
+                      style={{ alignItems: "center", gap: "0.55rem", padding: "0.55rem 0.75rem" }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleTeachingClass(cls.id)}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{cls.name}</div>
+                        {(cls.branchName || cls.semesterName) && (
+                          <div className="muted" style={{ fontSize: "0.75rem" }}>
+                            {[cls.branchName, cls.semesterName].filter(Boolean).join(" · ")}
+                          </div>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="row" style={{ justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              className="btn sc-btn-primary"
+              disabled={savingTeaching}
+              onClick={() => void handleSaveTeachingPreferences()}
+            >
+              {savingTeaching ? "Saving..." : "Save Subjects"}
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="card stack sc-reveal">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>

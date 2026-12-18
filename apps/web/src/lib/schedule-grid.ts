@@ -23,23 +23,74 @@ export const DEFAULT_PERIOD_SLOTS: readonly PeriodSlot[] = [
   { id: "15:00-16:00", label: "15:00 – 16:00" },
 ];
 
-export const SUBJECT_TINTS = [
-  { bg: "rgba(20, 184, 166, 0.14)", border: "rgba(94, 234, 212, 0.32)" },
-  { bg: "rgba(56, 189, 248, 0.14)", border: "rgba(125, 211, 252, 0.32)" },
-  { bg: "rgba(129, 140, 248, 0.14)", border: "rgba(165, 180, 252, 0.32)" },
-  { bg: "rgba(192, 132, 252, 0.14)", border: "rgba(216, 180, 254, 0.32)" },
-  { bg: "rgba(251, 191, 36, 0.13)", border: "rgba(253, 224, 71, 0.30)" },
-  { bg: "rgba(52, 211, 153, 0.14)", border: "rgba(110, 231, 183, 0.32)" },
-  { bg: "rgba(251, 113, 133, 0.13)", border: "rgba(253, 164, 175, 0.30)" },
+export interface SubjectTint {
+  readonly bg: string;
+  readonly border: string;
+}
+
+export const SUBJECT_TINTS: readonly SubjectTint[] = [
+  { bg: "rgba(20, 184, 166, 0.16)", border: "rgba(94, 234, 212, 0.42)" }, // teal
+  { bg: "rgba(56, 189, 248, 0.16)", border: "rgba(125, 211, 252, 0.42)" }, // sky
+  { bg: "rgba(129, 140, 248, 0.16)", border: "rgba(165, 180, 252, 0.42)" }, // indigo
+  { bg: "rgba(251, 146, 60, 0.16)", border: "rgba(253, 186, 116, 0.42)" }, // orange
+  { bg: "rgba(192, 132, 252, 0.16)", border: "rgba(216, 180, 254, 0.42)" }, // violet
+  { bg: "rgba(52, 211, 153, 0.16)", border: "rgba(110, 231, 183, 0.42)" }, // emerald
+  { bg: "rgba(251, 113, 133, 0.16)", border: "rgba(253, 164, 175, 0.42)" }, // rose
+  { bg: "rgba(250, 204, 21, 0.15)", border: "rgba(253, 224, 71, 0.40)" }, // amber
+  { bg: "rgba(232, 121, 249, 0.15)", border: "rgba(240, 171, 252, 0.40)" }, // fuchsia
+  { bg: "rgba(163, 230, 53, 0.15)", border: "rgba(190, 242, 100, 0.40)" }, // lime
+  { bg: "rgba(34, 211, 238, 0.16)", border: "rgba(103, 232, 249, 0.42)" }, // cyan
+  { bg: "rgba(96, 165, 250, 0.16)", border: "rgba(147, 197, 253, 0.42)" }, // blue
+  { bg: "rgba(244, 114, 182, 0.16)", border: "rgba(249, 168, 212, 0.42)" }, // pink
+  { bg: "rgba(248, 113, 113, 0.16)", border: "rgba(252, 165, 165, 0.42)" }, // coral red
+  { bg: "rgba(45, 212, 191, 0.16)", border: "rgba(153, 246, 228, 0.42)" }, // mint
+  { bg: "rgba(167, 139, 250, 0.16)", border: "rgba(196, 181, 253, 0.42)" }, // purple
 ] as const;
 
-export function getSubjectTint(subject: string): { readonly bg: string; readonly border: string } {
-  const key = subject.trim().toLowerCase();
-  let hash = 0;
-  for (let i = 0; i < key.length; i += 1) {
-    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+function subjectKey(subject: string): string {
+  return subject.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function goldenTintForIndex(index: number): SubjectTint {
+  if (index < SUBJECT_TINTS.length) {
+    return SUBJECT_TINTS[index]!;
   }
-  return SUBJECT_TINTS[hash % SUBJECT_TINTS.length]!;
+  const hue = Math.round(((index * 137.508 + 25) % 360) * 10) / 10;
+  return {
+    bg: `hsla(${hue}, 78%, 54%, 0.16)`,
+    border: `hsla(${hue}, 84%, 68%, 0.42)`,
+  };
+}
+
+/**
+ * Assigns a guaranteed-distinct color tint to every unique subject present in a schedule.
+ */
+export function buildSubjectTintMap(subjects: readonly string[]): Map<string, SubjectTint> {
+  const unique = [...new Set(subjects.map(subjectKey).filter(Boolean))].sort();
+  const map = new Map<string, SubjectTint>();
+  unique.forEach((key, idx) => {
+    map.set(key, goldenTintForIndex(idx));
+  });
+  return map;
+}
+
+export function getSubjectTint(
+  subject: string,
+  tintMap?: ReadonlyMap<string, SubjectTint>,
+): SubjectTint {
+  const key = subjectKey(subject);
+  const mapped = key ? tintMap?.get(key) : undefined;
+  if (mapped) return mapped;
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const hue = Math.round((((hash >>> 0) % 360) + (key.charCodeAt(0) || 0) * 17) % 360);
+  return {
+    bg: `hsla(${hue}, 76%, 54%, 0.16)`,
+    border: `hsla(${hue}, 82%, 68%, 0.42)`,
+  };
 }
 
 export function normalizeScheduleDay(raw: string): string {

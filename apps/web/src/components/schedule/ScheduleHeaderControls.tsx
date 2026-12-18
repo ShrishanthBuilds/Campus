@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef } from "react";
 import type { ClassRoomDto, UserRole } from "@smartcampus/contracts";
 import { DEPARTMENTS, SEMESTERS, YEARS } from "../../lib/schedule-storage";
@@ -182,27 +183,30 @@ export function ScheduleHeaderControls({
               disabled={Boolean(aiThinkingLabel)}
               onClick={() => fileInputRef.current?.click()}
             >
-              Upload Schedule Photo / File
+              Upload Schedule
             </button>
             <span className="muted text-[0.82rem]">
               {uploadedFileName
-                ? `Last uploaded: ${uploadedFileName}`
-                : "Upload photo/PDF/CSV or click any slot below to enter manually"}
+                ? `Uploaded: ${uploadedFileName}`
+                : "Upload file or click any cell below"}
             </span>
           </div>
           {isTeacher && (
-            <div className="row items-center gap-2">
+            <div className="row flex-wrap items-center gap-2">
               <button
                 type="button"
                 className="btn sc-btn-primary"
                 disabled={Boolean(aiThinkingLabel)}
                 onClick={onAutoArrange}
               >
-                {aiThinkingLabel ? "AI is thinking…" : "Auto arrange classes"}
+                {aiThinkingLabel ? "AI is thinking…" : "Auto Arrange"}
               </button>
+              <Link href="/profile#teaching" className="btn btn--secondary">
+                Customize
+              </Link>
               <button
                 type="button"
-                aria-label="Schedule instructions"
+                aria-label="Schedule help"
                 aria-expanded={showScheduleHelp}
                 title="How teaching schedule works"
                 onClick={onToggleHelp}
@@ -220,9 +224,8 @@ export function ScheduleHeaderControls({
           className="list-item sc-enter border-sky-400/35 bg-sky-400/10 text-[0.84rem]"
           role="note"
         >
-          Your combined teaching schedule across all your classes (Class on top, Subject below). Add
-          periods manually or upload a file, then press Auto arrange classes to compare and sync
-          with the backend.
+          Double-click any timing cell to edit timings directly. Use Customize to pick the subjects
+          and classes you teach, then press Auto Arrange to build your weekly schedule.
         </div>
       )}
 

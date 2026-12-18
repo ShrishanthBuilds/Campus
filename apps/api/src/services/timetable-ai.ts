@@ -322,9 +322,39 @@ function normToken(v: string): string {
   return v.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+function subjectMatchesConfigured(
+  slotSubject: string,
+  configuredSubjects: readonly string[],
+): boolean {
+  if (configuredSubjects.length === 0) return true;
+  const slotNorm = normToken(slotSubject);
+  if (!slotNorm) return false;
+  const slotWords = slotSubject
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 2);
+  return configuredSubjects.some((cfg) => {
+    const cfgNorm = normToken(cfg);
+    if (!cfgNorm) return false;
+    if (slotNorm === cfgNorm) return true;
+    if (cfgNorm.length >= 2 && (slotNorm.includes(cfgNorm) || cfgNorm.includes(slotNorm))) {
+      return true;
+    }
+    const cfgWords = cfg
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 2);
+    return (
+      cfgWords.length > 0 &&
+      slotWords.some((sw) => cfgWords.some((cw) => sw === cw || sw.includes(cw)))
+    );
+  });
+}
+
 export async function autoArrangeTeacherTimetableWithAi(options: {
   readonly aiRouter?: AiRouterService | undefined;
   readonly teacherName: string;
+  readonly teachingSubjects?: readonly string[] | undefined;
   readonly classes: readonly ClassTimetableInput[];
   readonly assignments: readonly TeacherAssignmentSummary[];
   readonly onAiStart?: () => void;
@@ -344,6 +374,7 @@ export async function autoArrangeTeacherTimetableWithAi(options: {
 }> {
   const activeClasses = options.classes.filter((c) => c.entries.length > 0);
   const teacherNorm = normToken(options.teacherName);
+  const configuredSubjects = (options.teachingSubjects ?? []).map((s) => s.trim()).filter(Boolean);
 
   if (options.aiRouter && activeClasses.length > 0) {
     try {
@@ -360,10 +391,11 @@ export async function autoArrangeTeacherTimetableWithAi(options: {
             "You are SmartCampus AI schedule coordinator. Compare all provided class schedules and build one conflict-free weekly teaching schedule for this teacher. Output strict JSON only.",
           userPrompt: [
             `Teacher: ${options.teacherName}`,
+            `Configured subjects taught by this teacher: ${JSON.stringify(configuredSubjects)}`,
             `Assigned subjects/sections: ${JSON.stringify(options.assignments)}`,
             `Existing draft entries: ${JSON.stringify(options.currentDraftEntries ?? [])}`,
-            `All class schedules to compare:\n${JSON.stringify(compactClasses)}`,
-            'Return strict JSON: { "entries": [{ "day": "Monday", "timeSlot": "09:00-10:00", "classId": "...", "classLabel": "...", "subject": "...", "room": null }], "conflictedSkipped": ["..."], "summary": "concise 1-sentence summary" }. Never place two classes in the exact same day and timeSlot.',
+            `All selected/joined class schedules to compare:\n${JSON.stringify(compactClasses)}`,
+            'Return strict JSON: { "entries": [{ "day": "Monday", "timeSlot": "09:00-10:00", "classId": "...", "classLabel": "...", "subject": "...", "room": null }], "conflictedSkipped": ["..."], "summary": "concise 1-sentence summary" }. Never place two classes in the exact same day and timeSlot. When configured subjects are provided, include ONLY slots whose subject matches the configured subjects.',
           ].join("\n\n"),
           jsonMode: true,
           maxTokens: 2400,
@@ -394,6 +426,7 @@ export async function autoArrangeTeacherTimetableWithAi(options: {
           const subject = typeof rec["subject"] === "string" ? rec["subject"].trim() : "";
           const classLabel = typeof rec["classLabel"] === "string" ? rec["classLabel"].trim() : "";
           if (!day || !subject || !classLabel) continue;
+          if (!subjectMatchesConfigured(subject, configuredSubjects)) continue;
           const timeSlot = normalizeTimeSlot(
             typeof rec["timeSlot"] === "string" ? rec["timeSlot"] : undefined,
           );
@@ -463,7 +496,14 @@ export async function autoArrangeTeacherTimetableWithAi(options: {
           (a.subjectCode && subjNorm.includes(normToken(a.subjectCode))),
       );
 
-      if (!cls.isTeacherAssigned && !matchesTeacherName && !matchesAssignment) {
+      const matchesConfiguredSubject =
+        configuredSubjects.length > 0 && subjectMatchesConfigured(slot.subject, configuredSubjects);
+
+      if (configuredSubjects.length > 0) {
+        if (!matchesConfiguredSubject) {
+          continue;
+        }
+      } else if (!cls.isTeacherAssigned && !matchesTeacherName && !matchesAssignment) {
         continue;
       }
 

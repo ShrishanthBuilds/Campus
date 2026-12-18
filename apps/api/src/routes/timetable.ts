@@ -1076,7 +1076,13 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       const [teacherUser, assignments, classrooms] = await Promise.all([
         options.prisma.user.findUnique({
           where: { id: principal.userId },
-          select: { id: true, name: true },
+          select: {
+            id: true,
+            name: true,
+            teachingSubjects: true,
+            teachingClassIds: true,
+            teachingClassesCustom: true,
+          },
         }),
         loadTeacherAssignments(options.prisma, principal.userId),
         options.prisma.classRoom.findMany({
@@ -1107,7 +1113,29 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         }),
       ]);
 
-      if (classrooms.length === 0) {
+      const configuredSubjects = teacherUser?.teachingSubjects ?? [];
+      if (configuredSubjects.length === 0) {
+        res.status(200).json(
+          success({
+            arranged: false,
+            needsConfiguration: true,
+            aiPowered: false,
+            matchedCount: 0,
+            matchedClasses: [],
+            conflictedSkipped: [],
+            entries: [],
+            summary: "Configure the subjects you teach in your Profile before auto-arranging.",
+            previewOnly: body.previewOnly,
+          }),
+        );
+        return;
+      }
+
+      const selectedClassrooms = teacherUser?.teachingClassesCustom
+        ? classrooms.filter((cls) => teacherUser.teachingClassIds.includes(cls.id))
+        : classrooms;
+
+      if (selectedClassrooms.length === 0) {
         res.status(200).json(
           success({
             arranged: false,
@@ -1116,7 +1144,9 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
             matchedClasses: [],
             conflictedSkipped: [],
             entries: [],
-            summary: "Join at least one class with an uploaded schedule before auto-arranging.",
+            summary: teacherUser?.teachingClassesCustom
+              ? "Select at least one class you teach in Profile before auto-arranging."
+              : "Join at least one class with an uploaded schedule before auto-arranging.",
             previewOnly: body.previewOnly,
           }),
         );
@@ -1125,7 +1155,9 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
 
       const semIds = [
         ...new Set(
-          classrooms.map((c) => c.semesterId).filter((id): id is string => typeof id === "string"),
+          selectedClassrooms
+            .map((c) => c.semesterId)
+            .filter((id): id is string => typeof id === "string"),
         ),
       ];
       const semRows =
@@ -1137,7 +1169,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           : [];
       const semNameById = new Map(semRows.map((s) => [s.id, s.name]));
 
-      const classInputs = classrooms.map((cls) => {
+      const classInputs = selectedClassrooms.map((cls) => {
         const rawEntries = Array.isArray(cls.timetableJson) ? cls.timetableJson : [];
         const entries = rawEntries
           .filter((item) => item !== null && typeof item === "object" && !Array.isArray(item))
@@ -1180,6 +1212,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         const arranged = await autoArrangeTeacherTimetableWithAi({
           aiRouter: options.aiRouter,
           teacherName: teacherUser?.name ?? "Faculty",
+          teachingSubjects: configuredSubjects,
           classes: classInputs,
           assignments: assignmentSummaries,
           onAiStart: () => {

@@ -256,4 +256,40 @@ describe("timetable-ai", () => {
       "Sports",
     );
   });
+
+  it("filters auto-arrange strictly to configured teachingSubjects across classes", async () => {
+    const result = await autoArrangeTeacherTimetableWithAi({
+      teacherName: "Prof. Sindhu",
+      teachingSubjects: ["OS"],
+      classes: [
+        {
+          classId: "cls-1",
+          className: "III SEM A",
+          branchCode: "CSE",
+          semesterLabel: "Sem 3",
+          isTeacherAssigned: true,
+          entries: [
+            {
+              day: "Monday",
+              timeSlot: "09:00-10:00",
+              subject: "M3",
+              room: "LH-305",
+              teacherName: null,
+            },
+            {
+              day: "Monday",
+              timeSlot: "12:15-13:15",
+              subject: "OS",
+              room: "LH-305",
+              teacherName: null,
+            },
+          ],
+        },
+      ],
+      assignments: [],
+    });
+
+    assert.equal(result.entries.length, 1);
+    assert.equal(result.entries[0]?.subject, "OS");
+  });
 });

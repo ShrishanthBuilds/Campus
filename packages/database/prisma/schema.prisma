@@ -230,6 +230,13 @@ model User {
   bio             String?       @db.VarChar(500)
   githubUrl       String?       @map("github_url")
   linkedinUrl     String?       @map("linkedin_url")
+  teachingSubjects      String[]      @default([]) @map("teaching_subjects")
+  teachingClassIds      String[]      @default([]) @map("teaching_class_ids")
+  teachingClassesCustom Boolean       @default(false) @map("teaching_classes_custom")
+  studentIncludeStudyBlocks Boolean   @default(false) @map("student_include_study_blocks")
+  studentScheduleVersion    Int       @default(0) @map("student_schedule_version")
+  studentScheduleHash       String?   @map("student_schedule_hash")
+  studentScheduleJson       Json?     @map("student_schedule_json")
   roleId          String        @map("role_id")
   role            Role          @relation(fields: [roleId], references: [id])
   isActive        Boolean       @default(true) @map("is_active")
@@ -284,6 +291,7 @@ model User {
   createdAssignments     Assignment[]            @relation("AssignmentCreator")
   assignmentSubmissions  AssignmentSubmission[]  @relation("AssignmentStudent")
   gradedSubmissions      AssignmentSubmission[]  @relation("AssignmentGrader")
+  studentSchedulePrefs   StudentSchedulePref[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -675,6 +683,7 @@ model File {
   @@index([status])
   @@index([noteId])
   @@index([classId])
+  @@index([classId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([uploadedById])
   @@index([sha256, branchId])
   @@index([subjectId])
@@ -831,6 +840,8 @@ model AuditLog {
   entityId   String?     @map("entity_id")
   metadata   Json?
   ipAddress  String?     @map("ip_address")
+  prevHash   String?     @map("prev_hash")
+  rowHash    String?     @map("row_hash")
   createdAt  DateTime    @default(now()) @map("created_at")
 
   @@index([actorId])
@@ -1068,6 +1079,7 @@ model ClassRoom {
   events               Event[]
   files                File[]
   classAssignments     Assignment[]
+  studentSchedulePrefs StudentSchedulePref[]
   createdAt            DateTime            @default(now()) @map("created_at")
   updatedAt            DateTime            @updatedAt @map("updated_at")
 
@@ -1282,4 +1294,21 @@ model AssignmentSubmission {
   @@unique([assignmentId, studentId])
   @@index([studentId])
   @@map("assignment_submissions")
+}
+
+model StudentSchedulePref {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classId     String    @map("class_id")
+  class       ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
+  batch       String?
+  electiveIds String[]  @default([]) @map("elective_ids")
+  version     Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@unique([userId, classId])
+  @@index([classId])
+  @@map("student_schedule_prefs")
 }

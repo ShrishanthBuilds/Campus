@@ -85,11 +85,41 @@ export interface UserProfileLockStatus {
   readonly classLockUntil: string | null;
 }
 
+export interface TeacherTeachingClassOption {
+  readonly id: string;
+  readonly name: string;
+  readonly branchName?: string | null;
+  readonly semesterName?: string | null;
+}
+
+export interface TeacherTeachingPreferences {
+  readonly subjects: readonly string[];
+  readonly classIds: readonly string[];
+  readonly classesCustomized: boolean;
+}
+
+export interface StudentClassSchedulePrefDto {
+  readonly classId: string;
+  readonly className: string;
+  readonly batch: string | null;
+  readonly availableBatches: readonly string[];
+  readonly electiveIds: readonly string[];
+}
+
+export interface StudentSchedulePreferences {
+  readonly includeStudyBlocks: boolean;
+  readonly scheduleVersion: number;
+  readonly classPrefs: readonly StudentClassSchedulePrefDto[];
+}
+
 export interface UserProfileDetailPayload {
   readonly user: AuthenticatedUser & { readonly createdAt: string };
   readonly academic: UserProfileAcademicSummary | null;
   readonly classMembership: UserProfileClassMembershipSummary | null;
   readonly locks: UserProfileLockStatus;
+  readonly teachingPreferences?: TeacherTeachingPreferences;
+  readonly availableClasses?: readonly TeacherTeachingClassOption[];
+  readonly studentPreferences?: StudentSchedulePreferences;
 }
 
 export interface AuthMePayload {

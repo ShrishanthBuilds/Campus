@@ -3,6 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SchedulePage from "./page";
 
+const pushMock = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock, replace: vi.fn() }),
+}));
+
 vi.mock("../../lib/api", () => ({
   fetchCurrentUser: vi.fn().mockResolvedValue({
     ok: true,
@@ -32,6 +38,7 @@ vi.mock("../../lib/api", () => ({
   autoArrangeTeacherTimetable: vi.fn().mockResolvedValue({
     ok: true,
     data: {
+      arranged: true,
       entries: [
         {
           day: "Monday",
@@ -46,6 +53,9 @@ vi.mock("../../lib/api", () => ({
       conflictedSkipped: [],
       summary: "Arranged 1 slot across AIML A.",
       aiPowered: true,
+      needsConfiguration: false,
+      matchedCount: 1,
+      previewOnly: true,
     },
   }),
   applyTeacherTimetable: vi.fn().mockResolvedValue({
@@ -60,26 +70,32 @@ vi.mock("../../lib/api", () => ({
 describe("SchedulePage", () => {
   afterEach(() => {
     cleanup();
+    pushMock.mockReset();
   });
 
-  it("hides teacher schedule instruction until the ? circle icon is clicked and supports Auto arrange classes", async () => {
+  it("hides help until ? is clicked, links Customize to Profile teaching, and confirms Auto Arrange", async () => {
     render(<SchedulePage />);
 
     await waitFor(() => {
       expect(screen.getByText("My Teaching Schedule (Monday – Saturday)")).toBeInTheDocument();
     });
 
-    const helperPhrase = /Your combined teaching schedule across all your classes/i;
-    expect(screen.queryByText(helperPhrase)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Customize" })).toHaveAttribute(
+      "href",
+      "/profile#teaching",
+    );
 
-    const helpBtn = screen.getByRole("button", { name: "Schedule instructions" });
+    const helperPhrase = /Select the subjects and classes you teach|Auto Arrange/i;
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+
+    const helpBtn = screen.getByRole("button", { name: "Schedule help" });
     fireEvent.click(helpBtn);
-    expect(screen.getByText(helperPhrase)).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent(helperPhrase);
 
     fireEvent.click(helpBtn);
-    expect(screen.queryByText(helperPhrase)).not.toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
 
-    const arrangeBtn = screen.getByRole("button", { name: "Auto arrange classes" });
+    const arrangeBtn = screen.getByRole("button", { name: "Auto Arrange" });
     fireEvent.click(arrangeBtn);
 
     await waitFor(() => {
@@ -93,5 +109,36 @@ describe("SchedulePage", () => {
     await waitFor(() => {
       expect(applyTeacherTimetable).toHaveBeenCalled();
     });
+  });
+
+  it("prompts to configure teaching subjects and redirects to /profile#teaching when unconfigured", async () => {
+    const { autoArrangeTeacherTimetable } = await import("../../lib/api");
+    vi.mocked(autoArrangeTeacherTimetable).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        arranged: false,
+        needsConfiguration: true,
+        aiPowered: false,
+        matchedCount: 0,
+        matchedClasses: [],
+        conflictedSkipped: [],
+        entries: [],
+        summary: "Configure subjects first.",
+        previewOnly: true,
+      },
+    });
+
+    render(<SchedulePage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Auto Arrange" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Auto Arrange" }));
+    await waitFor(() => {
+      expect(screen.getByText("Set Up Teaching Subjects?")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Configure Now" }));
+    expect(pushMock).toHaveBeenCalledWith("/profile#teaching");
   });
 });

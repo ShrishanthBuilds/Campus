@@ -34,7 +34,7 @@ describe("ClassScheduleGrid", () => {
     expect(screen.getByText("Class Schedule (Monday – Saturday)")).toBeInTheDocument();
     expect(screen.getByText("Deep Learning")).toBeInTheDocument();
 
-    const addButtons = screen.getAllByRole("button", { name: "+ Add Period" });
+    const addButtons = screen.getAllByRole("button", { name: "Add Period" });
     expect(addButtons.length).toBeGreaterThan(5);
 
     fireEvent.click(addButtons[1]!);
@@ -112,11 +112,24 @@ describe("ClassScheduleGrid", () => {
     const sportsTd = sportsBtn.closest("td");
     expect(sportsTd).toHaveAttribute("rowspan", "2");
 
-    // Click time cell to change 09:00-10:00 row timing
-    fireEvent.click(screen.getByRole("button", { name: "Edit timing for 09:00-10:00" }));
-    fireEvent.change(screen.getByLabelText("Start Time"), { target: { value: "08:30" } });
-    fireEvent.change(screen.getByLabelText("End Time"), { target: { value: "09:30" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Timing" }));
+    // Distinct subject background colours across subjects
+    const m3Bg = screen.getByRole("button", { name: /M3/i }).style.backgroundColor;
+    const javaBg = screen.getByRole("button", { name: /JAVA/i }).style.backgroundColor;
+    const osBg = screen.getByRole("button", { name: /OS/i }).style.backgroundColor;
+    const sportsBg = sportsBtn.style.backgroundColor;
+    expect(new Set([m3Bg, javaBg, osBg, sportsBg]).size).toBe(4);
+
+    // Top toolbar should NOT have "+ Time Slot" or "+ Add Period" — "+ Time Slot" sits below timing rows
+    expect(screen.queryByRole("button", { name: "+ Add Period" })).not.toBeInTheDocument();
+    const bottomSlotButtons = screen.getAllByRole("button", { name: "+ Time Slot" });
+    expect(bottomSlotButtons).toHaveLength(1);
+    expect(bottomSlotButtons[0]!.closest("tbody")).not.toBeNull();
+
+    // Double-click time cell directly to edit timing inline (no separate dialog)
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Timing for 09:00-10:00" }));
+    const inlineInput = screen.getByLabelText("Timing input for 09:00-10:00");
+    fireEvent.change(inlineInput, { target: { value: "08:30-09:30" } });
+    fireEvent.keyDown(inlineInput, { key: "Enter" });
 
     await waitFor(() => {
       expect(onSaveEntries).toHaveBeenCalledTimes(1);

@@ -78,13 +78,13 @@ describe("AppShell", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Approvals")).toBeInTheDocument();
+      expect(screen.getByLabelText("Notifications")).toBeInTheDocument();
     });
+    expect(screen.queryByText("Approvals")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Schedule" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Timetable" })).not.toBeInTheDocument();
 
     const notifBtn = screen.getByLabelText("Notifications");
-    expect(notifBtn).toBeInTheDocument();
     fireEvent.click(notifBtn);
     await waitFor(() => {
       expect(screen.getByRole("dialog", { name: "Notifications" })).toBeInTheDocument();

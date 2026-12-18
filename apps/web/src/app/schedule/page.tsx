@@ -1,8 +1,10 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AuthenticatedUser, ClassRoomDto, TimetableCellDto } from "@smartcampus/contracts";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
 import {
   applyTeacherTimetable,
   autoArrangeTeacherTimetable,
@@ -58,7 +60,9 @@ interface PendingConfirmation {
 }
 
 function SchedulePageContent() {
+  const router = useRouter();
   const queryClient = useQueryClient();
+  const [setupSubjectsDialogOpen, setSetupSubjectsDialogOpen] = useState(false);
   const [crClass, setCrClass] = useState<ClassRoomDto | null>(null);
   const [dept, setDept] = useState<string>("AIML");
   const [sem, setSem] = useState<string>("Sem 3");
@@ -501,6 +505,10 @@ function SchedulePageContent() {
       setMatchError(res.error.message);
       return;
     }
+    if (res.data.needsConfiguration) {
+      setSetupSubjectsDialogOpen(true);
+      return;
+    }
     if (res.data.entries.length === 0) {
       setMatchError(res.data.summary || "No matching class schedules found to arrange yet.");
       return;
@@ -675,6 +683,39 @@ function SchedulePageContent() {
           onCancel={() => setPendingConfirm(null)}
           onConfirm={() => void handleConfirmApplyPending()}
         />
+      )}
+
+      {setupSubjectsDialogOpen && (
+        <Dialog
+          open
+          onOpenChange={(open) => (!open ? setSetupSubjectsDialogOpen(false) : undefined)}
+        >
+          <DialogContent aria-label="Configure teaching subjects">
+            <DialogTitle className="card__title m-0">Set Up Teaching Subjects?</DialogTitle>
+            <DialogDescription className="text-[0.88rem] opacity-90">
+              Select the subjects and classes you teach in your Profile before running Auto Arrange.
+            </DialogDescription>
+            <div className="row mt-2 flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setSetupSubjectsDialogOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                onClick={() => {
+                  setSetupSubjectsDialogOpen(false);
+                  router.push("/profile#teaching");
+                }}
+              >
+                Configure Now
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

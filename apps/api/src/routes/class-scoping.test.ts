@@ -678,6 +678,9 @@ describe("Backend class scoping, CR controls, join logs, notes privacy, teacher 
           ...mockUserRow(teacherPrincipal),
           id: TEACHER_ID,
           name: "Prof. Rao",
+          teachingSubjects: ["Neural Networks"],
+          teachingClassIds: [],
+          teachingClassesCustom: false,
         }),
       },
       teacherAssignment: { findMany: async () => [] },
@@ -722,6 +725,54 @@ describe("Backend class scoping, CR controls, join logs, notes privacy, teacher 
       assert.deepEqual(json.data.matchedClasses, ["Joined AIML A"]);
       assert.equal(json.data.entries.length, 1);
       assert.equal(json.data.entries[0]?.classLabel, "Joined AIML A");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("returns needsConfiguration when teacher has not configured teachingSubjects", async () => {
+    const teacherPrincipal: AuthPrincipal = {
+      userId: TEACHER_ID,
+      role: "teacher",
+      collegeIds: [COLLEGE_ID],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+    const prisma = {
+      user: {
+        findUnique: async () => ({
+          ...mockUserRow(teacherPrincipal),
+          id: TEACHER_ID,
+          name: "Prof. Rao",
+          teachingSubjects: [],
+          teachingClassIds: [],
+          teachingClassesCustom: false,
+        }),
+      },
+      teacherAssignment: { findMany: async () => [] },
+      semester: { findMany: async () => [] },
+      classRoom: { findMany: async () => [] },
+    } as unknown as PrismaClient;
+
+    const app = buildApp(teacherPrincipal, prisma);
+    const server = app.listen(0);
+    const port = (server.address() as { port: number }).port;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/timetable/teacher/auto-arrange`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ previewOnly: true }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data: { arranged: boolean; needsConfiguration?: boolean };
+      };
+      assert.equal(res.status, 200);
+      assert.equal(json.ok, true);
+      assert.equal(json.data.arranged, false);
+      assert.equal(json.data.needsConfiguration, true);
     } finally {
       server.close();
     }

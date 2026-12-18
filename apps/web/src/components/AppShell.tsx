@@ -73,7 +73,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [updateAvailable, setUpdateAvailable] = useState(false);
   const appLayoutRef = useRef<HTMLDivElement>(null);
   const prevRoleRef = useRef<string | null>(null);
   const lastPointerWaveMsRef = useRef(0);
@@ -152,8 +151,15 @@ function AppShellInner({ children }: { children: ReactNode }) {
         const r = await fetch("/api/version", { cache: "no-store" });
         if (!r.ok || !active) return;
         const data = (await r.json()) as { buildId?: string };
-        if (active && data.buildId && data.buildId !== "dev" && data.buildId !== clientBuildId) {
-          setUpdateAvailable(true);
+        if (
+          active &&
+          data.buildId &&
+          data.buildId !== "dev" &&
+          data.buildId !== clientBuildId &&
+          safeSessionGet("sc_reloaded_build") !== data.buildId
+        ) {
+          safeSessionSet("sc_reloaded_build", data.buildId);
+          window.location.reload();
         }
       } catch {
         // Ignore transient offline errors
@@ -395,15 +401,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
             {user ? (
               <>
                 <div className="row relative items-center gap-2">
-                  {(user.role === "teacher" || user.role === "admin") && (
-                    <Link
-                      href="/approvals"
-                      className="btn btn--secondary min-h-[34px] px-3 py-1 text-[0.82rem]"
-                    >
-                      Approvals
-                    </Link>
-                  )}
-
                   <Popover
                     open={notifMenuOpen}
                     onOpenChange={(nextOpen) => {
@@ -558,23 +555,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
-        {updateAvailable && (
-          <div
-            role="status"
-            className="card row mx-auto mt-3 max-w-[min(960px,calc(100%-1.5rem))] items-center justify-between gap-3 border-teal-400/45 px-3.5 py-2"
-          >
-            <span className="text-[0.84rem]">
-              A new Campus update was deployed. Reload to load the latest assets.
-            </span>
-            <button
-              type="button"
-              className="btn sc-btn-primary min-h-8 px-3 py-1 text-[0.8rem]"
-              onClick={() => window.location.reload()}
-            >
-              Reload now
-            </button>
-          </div>
-        )}
         <RouteTransitionStage>{children}</RouteTransitionStage>
       </main>
       <LiquidGlassBottomNav items={navItems} />

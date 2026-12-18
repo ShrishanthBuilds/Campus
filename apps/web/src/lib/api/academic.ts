@@ -484,6 +484,7 @@ export interface TeacherArrangedSlotDto {
 
 export interface TeacherAutoArrangePayload {
   readonly arranged: boolean;
+  readonly needsConfiguration?: boolean;
   readonly aiPowered: boolean;
   readonly matchedCount: number;
   readonly matchedClasses: string[];

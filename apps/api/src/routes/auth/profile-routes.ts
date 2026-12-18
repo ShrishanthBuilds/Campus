@@ -100,48 +100,88 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
     userId: string,
     branchIds: readonly string[],
   ): Promise<UserProfileDetailPayload> {
-    const user = await options.prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-      include: {
-        role: true,
-        whatsappAccounts: {
-          where: { isVerified: true, revokedAt: null },
-          take: 1,
-        },
-        teacherApprovals: {
-          orderBy: { createdAt: "desc" },
-          select: { status: true },
-        },
-        studentProfile: {
-          include: {
-            university: { select: { id: true, name: true } },
-            college: { select: { id: true, name: true } },
-            branch: { select: { id: true, name: true } },
+    const [user, teacherClasses] = await Promise.all([
+      options.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: {
+          role: true,
+          whatsappAccounts: {
+            where: { isVerified: true, revokedAt: null },
+            take: 1,
           },
-        },
-        enrollments: {
-          where: { status: "active" },
-          orderBy: { enrolledAt: "desc" },
-          take: 1,
-          include: { section: { select: { id: true, semesterId: true } } },
-        },
-        classMemberships: {
-          where: { status: "approved" },
-          orderBy: { createdAt: "desc" },
-          take: 1,
-          include: {
-            class: {
-              select: {
-                id: true,
-                name: true,
-                logoUrl: true,
-                branch: { select: { name: true } },
+          teacherApprovals: {
+            orderBy: { createdAt: "desc" },
+            select: { status: true },
+          },
+          studentProfile: {
+            include: {
+              university: { select: { id: true, name: true } },
+              college: { select: { id: true, name: true } },
+              branch: { select: { id: true, name: true } },
+            },
+          },
+          enrollments: {
+            where: { status: "active" },
+            orderBy: { enrolledAt: "desc" },
+            take: 1,
+            include: { section: { select: { id: true, semesterId: true } } },
+          },
+          classMemberships: {
+            where: { status: "approved" },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            include: {
+              class: {
+                select: {
+                  id: true,
+                  name: true,
+                  logoUrl: true,
+                  branch: { select: { name: true } },
+                },
               },
             },
           },
         },
-      },
-    });
+      }),
+      options.prisma.classRoom.findMany({
+        where: {
+          OR: [
+            { teacherId: userId },
+            { teachers: { some: { teacherId: userId } } },
+            { crId: userId },
+            {
+              memberships: {
+                some: { studentId: userId, status: { in: ["active", "approved"] } },
+              },
+            },
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+        take: 60,
+        select: {
+          id: true,
+          name: true,
+          semesterId: true,
+          branch: { select: { name: true } },
+        },
+      }),
+    ]);
+
+    const classSemIds = [
+      ...new Set(
+        teacherClasses
+          .map((c) => c.semesterId)
+          .filter((id): id is string => typeof id === "string"),
+      ),
+    ];
+    const classSemRows =
+      classSemIds.length > 0
+        ? await options.prisma.semester.findMany({
+            where: { id: { in: classSemIds } },
+            select: { id: true, name: true },
+          })
+        : [];
+    const classSemNameById = new Map(classSemRows.map((s) => [s.id, s.name]));
 
     const wa = user.whatsappAccounts[0];
     const whatsappAccount: WhatsAppAccountSummary | null =
@@ -220,6 +260,23 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
           }
         : null,
       locks,
+      ...(user.role.name === "teacher"
+        ? {
+            teachingPreferences: {
+              subjects: user.teachingSubjects,
+              classIds: user.teachingClassesCustom
+                ? user.teachingClassIds
+                : teacherClasses.map((c) => c.id),
+              classesCustomized: user.teachingClassesCustom,
+            },
+            availableClasses: teacherClasses.map((c) => ({
+              id: c.id,
+              name: c.name,
+              branchName: c.branch?.name ?? null,
+              semesterName: c.semesterId ? (classSemNameById.get(c.semesterId) ?? null) : null,
+            })),
+          }
+        : {}),
     };
   }
 
@@ -257,6 +314,13 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
     githubUrl: optionalUrlField,
     linkedinUrl: optionalUrlField,
     isProfilePublic: z.boolean().optional(),
+    teachingPreferences: z
+      .object({
+        subjects: z.array(z.string().trim().min(1).max(80)).max(30),
+        classIds: z.array(z.string().uuid()).max(60).optional(),
+        classesCustomized: z.boolean().optional(),
+      })
+      .optional(),
     academic: z
       .object({
         universityId: z.string().uuid(),
@@ -329,6 +393,17 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
         return v === null || v === "" ? null : v;
       };
 
+      const normalizedTeachingSubjects = body.teachingPreferences
+        ? Array.from(
+            new Map(
+              body.teachingPreferences.subjects
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .map((s) => [s.toLowerCase(), s]),
+            ).values(),
+          )
+        : undefined;
+
       await options.prisma.$transaction(async (tx) => {
         await tx.user.update({
           where: { id: userId },
@@ -343,6 +418,15 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
               : {}),
             ...(body.isProfilePublic !== undefined
               ? { isProfilePublic: body.isProfilePublic }
+              : {}),
+            ...(normalizedTeachingSubjects !== undefined
+              ? { teachingSubjects: normalizedTeachingSubjects }
+              : {}),
+            ...(body.teachingPreferences?.classIds !== undefined
+              ? { teachingClassIds: [...new Set(body.teachingPreferences.classIds)] }
+              : {}),
+            ...(body.teachingPreferences?.classesCustomized !== undefined
+              ? { teachingClassesCustom: body.teachingPreferences.classesCustomized }
               : {}),
           },
         });

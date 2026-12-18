@@ -333,6 +333,11 @@ export interface UpdateUserProfileInput {
   readonly githubUrl?: string | null;
   readonly linkedinUrl?: string | null;
   readonly isProfilePublic?: boolean;
+  readonly teachingPreferences?: {
+    readonly subjects: readonly string[];
+    readonly classIds?: readonly string[];
+    readonly classesCustomized?: boolean;
+  };
   readonly academic?: {
     readonly universityId: string;
     readonly collegeId: string;

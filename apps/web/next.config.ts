@@ -31,6 +31,7 @@ const resolvedBuildId =
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  generateBuildId: async () => resolvedBuildId,
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "lh3.googleusercontent.com" },
