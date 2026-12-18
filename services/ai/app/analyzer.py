@@ -273,13 +273,13 @@ class OpenAiCompatibleAiProviderAdapter:
                 },
             ]
 
-        payload: dict[str, Any] = {
-            "model": self._model,
-            "messages": [{"role": "user", "content": user_content}],
-            "temperature": 0.1,
-            "response_format": {"type": "json_object"},
-        }
-        try:
+        async def _post_completion(content_value: Any) -> dict[str, Any]:
+            payload: dict[str, Any] = {
+                "model": self._model,
+                "messages": [{"role": "user", "content": content_value}],
+                "temperature": 0.1,
+                "response_format": {"type": "json_object"},
+            }
             async with httpx.AsyncClient(timeout=45.0) as client:
                 resp = await client.post(
                     f"{self._base_url}/chat/completions",
@@ -287,7 +287,19 @@ class OpenAiCompatibleAiProviderAdapter:
                     json=payload,
                 )
                 resp.raise_for_status()
-                body = resp.json()
+                return resp.json()  # type: ignore[no-any-return]
+
+        try:
+            body = await _post_completion(user_content)
+        except httpx.HTTPStatusError as exc:
+            # Retry without image_url when the configured OpenAI-compatible model is text-only.
+            if request.image_base64 is not None and exc.response.status_code in {400, 404, 415, 422}:
+                try:
+                    body = await _post_completion(prompt)
+                except Exception as retry_exc:
+                    raise AiProviderError(f"{self._provider_type} API request failed") from retry_exc
+            else:
+                raise AiProviderError(f"{self._provider_type} API request failed") from exc
         except Exception as exc:
             raise AiProviderError(f"{self._provider_type} API request failed") from exc
 

@@ -53,6 +53,7 @@ export const createClassSchema = z.object({
 
 export const updateClassSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
+  scope: z.enum(["personal", "class"]).optional(),
   description: z.string().trim().max(500).nullable().optional(),
   logoUrl: z.string().trim().max(1_500_000).nullable().optional(),
   branchId: z.string().uuid().nullable().optional(),
@@ -65,6 +66,16 @@ export const updateClassSchema = z.object({
 
 export const updateTimetableEntriesSchema = z.object({
   sourceName: z.string().trim().max(180).nullable().optional(),
+  timings: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(40),
+        isBreak: z.boolean().optional(),
+        replacedDefaultId: z.string().trim().max(40).optional(),
+      }),
+    )
+    .max(40)
+    .optional(),
   entries: z
     .array(
       z.object({

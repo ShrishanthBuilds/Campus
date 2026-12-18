@@ -196,6 +196,7 @@ function main(): void {
     jobQueue,
     maxUploadBytes: config.storage.maxUploadBytes,
     webOrigin: config.api.webOrigin,
+    signingSecret: authSecrets.otpHmacSecret,
   });
   const baileysManager = new BaileysWhatsAppManager({
     prisma,

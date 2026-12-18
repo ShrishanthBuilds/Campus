@@ -44,6 +44,24 @@ export function requireCsrfForCookieAuth(allowedWebOrigin: string): RequestHandl
       return;
     }
 
+    const fetchSite =
+      typeof req.headers["sec-fetch-site"] === "string"
+        ? req.headers["sec-fetch-site"].toLowerCase().trim()
+        : undefined;
+    if (fetchSite === "cross-site") {
+      res
+        .status(403)
+        .json(
+          failure(
+            "FORBIDDEN",
+            "Cross-site request blocked",
+            { reason: "sec_fetch_site_cross_site" },
+            requestIdOf(req),
+          ),
+        );
+      return;
+    }
+
     const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
     const refererHeader = typeof req.headers.referer === "string" ? req.headers.referer : undefined;
 

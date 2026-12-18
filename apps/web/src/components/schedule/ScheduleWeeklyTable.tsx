@@ -147,12 +147,12 @@ export function ScheduleWeeklyTable({
               >
                 {canEdit && onSaveTimingRow && inlineEditSlotId === slot.id ? (
                   <div className="stack gap-1">
-                    <div className="row items-center gap-1">
+                    <div className="flex flex-nowrap items-center gap-1">
                       <input
                         type="text"
                         autoFocus
                         aria-label={`Timing input for ${slot.id}`}
-                        className="input sc-input !min-h-7 w-[112px] !px-2 !py-0.5 text-xs font-semibold"
+                        className="input sc-input !h-7 !min-h-7 w-[86px] !px-1.5 !py-0.5 text-[0.72rem] font-semibold"
                         value={inlineTimingText}
                         onChange={(e) => {
                           setInlineTimingText(e.target.value);
@@ -175,7 +175,7 @@ export function ScheduleWeeklyTable({
                           type="button"
                           aria-label={`Remove ${slot.id} row`}
                           title="Remove timing row"
-                          className="btn btn--danger !min-h-7 !px-1.5 !py-0.5 text-[0.7rem]"
+                          className="btn btn--danger !h-6 !min-h-6 !w-6 shrink-0 !rounded-md !p-0 text-xs leading-none"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={async () => {
                             await onRemoveTimingRow(slot.id);
@@ -314,12 +314,12 @@ export function ScheduleWeeklyTable({
               <td style={{ padding: "0.55rem 0.65rem" }}>
                 {inlineEditSlotId === "__new__" ? (
                   <div className="stack gap-1">
-                    <div className="row items-center gap-1">
+                    <div className="flex flex-nowrap items-center gap-1">
                       <input
                         type="text"
                         autoFocus
                         aria-label="New time slot timing"
-                        className="input sc-input !min-h-7 w-[112px] !px-2 !py-0.5 text-xs font-semibold"
+                        className="input sc-input !h-7 !min-h-7 w-[86px] !px-1.5 !py-0.5 text-[0.72rem] font-semibold"
                         value={inlineTimingText}
                         placeholder="16:00-17:00"
                         onChange={(e) => {
@@ -341,7 +341,7 @@ export function ScheduleWeeklyTable({
                       <button
                         type="button"
                         aria-label="Cancel new time slot"
-                        className="btn btn--secondary !min-h-7 !px-1.5 !py-0.5 text-[0.7rem]"
+                        className="btn btn--secondary !h-6 !min-h-6 !w-6 shrink-0 !rounded-md !p-0 text-xs leading-none"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           setInlineEditSlotId(null);

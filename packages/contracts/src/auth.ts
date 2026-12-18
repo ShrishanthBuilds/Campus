@@ -90,12 +90,16 @@ export interface TeacherTeachingClassOption {
   readonly name: string;
   readonly branchName?: string | null;
   readonly semesterName?: string | null;
+  readonly hasSchedule?: boolean;
+  readonly scheduleSubjects?: readonly string[];
 }
 
 export interface TeacherTeachingPreferences {
   readonly subjects: readonly string[];
   readonly classIds: readonly string[];
   readonly classesCustomized: boolean;
+  readonly subjectsByClass?: Readonly<Record<string, readonly string[]>>;
+  readonly autoMatchedClasses?: readonly string[];
 }
 
 export interface StudentClassSchedulePrefDto {

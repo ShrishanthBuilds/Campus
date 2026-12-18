@@ -67,8 +67,34 @@ const OLE2_MIME_BY_EXT: Record<string, { kind: UploadKind; mime: string }> = {
 
 const TEXT_EXTENSIONS = new Set([".txt", ".md", ".csv"]);
 
+function containsDangerousPdfActions(bytes: Uint8Array): boolean {
+  // Scan ASCII tokens for active JS / launch / OpenAction triggers in PDF streams
+  const ascii = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 262_144))).toString("latin1");
+  return /\/JavaScript\b|\/JS\b|\/Launch\b/i.test(ascii);
+}
+
+function containsZipMacrosOrUnsafeEntries(bytes: Uint8Array): boolean {
+  const ascii = Buffer.from(bytes).toString("latin1");
+  return /vbaproject\.bin|\.\.\/|\.\.\\/i.test(ascii);
+}
+
+function looksLikeActiveMarkup(bytes: Uint8Array): boolean {
+  const head = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 4096)))
+    .toString("utf8")
+    .trimStart()
+    .toLowerCase();
+  return (
+    head.startsWith("<html") ||
+    head.startsWith("<!doctype html") ||
+    head.startsWith("<script") ||
+    head.startsWith("<svg") ||
+    /<script[\s>]|onload=|onerror=/i.test(head)
+  );
+}
+
 /**
- * Technical validation adapter using magic-byte inspection, size ceilings,
+ * Technical validation adapter using magic-byte inspection, active-content
+ * checks (PDF /JS, Office VBA macros, HTML/SVG polyglots), size ceilings,
  * and executable rejection (AGENTS.md §5).
  */
 export class MagicByteValidationAdapter implements ValidationAdapter {
@@ -118,6 +144,14 @@ export class MagicByteValidationAdapter implements ValidationAdapter {
           kind: "pdf",
           reason: "mime_mismatch",
           message: `File content is a PDF but filename has extension "${ext}".`,
+        };
+      }
+      if (containsDangerousPdfActions(bytes)) {
+        return {
+          accepted: false,
+          kind: "pdf",
+          reason: "unsafe_file",
+          message: "PDF contains embedded scripts or launch actions and was rejected for security.",
         };
       }
       return {
@@ -172,6 +206,14 @@ export class MagicByteValidationAdapter implements ValidationAdapter {
           message: "Only DOCX, XLSX, and PPTX are supported for archive-based documents.",
         };
       }
+      if (containsZipMacrosOrUnsafeEntries(bytes)) {
+        return {
+          accepted: false,
+          kind: "unknown",
+          reason: "unsafe_file",
+          message: "Macro-enabled or unsafe OOXML archives are blocked for security.",
+        };
+      }
       return {
         accepted: true,
         kind: match.kind,
@@ -199,6 +241,14 @@ export class MagicByteValidationAdapter implements ValidationAdapter {
 
     // Plain text (.txt, .md, .csv)
     if (TEXT_EXTENSIONS.has(ext) && looksLikePlainText(bytes)) {
+      if (looksLikeActiveMarkup(bytes)) {
+        return {
+          accepted: false,
+          kind: "unknown",
+          reason: "unsafe_file",
+          message: "Active HTML/SVG script markup inside text documents is not allowed.",
+        };
+      }
       return {
         accepted: true,
         kind: "text",

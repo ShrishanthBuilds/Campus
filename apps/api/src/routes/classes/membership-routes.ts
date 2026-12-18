@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type ClassJoinLogDto, success } from "@smartcampus/contracts";
 import { type AuthenticatedRequest } from "../../authz/authorize.js";
 import { requireAuth } from "../../auth/session-middleware.js";
+import { invalidateSessionCacheForUser } from "../../auth/session-middleware.js";
 import { ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { computeUserLocks } from "../../lib/profile-locks.js";
 import { validate, validated } from "../../lib/validation.js";
@@ -487,6 +488,8 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
           }
         }
       });
+
+      invalidateSessionCacheForUser(membership.studentId);
 
       res.status(200).json(
         success({

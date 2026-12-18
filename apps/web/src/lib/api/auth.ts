@@ -337,6 +337,15 @@ export interface UpdateUserProfileInput {
     readonly subjects: readonly string[];
     readonly classIds?: readonly string[];
     readonly classesCustomized?: boolean;
+    readonly subjectsByClass?: Readonly<Record<string, readonly string[]>>;
+  };
+  readonly studentPreferences?: {
+    readonly includeStudyBlocks?: boolean;
+    readonly classPrefs?: ReadonlyArray<{
+      readonly classId: string;
+      readonly batch: string | null;
+      readonly electiveIds?: readonly string[];
+    }>;
   };
   readonly academic?: {
     readonly universityId: string;

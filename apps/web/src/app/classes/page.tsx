@@ -11,6 +11,7 @@ import type {
   EventDto,
   LibraryResourceDto,
 } from "@smartcampus/contracts";
+import { extractScheduleSubjectsFromEntries } from "./classes-subject-helpers";
 import {
   fetchClasses,
   fetchClassMessages,
@@ -18,10 +19,14 @@ import {
   fetchEvents,
   fetchLibraryResources,
   fetchOnboardingCatalog,
+  fetchUserProfile,
   saveClassTimetableEntries,
   sendClassMessage,
+  updateClassRoom,
+  updateUserProfile,
   uploadClassTimetableFile,
 } from "../../lib/api";
+import { mergeAiTimingsToCustomRows, type CustomTimingRow } from "../../lib/schedule-grid";
 import { apiBaseUrl, type ProgressStageEvent } from "../../lib/api/client";
 import { EnsureQueryProvider, queryKeys } from "../../lib/query-client";
 import {
@@ -69,12 +74,19 @@ function ClassesWorkspaceContent() {
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [renameModalOpen, setRenameModalOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [subjectsModalOpen, setSubjectsModalOpen] = useState(false);
+  const [classSubjectsDraft, setClassSubjectsDraft] = useState<string[]>([]);
+  const [classSubjectsBusy, setClassSubjectsBusy] = useState(false);
 
   const [uploadingTimetable, setUploadingTimetable] = useState(false);
   const [uploadStage, setUploadStage] = useState<ProgressStageEvent | null>(null);
   const [pendingTimetableConfirm, setPendingTimetableConfirm] = useState<{
     sourceName: string | null;
     aiPowered: boolean;
+    timings?: CustomTimingRow[];
     entries: Array<{
       day: string;
       timeSlot: string;
@@ -238,6 +250,7 @@ function ClassesWorkspaceContent() {
   const saveTimetableMutation = useMutation({
     mutationFn: async (payload: {
       sourceName?: string | null;
+      timings?: readonly CustomTimingRow[];
       entries: ClassScheduleEntryPayload[];
     }) => {
       const res = await saveClassTimetableEntries(selectedClass!.id, payload);
@@ -247,6 +260,16 @@ function ClassesWorkspaceContent() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.classes });
     },
+  });
+
+  const teacherProfileQuery = useQuery({
+    queryKey: ["sc-teacher-profile", user?.id ?? "anon"],
+    enabled: Boolean(user && user.role === "teacher"),
+    queryFn: async () => {
+      const res = await fetchUserProfile();
+      return res.ok ? res.data : null;
+    },
+    staleTime: 10_000,
   });
 
   async function handleTimetableUpload(e: ChangeEvent<HTMLInputElement>) {
@@ -273,9 +296,14 @@ function ClassesWorkspaceContent() {
       );
       return;
     }
+    const extractedTimings =
+      res.data.timings && res.data.timings.length > 0
+        ? mergeAiTimingsToCustomRows(res.data.timings)
+        : undefined;
     setPendingTimetableConfirm({
       sourceName: res.data.sourceName ?? file.name,
       aiPowered: Boolean(res.data.aiPowered),
+      ...(extractedTimings ? { timings: extractedTimings } : {}),
       entries: res.data.entries.map((item) => ({
         day: item.day,
         timeSlot: item.timeSlot,
@@ -298,10 +326,11 @@ function ClassesWorkspaceContent() {
     try {
       await saveTimetableMutation.mutateAsync({
         sourceName: pendingTimetableConfirm.sourceName,
+        ...(pendingTimetableConfirm.timings ? { timings: pendingTimetableConfirm.timings } : {}),
         entries: pendingTimetableConfirm.entries,
       });
       setPendingTimetableConfirm(null);
-      setNotice(`Applied schedule for ${selectedClass.name}.`);
+      setNotice(`Applied schedule and timings for ${selectedClass.name}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save schedule.");
     }
@@ -310,11 +339,15 @@ function ClassesWorkspaceContent() {
   async function handleSaveClassScheduleEntries(
     nextEntries: ClassScheduleEntryPayload[],
     noticeMessage: string,
+    nextTimings?: readonly CustomTimingRow[],
   ): Promise<boolean> {
     if (!selectedClass) return false;
     setError(null);
     try {
-      await saveTimetableMutation.mutateAsync({ entries: nextEntries });
+      await saveTimetableMutation.mutateAsync({
+        entries: nextEntries,
+        ...(nextTimings ? { timings: nextTimings } : {}),
+      });
       setNotice(noticeMessage);
       return true;
     } catch (err) {
@@ -449,6 +482,34 @@ function ClassesWorkspaceContent() {
         </div>
 
         <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => {
+              setRenameDraft(selectedClass.name);
+              setRenameModalOpen(true);
+            }}
+          >
+            Rename
+          </button>
+          {selectedClass.isTeacherInClass && (
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => {
+                const prefs = teacherProfileQuery.data?.teachingPreferences;
+                const forClass = prefs?.subjectsByClass?.[selectedClass.id];
+                const fallbackSingle =
+                  prefs && prefs.subjects.length === 1 ? [...prefs.subjects] : [];
+                setClassSubjectsDraft(
+                  forClass && forClass.length > 0 ? [...forClass] : fallbackSingle,
+                );
+                setSubjectsModalOpen(true);
+              }}
+            >
+              My Subjects
+            </button>
+          )}
           <button type="button" className="btn btn--secondary" onClick={() => setShowQrModal(true)}>
             Invite &amp; QR
           </button>
@@ -547,6 +608,7 @@ function ClassesWorkspaceContent() {
             />
           ) : activeTab === "notes" ? (
             <ClassNotesPanel
+              classId={selectedClass.id}
               classNameTitle={selectedClass.name}
               branchId={selectedClass.branchId}
               classNotes={notesQuery.data ?? []}
@@ -556,6 +618,7 @@ function ClassesWorkspaceContent() {
               classId={selectedClass.id}
               classNameTitle={selectedClass.name}
               entries={selectedClass.timetableEntries}
+              serverTimings={selectedClass.timetableTimings}
               canModify={
                 selectedClass.isTeacherInClass || selectedClass.isCrInClass || user.role === "admin"
               }
@@ -620,6 +683,251 @@ function ClassesWorkspaceContent() {
           onCancel={() => setPendingTimetableConfirm(null)}
           onConfirm={() => void handleConfirmTimetableUpload()}
         />
+      )}
+      {renameModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rename group"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(5, 8, 22, 0.82)",
+            backdropFilter: "blur(8px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 10000,
+            padding: "16px",
+          }}
+        >
+          <div className="card stack sc-enter" style={{ width: "100%", maxWidth: "420px" }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <h3 className="card__title" style={{ margin: 0 }}>
+                Rename Group
+              </h3>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setRenameModalOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+            <input
+              type="text"
+              className="input sc-input"
+              aria-label="New group name"
+              minLength={2}
+              maxLength={120}
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+            />
+            {selectedClass.personalAlias && selectedClass.originalName ? (
+              <button
+                type="button"
+                className="btn btn--ghost text-xs"
+                style={{ alignSelf: "flex-start" }}
+                disabled={renameBusy}
+                onClick={async () => {
+                  setRenameBusy(true);
+                  const res = await updateClassRoom(selectedClass.id, {
+                    name: selectedClass.originalName!,
+                    scope: "personal",
+                  });
+                  setRenameBusy(false);
+                  if (res.ok) {
+                    setRenameModalOpen(false);
+                    setNotice("Personal group name reset.");
+                    await queryClient.invalidateQueries({ queryKey: queryKeys.classes });
+                  } else {
+                    setError(res.error.message);
+                  }
+                }}
+              >
+                Reset to original ({selectedClass.originalName})
+              </button>
+            ) : null}
+            <div
+              className="row"
+              style={{ justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}
+            >
+              <button
+                type="button"
+                className="btn btn--secondary"
+                disabled={renameBusy || renameDraft.trim().length < 2}
+                onClick={async () => {
+                  setRenameBusy(true);
+                  const res = await updateClassRoom(selectedClass.id, {
+                    name: renameDraft.trim(),
+                    scope: "personal",
+                  });
+                  setRenameBusy(false);
+                  if (res.ok) {
+                    setRenameModalOpen(false);
+                    setNotice("Renamed for you only.");
+                    await queryClient.invalidateQueries({ queryKey: queryKeys.classes });
+                  } else {
+                    setError(res.error.message);
+                  }
+                }}
+              >
+                {selectedClass.isTeacherInClass ||
+                (selectedClass.isCrInClass &&
+                  (selectedClass.permissions.whoCanEditInfo === "teachers_cr" ||
+                    selectedClass.permissions.whoCanEditInfo === "everyone"))
+                  ? "Only for me"
+                  : "Save"}
+              </button>
+              {(selectedClass.isTeacherInClass ||
+                (selectedClass.isCrInClass &&
+                  (selectedClass.permissions.whoCanEditInfo === "teachers_cr" ||
+                    selectedClass.permissions.whoCanEditInfo === "everyone"))) && (
+                <button
+                  type="button"
+                  className="btn sc-btn-primary"
+                  disabled={renameBusy || renameDraft.trim().length < 2}
+                  onClick={async () => {
+                    setRenameBusy(true);
+                    const res = await updateClassRoom(selectedClass.id, {
+                      name: renameDraft.trim(),
+                      scope: "class",
+                    });
+                    setRenameBusy(false);
+                    if (res.ok) {
+                      setRenameModalOpen(false);
+                      setNotice("Renamed for everyone in class.");
+                      await queryClient.invalidateQueries({ queryKey: queryKeys.classes });
+                    } else {
+                      setError(res.error.message);
+                    }
+                  }}
+                >
+                  For everyone in class
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {subjectsModalOpen && selectedClass.isTeacherInClass && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select subjects you teach"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(5, 8, 22, 0.82)",
+            backdropFilter: "blur(8px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 10000,
+            padding: "16px",
+          }}
+        >
+          <div className="card stack sc-enter" style={{ width: "100%", maxWidth: "460px" }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <h3 className="card__title" style={{ margin: 0 }}>
+                Subjects — {selectedClass.name}
+              </h3>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setSubjectsModalOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+            {(() => {
+              const availableClassSubjects = extractScheduleSubjectsFromEntries(
+                selectedClass.classSubjects ?? [],
+                selectedClass.timetableEntries,
+              );
+              if (availableClassSubjects.length === 0) {
+                return (
+                  <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
+                    Schedule not set yet for {selectedClass.name}. Upload a schedule or contact the
+                    class admin/CR.
+                  </p>
+                );
+              }
+              return (
+                <div className="row" style={{ gap: "0.45rem", flexWrap: "wrap" }}>
+                  {availableClassSubjects.map((subj) => {
+                    const selected = classSubjectsDraft.some(
+                      (s) => s.toLowerCase() === subj.toLowerCase(),
+                    );
+                    return (
+                      <button
+                        key={subj}
+                        type="button"
+                        className={`btn ${selected ? "sc-btn-primary" : "btn--secondary"} !min-h-8 !px-2.5 !py-1 text-xs`}
+                        onClick={() =>
+                          setClassSubjectsDraft((prev) =>
+                            selected
+                              ? prev.filter((s) => s.toLowerCase() !== subj.toLowerCase())
+                              : [...prev, subj],
+                          )
+                        }
+                      >
+                        {selected ? `✓ ${subj}` : subj}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+            <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setSubjectsModalOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                disabled={classSubjectsBusy}
+                onClick={async () => {
+                  const prefs = teacherProfileQuery.data?.teachingPreferences;
+                  const nextByClass: Record<string, readonly string[]> = {
+                    ...(prefs?.subjectsByClass ?? {}),
+                    [selectedClass.id]: classSubjectsDraft,
+                  };
+                  const union = Array.from(
+                    new Map(
+                      Object.values(nextByClass)
+                        .flat()
+                        .map((s) => [s.toLowerCase(), s]),
+                    ).values(),
+                  );
+                  setClassSubjectsBusy(true);
+                  const res = await updateUserProfile({
+                    teachingPreferences: {
+                      subjects: union,
+                      subjectsByClass: nextByClass,
+                      classIds: prefs?.classIds ? [...prefs.classIds] : undefined,
+                      classesCustomized: prefs?.classesCustomized,
+                    },
+                  });
+                  setClassSubjectsBusy(false);
+                  if (res.ok) {
+                    setSubjectsModalOpen(false);
+                    setNotice(`Updated subjects for ${selectedClass.name}.`);
+                    await queryClient.invalidateQueries({ queryKey: ["sc-teacher-profile"] });
+                  } else {
+                    setError(res.error.message);
+                  }
+                }}
+              >
+                {classSubjectsBusy ? "Saving…" : "Confirm"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

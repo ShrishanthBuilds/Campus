@@ -38,9 +38,17 @@ export interface ClassTimetableEntryDto {
   readonly teacherName?: string | null;
 }
 
+export interface ClassTimetableTimingRow {
+  readonly id: string;
+  readonly isBreak?: boolean;
+  readonly replacedDefaultId?: string;
+}
+
 export interface ClassRoomDto {
   readonly id: string;
   readonly name: string;
+  readonly originalName?: string;
+  readonly personalAlias?: string | null;
   readonly description: string | null;
   readonly logoUrl: string | null;
   readonly collegeId: string;
@@ -81,6 +89,8 @@ export interface ClassRoomDto {
   readonly isCrInClass: boolean;
   readonly createdAt: string;
   readonly timetableEntries: readonly ClassTimetableEntryDto[];
+  readonly timetableTimings?: readonly ClassTimetableTimingRow[];
+  readonly classSubjects?: readonly string[];
   readonly timetableSourceName: string | null;
   readonly timetableUpdatedAt: string | null;
 }
@@ -144,6 +154,7 @@ export interface CreateClassBody {
 
 export interface UpdateClassBody {
   readonly name?: string;
+  readonly scope?: "personal" | "class";
   readonly description?: string | null;
   readonly logoUrl?: string | null;
   readonly branchId?: string | null;

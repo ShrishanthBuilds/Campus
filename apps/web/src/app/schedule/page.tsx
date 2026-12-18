@@ -7,7 +7,9 @@ import type { AuthenticatedUser, ClassRoomDto, TimetableCellDto } from "@smartca
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
 import {
   applyTeacherTimetable,
+  autoArrangeStudentTimetable,
   autoArrangeTeacherTimetable,
+  commitStudentTimetable,
   extractTeacherTimetableUpload,
   fetchClasses,
   fetchCurrentUser,
@@ -15,6 +17,8 @@ import {
   getProfileOverride,
   saveClassTimetableEntries,
   uploadClassTimetableFile,
+  type StudentArrangedSlotDto,
+  type StudentBatchPromptDto,
 } from "../../lib/api";
 import { EnsureQueryProvider, queryKeys } from "../../lib/query-client";
 import { LoadingScreen } from "../../components/LoadingScreen";
@@ -26,6 +30,7 @@ import { ScheduleHeaderControls } from "../../components/schedule/ScheduleHeader
 import { ScheduleSlotEditorModal } from "../../components/schedule/ScheduleSlotEditorModal";
 import { ScheduleWeeklyTable } from "../../components/schedule/ScheduleWeeklyTable";
 import {
+  mergeAiTimingsToCustomRows,
   normalizeScheduleDay,
   normalizeScheduleTimeSlot,
   type CustomTimingRow,
@@ -43,31 +48,40 @@ import {
   orderKeysRowByRow,
   saveClassGrid,
   saveTeacherGrid,
-  SEMESTERS,
   type GridMap,
 } from "../../lib/schedule-storage";
 
 interface PendingConfirmation {
-  readonly kind: "auto-arrange" | "upload";
+  readonly kind: "auto-arrange" | "upload" | "student-arrange";
   readonly title: string;
   readonly summary: string;
   readonly aiPowered: boolean;
   readonly sourceName?: string;
   readonly conflicts: readonly string[];
   readonly nextGrid: GridMap;
+  readonly extractedTimings?: readonly CustomTimingRow[];
   readonly matchedClasses: readonly string[];
   readonly items: readonly ScheduleConfirmItem[];
+  readonly studentCommitPayload?: {
+    readonly planHash: string;
+    readonly baseVersion: number;
+    readonly includeStudyBlocks: boolean;
+    readonly entries: readonly StudentArrangedSlotDto[];
+  };
 }
 
 function SchedulePageContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [setupSubjectsDialogOpen, setSetupSubjectsDialogOpen] = useState(false);
+  const [studentBatchPrompts, setStudentBatchPrompts] = useState<readonly StudentBatchPromptDto[]>(
+    [],
+  );
+  const [selectedBatches, setSelectedBatches] = useState<Record<string, string>>({});
+  const [studentStudyOptIn, setStudentStudyOptIn] = useState(false);
   const [crClass, setCrClass] = useState<ClassRoomDto | null>(null);
   const [dept, setDept] = useState<string>("AIML");
   const [sem, setSem] = useState<string>("Sem 3");
-  const [customSemMode, setCustomSemMode] = useState(false);
-  const [customSemInput, setCustomSemInput] = useState("13");
   const [year, setYear] = useState<string>("2026");
   const [profileSynced, setProfileSynced] = useState(false);
   const [grid, setGrid] = useState<GridMap>({});
@@ -140,12 +154,6 @@ function SchedulePageContent() {
       }
       if (ov?.semester) {
         activeSem = ov.semester;
-        if (SEMESTERS.includes(ov.semester)) {
-          setCustomSemMode(false);
-        } else {
-          setCustomSemMode(true);
-          setCustomSemInput(ov.semester.replace(/\D+/g, "") || "13");
-        }
         setSem(ov.semester);
       }
       if (ov?.batchYear) {
@@ -169,6 +177,25 @@ function SchedulePageContent() {
         }
       }
       return;
+    }
+
+    if (user?.role === "student" || user?.role === "cr") {
+      if (ttData?.studentSchedulePlan && ttData.studentSchedulePlan.length > 0) {
+        const studentGrid: GridMap = {};
+        const clsNames = new Set<string>();
+        for (const slot of ttData.studentSchedulePlan) {
+          studentGrid[`${slot.day}|${slot.timeSlot}`] = {
+            subject: slot.subject,
+            teacher: slot.classLabel,
+            ...(slot.room ? { room: slot.room } : {}),
+          };
+          clsNames.add(slot.classLabel);
+        }
+        setGrid(studentGrid);
+        setMatchedClasses([...clsNames]);
+        setStudentStudyOptIn(Boolean(ttData.studentIncludeStudyBlocks));
+        return;
+      }
     }
 
     if (user?.role === "cr") {
@@ -464,6 +491,10 @@ function SchedulePageContent() {
           subtitle: entry.teacherName ?? entry.room ?? null,
         });
       }
+      const extractedTimings =
+        res.data.timings && res.data.timings.length > 0
+          ? mergeAiTimingsToCustomRows(res.data.timings)
+          : undefined;
       setPendingConfirm({
         kind: "upload",
         title: "Apply this schedule?",
@@ -472,6 +503,7 @@ function SchedulePageContent() {
         sourceName: file.name,
         conflicts: [],
         nextGrid,
+        ...(extractedTimings ? { extractedTimings } : {}),
         matchedClasses: [],
         items,
       });
@@ -481,8 +513,91 @@ function SchedulePageContent() {
     }
   }
 
+  async function runStudentAutoArrange(overridePrefs?: {
+    includeStudyBlocks?: boolean;
+    classPrefs?: ReadonlyArray<{ classId: string; batch: string | null }>;
+  }) {
+    if (!user) return;
+    setMatchError(null);
+    setNotice(null);
+    setAiThinkingLabel("Comparing your joined class schedules…");
+    const currentEntries = Object.entries(grid).map(([slotKey, cell]) => {
+      const [day = "", timeSlot = ""] = slotKey.split("|");
+      return {
+        day,
+        timeSlot,
+        classLabel: cell.teacher,
+        subject: cell.subject,
+      };
+    });
+    const res = await autoArrangeStudentTimetable(
+      {
+        ...(overridePrefs?.includeStudyBlocks !== undefined
+          ? { includeStudyBlocks: overridePrefs.includeStudyBlocks }
+          : {}),
+        ...(overridePrefs?.classPrefs ? { classPrefs: overridePrefs.classPrefs } : {}),
+        currentEntries,
+      },
+      { onStage: (ev) => setAiThinkingLabel(ev.label) },
+    );
+    setAiThinkingLabel(null);
+    if (!res.ok) {
+      setMatchError(res.error.message);
+      return;
+    }
+    if (!overridePrefs?.classPrefs && res.data.needsInput.length > 0) {
+      const initialBatches: Record<string, string> = {};
+      for (const prompt of res.data.needsInput) {
+        initialBatches[prompt.classId] = prompt.options[0] ?? "";
+      }
+      setSelectedBatches(initialBatches);
+      setStudentStudyOptIn(res.data.includeStudyBlocks);
+      setStudentBatchPrompts(res.data.needsInput);
+      return;
+    }
+    if (res.data.entries.length === 0) {
+      setMatchError(res.data.summary || "No class schedule periods found to arrange yet.");
+      return;
+    }
+    const nextGrid: GridMap = {};
+    const items: ScheduleConfirmItem[] = [];
+    for (const slot of res.data.entries) {
+      nextGrid[`${slot.day}|${slot.timeSlot}`] = {
+        subject: slot.subject,
+        teacher: slot.classLabel,
+        ...(slot.room ? { room: slot.room } : {}),
+      };
+      items.push({
+        day: slot.day,
+        timeSlot: slot.timeSlot,
+        title: slot.subject,
+        subtitle: `${slot.classLabel}${slot.room ? ` · ${slot.room}` : ""}`,
+      });
+    }
+    setPendingConfirm({
+      kind: "student-arrange",
+      title: "Apply your schedule?",
+      summary: `${res.data.summary} (${res.data.diff.added} new, ${res.data.diff.kept} kept)`,
+      aiPowered: true,
+      conflicts: res.data.hardConflicts,
+      nextGrid,
+      matchedClasses: res.data.matchedClasses,
+      items,
+      studentCommitPayload: {
+        planHash: res.data.planHash,
+        baseVersion: res.data.baseVersion,
+        includeStudyBlocks: res.data.includeStudyBlocks,
+        entries: res.data.entries,
+      },
+    });
+  }
+
   async function handleAutoArrangeClasses() {
     if (!user) return;
+    if (user.role !== "teacher") {
+      await runStudentAutoArrange();
+      return;
+    }
     setMatchError(null);
     setNotice(null);
     setAiThinkingLabel("Loading joined class schedules…");
@@ -546,7 +661,19 @@ function SchedulePageContent() {
     setMatchError(null);
     const snapshot = pendingConfirm;
 
-    if (isTeacher) {
+    if (snapshot.extractedTimings && snapshot.extractedTimings.length > 0) {
+      setCustomRows([...snapshot.extractedTimings]);
+    }
+    if (snapshot.kind === "student-arrange" && snapshot.studentCommitPayload) {
+      const commitRes = await commitStudentTimetable(snapshot.studentCommitPayload);
+      if (!commitRes.ok) {
+        setConfirmBusy(false);
+        setMatchError(commitRes.error.message);
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.timetable });
+      setMatchedClasses([...snapshot.matchedClasses]);
+    } else if (isTeacher) {
       saveTeacherGrid(user.id, snapshot.nextGrid);
       const entries = Object.entries(snapshot.nextGrid).map(([slotKey, cell]) => {
         const [day = "", timeSlot = ""] = slotKey.split("|");
@@ -574,6 +701,7 @@ function SchedulePageContent() {
     } else if (isCr && crClass) {
       const saveRes = await saveClassTimetableEntries(crClass.id, {
         sourceName: snapshot.sourceName ?? crClass.timetableSourceName ?? "Uploaded Schedule",
+        ...(snapshot.extractedTimings ? { timings: snapshot.extractedTimings } : {}),
         entries: gridToClassEntries(snapshot.nextGrid),
       });
       if (!saveRes.ok) {
@@ -602,35 +730,14 @@ function SchedulePageContent() {
     <div className="stack">
       <ScheduleHeaderControls
         isTeacher={isTeacher}
-        isCr={isCr}
         canEdit={canEdit}
         userRole={user?.role}
-        crClass={crClass}
-        dept={dept}
-        sem={sem}
-        year={year}
-        customSemMode={customSemMode}
-        customSemInput={customSemInput}
         aiThinkingLabel={aiThinkingLabel}
         notice={notice}
         matchError={matchError}
         uploadedFileName={uploadedFileName}
         showScheduleHelp={showScheduleHelp}
         matchedClasses={matchedClasses}
-        onChangeDept={(val) => {
-          setDept(val);
-          setEditingKey(null);
-        }}
-        onChangeSem={(val) => {
-          setSem(val);
-          setEditingKey(null);
-        }}
-        onToggleCustomSemMode={setCustomSemMode}
-        onChangeCustomSemInput={setCustomSemInput}
-        onChangeYear={(val) => {
-          setYear(val);
-          setEditingKey(null);
-        }}
         onUploadFile={(f) => void handleScheduleUpload(f)}
         onAutoArrange={() => void handleAutoArrangeClasses()}
         onToggleHelp={() => setShowScheduleHelp((v) => !v)}
@@ -712,6 +819,70 @@ function SchedulePageContent() {
                 }}
               >
                 Configure Now
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {studentBatchPrompts.length > 0 && (
+        <Dialog open onOpenChange={(open) => (!open ? setStudentBatchPrompts([]) : undefined)}>
+          <DialogContent aria-label="Choose Lab Batch">
+            <DialogTitle className="card__title m-0">Choose Your Lab Batch</DialogTitle>
+            <DialogDescription className="text-[0.86rem] opacity-90">
+              Pick your batch split so Auto Arrange schedules only your labs and tutorials.
+            </DialogDescription>
+            <div className="stack gap-2.5">
+              {studentBatchPrompts.map((p) => (
+                <label key={p.classId} className="sc-field">
+                  <span className="sc-field__label">{p.className}</span>
+                  <select
+                    className="select sc-input"
+                    aria-label={`Batch for ${p.className}`}
+                    value={selectedBatches[p.classId] ?? p.options[0] ?? ""}
+                    onChange={(e) =>
+                      setSelectedBatches((prev) => ({ ...prev, [p.classId]: e.target.value }))
+                    }
+                  >
+                    {p.options.map((opt) => (
+                      <option key={opt} value={opt}>
+                        Batch {opt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <label className="row cursor-pointer items-center gap-2 text-[0.84rem]">
+                <input
+                  type="checkbox"
+                  checked={studentStudyOptIn}
+                  onChange={(e) => setStudentStudyOptIn(e.target.checked)}
+                />
+                <span>Fill free gaps with smart deadline study blocks</span>
+              </label>
+            </div>
+            <div className="row mt-2 flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setStudentBatchPrompts([])}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                onClick={() => {
+                  const classPrefs = studentBatchPrompts.map((p) => ({
+                    classId: p.classId,
+                    batch: selectedBatches[p.classId] || null,
+                  }));
+                  const includeStudy = studentStudyOptIn;
+                  setStudentBatchPrompts([]);
+                  void runStudentAutoArrange({ includeStudyBlocks: includeStudy, classPrefs });
+                }}
+              >
+                Continue Auto Arrange
               </button>
             </div>
           </DialogContent>

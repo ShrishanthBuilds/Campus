@@ -1,11 +1,13 @@
 import type { AuthPrincipal } from "@smartcampus/auth";
 import type {
   ClassRoomDto,
+  ClassTimetableTimingRow,
   WhoCanEditInfo,
   WhoCanPostResources,
   WhoCanSendMessages,
 } from "@smartcampus/contracts";
 import type { PrismaClient } from "@smartcampus/database";
+import { extractScheduleSubjectsFromEntries } from "../lib/teaching-subjects.js";
 import { isClassTeacher } from "../routes/classes/shared.js";
 
 export async function listClassesForPrincipal(prisma: PrismaClient, principal: AuthPrincipal) {
@@ -72,7 +74,7 @@ export async function listClassesForPrincipal(prisma: PrismaClient, principal: A
   ];
   const classIds = classRows.map((c) => c.id);
 
-  const [semestersRaw, fileCounts, eventCounts] = await Promise.all([
+  const [semestersRaw, fileCounts, eventCounts, userAliases] = await Promise.all([
     semesterIds.length > 0
       ? prisma.semester.findMany({
           where: { id: { in: semesterIds } },
@@ -93,8 +95,15 @@ export async function listClassesForPrincipal(prisma: PrismaClient, principal: A
           _count: { _all: true },
         })
       : Promise.resolve([]),
+    classIds.length > 0
+      ? prisma.userClassAlias.findMany({
+          where: { userId: principal.userId, classId: { in: classIds } },
+          select: { classId: true, customName: true },
+        })
+      : Promise.resolve([]),
   ]);
 
+  const aliasMap = new Map(userAliases.map((a) => [a.classId, a.customName]));
   const semesterMap = new Map(semestersRaw.map((s) => [s.id, s.name]));
   const fileMap = new Map(
     fileCounts
@@ -143,9 +152,17 @@ export async function listClassesForPrincipal(prisma: PrismaClient, principal: A
       });
     }
 
+    const personalAlias = aliasMap.get(c.id) ?? null;
+    const parsedTimings = Array.isArray(c.timetableTimings)
+      ? (c.timetableTimings as unknown as ClassTimetableTimingRow[])
+      : [];
+    const classSubjects = extractScheduleSubjectsFromEntries(c.timetableJson);
+
     return {
       id: c.id,
-      name: c.name,
+      name: personalAlias ?? c.name,
+      originalName: c.name,
+      personalAlias,
       description: c.description ?? null,
       logoUrl: c.logoUrl ?? null,
       collegeId: c.collegeId,
@@ -220,6 +237,8 @@ export async function listClassesForPrincipal(prisma: PrismaClient, principal: A
       timetableEntries: Array.isArray(c.timetableJson)
         ? (c.timetableJson as unknown as ClassRoomDto["timetableEntries"])
         : [],
+      timetableTimings: parsedTimings,
+      classSubjects,
       timetableSourceName: c.timetableSourceName,
       timetableUpdatedAt: c.timetableUpdatedAt?.toISOString() ?? null,
       createdAt: c.createdAt.toISOString(),

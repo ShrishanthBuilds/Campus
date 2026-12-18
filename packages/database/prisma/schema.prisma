@@ -233,6 +233,7 @@ model User {
   teachingSubjects      String[]      @default([]) @map("teaching_subjects")
   teachingClassIds      String[]      @default([]) @map("teaching_class_ids")
   teachingClassesCustom Boolean       @default(false) @map("teaching_classes_custom")
+  teachingClassSubjects Json?         @map("teaching_class_subjects")
   studentIncludeStudyBlocks Boolean   @default(false) @map("student_include_study_blocks")
   studentScheduleVersion    Int       @default(0) @map("student_schedule_version")
   studentScheduleHash       String?   @map("student_schedule_hash")
@@ -281,6 +282,7 @@ model User {
   crClasses              ClassRoom[]             @relation("ClassCr")
   coTaughtClasses        ClassTeacher[]
   classMemberships       ClassMembership[]
+  classAliases           UserClassAlias[]
   classMessages          ClassMessage[]          @relation("ClassMessageSender")
   sentFriendRequests     Friendship[]            @relation("FriendRequester")
   receivedFriendRequests Friendship[]            @relation("FriendAddressee")
@@ -1069,10 +1071,12 @@ model ClassRoom {
   whoCanEditInfo       String              @default("teachers_only") @map("who_can_edit_info")
   whoCanPostResources  String              @default("everyone") @map("who_can_post_resources")
   timetableJson        Json?               @map("timetable_json")
+  timetableTimings     Json?               @map("timetable_timings")
   timetableSourceName  String?             @map("timetable_source_name")
   timetableUpdatedAt   DateTime?           @map("timetable_updated_at")
   teachers             ClassTeacher[]
   memberships          ClassMembership[]
+  userAliases          UserClassAlias[]
   messages             ClassMessage[]
   reminders            ScheduledReminder[]
   joinLogs             ClassJoinLog[]
@@ -1258,6 +1262,7 @@ model Assignment {
   section     Section?               @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   subjectId   String?                @map("subject_id")
   subject     Subject?               @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  subjectLabel String?               @map("subject_label")
   dueAt       DateTime               @map("due_at")
   maxMarks    Int                    @default(100) @map("max_marks")
   status      String                 @default("active")
@@ -1311,4 +1316,18 @@ model StudentSchedulePref {
   @@unique([userId, classId])
   @@index([classId])
   @@map("student_schedule_prefs")
+}
+
+model UserClassAlias {
+  userId     String    @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classId    String    @map("class_id")
+  class      ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
+  customName String    @map("custom_name")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@id([userId, classId])
+  @@index([classId])
+  @@map("user_class_aliases")
 }

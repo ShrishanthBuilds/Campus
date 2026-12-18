@@ -598,6 +598,66 @@
   animation: sc-step-slide 0.28s cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+@keyframes sc-stack-slide-next {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sc-stack-slide-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sc-stack-next {
+  animation: sc-stack-slide-next 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sc-stack-prev {
+  animation: sc-stack-slide-prev 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sc-accordion-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+}
+
+.sc-accordion-body[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.sc-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-stack-next,
+  .sc-stack-prev,
+  .sc-accordion-body {
+    animation: none;
+    transition: none;
+  }
+}
+
 .btn {
   transition:
     transform 0.14s cubic-bezier(0.2, 0, 0, 1),

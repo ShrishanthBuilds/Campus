@@ -14,6 +14,7 @@ import { requireCapability, type AuthenticatedRequest } from "../authz/authorize
 import { BadRequestError, ConflictError, NotFoundError } from "../lib/errors.js";
 import { extractUploadedScheduleText } from "../lib/extract-upload-text.js";
 import { createProgressResponder } from "../lib/progress-stream.js";
+import { deriveTimingsFromSchedule } from "../lib/teaching-subjects.js";
 import { validate, validated } from "../lib/validation.js";
 import {
   fetchSectionsAndEntriesForTeacher,
@@ -26,6 +27,11 @@ import {
   autoArrangeTeacherTimetableWithAi,
   extractTimetableEntriesWithAi,
 } from "../services/timetable-ai.js";
+import {
+  arrangeStudentSchedule,
+  computeCanonicalPlanHash,
+  type StudentArrangedSlotDto,
+} from "../services/student-schedule-engine.js";
 import {
   listVisibleTimetable,
   resolveCurrentAndNextClass,
@@ -192,7 +198,33 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
 
       if (principal.role !== "teacher") {
         const cells: TimetableCellDto[] = entries.map(toTimetableCellDto);
-        res.status(200).json(success({ entries: cells }));
+        const studentRow =
+          principal.role === "student" || principal.role === "cr"
+            ? await options.prisma.user.findUnique({
+                where: { id: principal.userId },
+                select: {
+                  studentIncludeStudyBlocks: true,
+                  studentScheduleVersion: true,
+                  studentScheduleHash: true,
+                  studentScheduleJson: true,
+                },
+              })
+            : null;
+        res.status(200).json(
+          success({
+            entries: cells,
+            ...(studentRow
+              ? {
+                  studentSchedulePlan: Array.isArray(studentRow.studentScheduleJson)
+                    ? studentRow.studentScheduleJson
+                    : [],
+                  studentScheduleVersion: studentRow.studentScheduleVersion,
+                  studentScheduleHash: studentRow.studentScheduleHash,
+                  studentIncludeStudyBlocks: studentRow.studentIncludeStudyBlocks,
+                }
+              : {}),
+          }),
+        );
         return;
       }
 
@@ -1047,11 +1079,14 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           progress.sendStage("parsing", "Parsing detected schedule text…");
         }
 
+        const timings = deriveTimingsFromSchedule(extracted.entries, extractedText);
+
         progress.sendResult(
           200,
           success({
             sourceName: uploaded.originalname,
             entries: extracted.entries,
+            timings,
             aiPowered: extracted.aiPowered,
           }),
         );
@@ -1082,6 +1117,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
             teachingSubjects: true,
             teachingClassIds: true,
             teachingClassesCustom: true,
+            teachingClassSubjects: true,
           },
         }),
         loadTeacherAssignments(options.prisma, principal.userId),
@@ -1169,8 +1205,25 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           : [];
       const semNameById = new Map(semRows.map((s) => [s.id, s.name]));
 
+      const rawClassSubjectMap =
+        teacherUser?.teachingClassSubjects &&
+        typeof teacherUser.teachingClassSubjects === "object" &&
+        !Array.isArray(teacherUser.teachingClassSubjects)
+          ? (teacherUser.teachingClassSubjects as Record<string, unknown>)
+          : {};
+      const perClassSubjectSets = new Map<string, string[]>();
+      for (const [cid, list] of Object.entries(rawClassSubjectMap)) {
+        if (Array.isArray(list)) {
+          const clean = list.filter(
+            (s): s is string => typeof s === "string" && s.trim().length > 0,
+          );
+          if (clean.length > 0) perClassSubjectSets.set(cid, clean);
+        }
+      }
+
       const classInputs = selectedClassrooms.map((cls) => {
         const rawEntries = Array.isArray(cls.timetableJson) ? cls.timetableJson : [];
+        const classSelectedSubjects = perClassSubjectSets.get(cls.id);
         const entries = rawEntries
           .filter((item) => item !== null && typeof item === "object" && !Array.isArray(item))
           .map((item) => {
@@ -1183,7 +1236,17 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
               teacherName: typeof rec["teacherName"] === "string" ? rec["teacherName"] : null,
             };
           })
-          .filter((e) => e.subject.trim().length > 0);
+          .filter((e) => {
+            if (e.subject.trim().length === 0) return false;
+            if (!classSelectedSubjects) return true;
+            const normSubj = e.subject.toLowerCase().replace(/[^a-z0-9]/g, "");
+            return classSelectedSubjects.some((sel) => {
+              const normSel = sel.toLowerCase().replace(/[^a-z0-9]/g, "");
+              return (
+                normSubj === normSel || normSubj.includes(normSel) || normSel.includes(normSubj)
+              );
+            });
+          });
 
         const isTeacherAssigned =
           cls.teacherId === principal.userId ||
@@ -1237,6 +1300,300 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       } catch (err) {
         progress.sendError(err);
       }
+    },
+  );
+
+  const studentAutoArrangeSchema = z.object({
+    includeStudyBlocks: z.boolean().optional(),
+    classPrefs: z
+      .array(
+        z.object({
+          classId: z.string().uuid(),
+          batch: z.string().trim().max(24).nullable(),
+          electiveIds: z.array(z.string().trim().max(60)).max(20).optional(),
+        }),
+      )
+      .max(40)
+      .optional(),
+    currentEntries: z
+      .array(
+        z.object({
+          day: z.string().trim().min(1).max(32),
+          timeSlot: z.string().trim().min(1).max(40),
+          classLabel: z.string().trim().max(120).optional(),
+          subject: z.string().trim().min(1).max(120),
+          kind: z.string().trim().max(32).optional(),
+        }),
+      )
+      .max(150)
+      .optional(),
+  });
+
+  const studentCommitSchema = z.object({
+    planHash: z.string().min(16).max(128),
+    baseVersion: z.number().int().min(0),
+    includeStudyBlocks: z.boolean().optional(),
+    entries: z
+      .array(
+        z.object({
+          day: z.string().trim().min(1).max(32),
+          timeSlot: z.string().trim().min(1).max(40),
+          classId: z.string().uuid().nullable(),
+          classLabel: z.string().trim().min(1).max(120),
+          subject: z.string().trim().min(1).max(120),
+          room: z.string().trim().max(40).nullable(),
+          kind: z.enum(["lecture", "lab", "tutorial", "elective", "activity", "study"]),
+          batch: z.string().trim().max(24).nullable(),
+          generated: z.boolean(),
+        }),
+      )
+      .max(150),
+  });
+
+  router.post(
+    "/timetable/student/auto-arrange",
+    requireCapability({ capability: "timetable.read", resolvePrincipal: resolve }),
+    csrf,
+    validate({ body: studentAutoArrangeSchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      if (principal.role !== "student" && principal.role !== "cr") {
+        throw new BadRequestError("Student Auto Arrange is available for students and CRs.");
+      }
+      const { body } = validated<{ body: z.infer<typeof studentAutoArrangeSchema> }>(req);
+
+      const [userRow, storedPrefs, classrooms, assignments, upcomingExams] = await Promise.all([
+        options.prisma.user.findUnique({
+          where: { id: principal.userId },
+          select: {
+            id: true,
+            studentIncludeStudyBlocks: true,
+            studentScheduleVersion: true,
+          },
+        }),
+        options.prisma.studentSchedulePref.findMany({
+          where: { userId: principal.userId },
+        }),
+        options.prisma.classRoom.findMany({
+          where: {
+            OR: [
+              { crId: principal.userId },
+              {
+                memberships: {
+                  some: { studentId: principal.userId, status: { in: ["active", "approved"] } },
+                },
+              },
+            ],
+          },
+          orderBy: { createdAt: "desc" },
+          take: 40,
+          select: { id: true, name: true, timetableJson: true },
+        }),
+        options.prisma.assignment.findMany({
+          where: {
+            status: "active",
+            dueAt: { gte: nowFn() },
+            class: {
+              OR: [
+                { crId: principal.userId },
+                {
+                  memberships: {
+                    some: { studentId: principal.userId, status: { in: ["active", "approved"] } },
+                  },
+                },
+              ],
+            },
+          },
+          orderBy: { dueAt: "asc" },
+          take: 25,
+          select: { id: true, title: true, dueAt: true, subject: { select: { name: true } } },
+        }),
+        options.prisma.event.findMany({
+          where: {
+            type: "exam",
+            status: "published",
+            startsAt: { gte: nowFn() },
+            class: {
+              OR: [
+                { crId: principal.userId },
+                {
+                  memberships: {
+                    some: { studentId: principal.userId, status: { in: ["active", "approved"] } },
+                  },
+                },
+              ],
+            },
+          },
+          orderBy: { startsAt: "asc" },
+          take: 15,
+          select: { id: true, title: true, startsAt: true, subject: { select: { name: true } } },
+        }),
+      ]);
+
+      if (body.classPrefs && body.classPrefs.length > 0) {
+        const joinedIds = new Set(classrooms.map((c) => c.id));
+        for (const cp of body.classPrefs) {
+          if (!joinedIds.has(cp.classId)) continue;
+          await options.prisma.studentSchedulePref.upsert({
+            where: { userId_classId: { userId: principal.userId, classId: cp.classId } },
+            create: {
+              userId: principal.userId,
+              classId: cp.classId,
+              batch: cp.batch,
+              electiveIds: cp.electiveIds ?? [],
+            },
+            update: {
+              batch: cp.batch,
+              ...(cp.electiveIds !== undefined ? { electiveIds: cp.electiveIds } : {}),
+              version: { increment: 1 },
+            },
+          });
+        }
+      }
+      if (body.includeStudyBlocks !== undefined) {
+        await options.prisma.user.update({
+          where: { id: principal.userId },
+          data: { studentIncludeStudyBlocks: body.includeStudyBlocks },
+        });
+      }
+
+      const effectivePrefs = await options.prisma.studentSchedulePref.findMany({
+        where: { userId: principal.userId },
+      });
+
+      const progress = createProgressResponder(req, res);
+      try {
+        progress.sendStage("reading", "Comparing your joined class schedules…");
+        const classInputs = classrooms.map((cls) => {
+          const rawEntries = Array.isArray(cls.timetableJson) ? cls.timetableJson : [];
+          return {
+            classId: cls.id,
+            className: cls.name,
+            entries: rawEntries
+              .filter((x) => x !== null && typeof x === "object" && !Array.isArray(x))
+              .map((x) => {
+                const rec = x as Record<string, unknown>;
+                return {
+                  day: typeof rec["day"] === "string" ? rec["day"] : "Monday",
+                  timeSlot: typeof rec["timeSlot"] === "string" ? rec["timeSlot"] : "09:00-10:00",
+                  subject: typeof rec["subject"] === "string" ? rec["subject"] : "",
+                  room: typeof rec["room"] === "string" ? rec["room"] : null,
+                  teacherName: typeof rec["teacherName"] === "string" ? rec["teacherName"] : null,
+                };
+              })
+              .filter((e) => e.subject.trim().length > 0),
+          };
+        });
+
+        const includeStudy = body.includeStudyBlocks ?? userRow?.studentIncludeStudyBlocks ?? false;
+        const tasks = [
+          ...upcomingExams.map((e) => ({
+            id: e.id,
+            title: e.title,
+            subject: e.subject?.name ?? null,
+            kind: "exam" as const,
+            dueAtIso: e.startsAt.toISOString(),
+          })),
+          ...assignments.map((a) => ({
+            id: a.id,
+            title: a.title,
+            subject: a.subject?.name ?? null,
+            kind: "assignment" as const,
+            dueAtIso: a.dueAt.toISOString(),
+          })),
+        ];
+
+        progress.sendStage("ai_thinking", "Resolving batch splits and conflicts…");
+        const arranged = arrangeStudentSchedule({
+          now: nowFn(),
+          classes: classInputs,
+          classPrefs: (effectivePrefs.length > 0 ? effectivePrefs : storedPrefs).map((p) => ({
+            classId: p.classId,
+            batch: p.batch,
+            electiveIds: p.electiveIds,
+          })),
+          includeStudyBlocks: includeStudy,
+          tasks,
+          ...(body.currentEntries
+            ? {
+                currentEntries: body.currentEntries.map((ce) => ({
+                  day: ce.day,
+                  timeSlot: ce.timeSlot,
+                  subject: ce.subject,
+                  ...(ce.classLabel !== undefined ? { classLabel: ce.classLabel } : {}),
+                  ...(ce.kind !== undefined ? { kind: ce.kind } : {}),
+                })),
+              }
+            : {}),
+        });
+
+        progress.sendResult(
+          200,
+          success({
+            arranged: arranged.arranged,
+            needsInput: arranged.needsInput,
+            entries: arranged.entries,
+            hardConflicts: arranged.hardConflicts,
+            diff: arranged.diff,
+            planHash: arranged.planHash,
+            baseVersion: userRow?.studentScheduleVersion ?? 0,
+            includeStudyBlocks: includeStudy,
+            matchedClasses: arranged.matchedClasses,
+            summary: arranged.summary,
+          }),
+        );
+      } catch (err) {
+        progress.sendError(err);
+      }
+    },
+  );
+
+  router.post(
+    "/timetable/student/commit",
+    requireCapability({ capability: "timetable.read", resolvePrincipal: resolve }),
+    csrf,
+    validate({ body: studentCommitSchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      if (principal.role !== "student" && principal.role !== "cr") {
+        throw new BadRequestError("Only students and CRs can commit a student schedule plan.");
+      }
+      const { body } = validated<{ body: z.infer<typeof studentCommitSchema> }>(req);
+      const computedHash = computeCanonicalPlanHash(body.entries as StudentArrangedSlotDto[]);
+      if (computedHash !== body.planHash) {
+        throw new BadRequestError("Schedule plan hash mismatch. Please re-run Auto Arrange.");
+      }
+
+      const nextVersion = await options.prisma.$transaction(async (tx) => {
+        const result = await tx.user.updateMany({
+          where: {
+            id: principal.userId,
+            studentScheduleVersion: body.baseVersion,
+          },
+          data: {
+            studentScheduleVersion: { increment: 1 },
+            studentScheduleHash: computedHash,
+            studentScheduleJson: body.entries as unknown as object[],
+            ...(body.includeStudyBlocks !== undefined
+              ? { studentIncludeStudyBlocks: body.includeStudyBlocks }
+              : {}),
+          },
+        });
+        if (result.count === 0) {
+          throw new ConflictError(
+            "Schedule was updated elsewhere. Refresh and run Auto Arrange again.",
+          );
+        }
+        return body.baseVersion + 1;
+      });
+
+      res.status(200).json(
+        success({
+          savedCount: body.entries.length,
+          version: nextVersion,
+          planHash: computedHash,
+        }),
+      );
     },
   );
 

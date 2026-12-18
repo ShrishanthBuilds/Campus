@@ -68,6 +68,19 @@ export interface LibraryResourceDto extends FileRecordDto {
   readonly subjectName: string | null;
   readonly subjectCode: string | null;
   readonly colorHex: string | null;
+  readonly className?: string | null;
+}
+
+export interface ClassNotesCapabilitiesPayload {
+  readonly classId: string;
+  readonly canUpload: boolean;
+  readonly whoCanPostResources: string;
+}
+
+export interface SignedFileUrlPayload {
+  readonly fileId: string;
+  readonly url: string;
+  readonly expiresAt: string;
 }
 
 export interface RelevantResourcesPayload {

@@ -38,6 +38,7 @@ export function ClassScheduleGrid({
   classId,
   classNameTitle,
   entries,
+  serverTimings,
   canModify,
   uploading,
   uploadStage,
@@ -48,6 +49,7 @@ export function ClassScheduleGrid({
   readonly classId?: string;
   readonly classNameTitle: string;
   readonly entries: ClassRoomDto["timetableEntries"];
+  readonly serverTimings?: readonly CustomTimingRow[];
   readonly canModify: boolean;
   readonly uploading: boolean;
   readonly uploadStage?: ProgressStageEvent | null;
@@ -56,12 +58,24 @@ export function ClassScheduleGrid({
   readonly onSaveEntries: (
     nextEntries: ClassScheduleEntryPayload[],
     noticeMessage: string,
+    nextTimings?: readonly CustomTimingRow[],
   ) => Promise<boolean>;
 }) {
   const storageKey = `sc_custom_timings_class_${classId ?? classNameTitle}`;
   const [customRows, setCustomRows] = useState<CustomTimingRow[]>([]);
 
   useEffect(() => {
+    if (serverTimings && serverTimings.length > 0) {
+      setCustomRows([...serverTimings]);
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(serverTimings));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return;
+    }
     if (typeof window === "undefined") return;
     try {
       const raw = window.localStorage.getItem(storageKey);
@@ -74,7 +88,7 @@ export function ClassScheduleGrid({
       // Ignore storage errors
     }
     setCustomRows([]);
-  }, [storageKey]);
+  }, [storageKey, serverTimings]);
 
   function persistCustomRows(next: CustomTimingRow[]) {
     setCustomRows(next);
@@ -166,20 +180,23 @@ export function ClassScheduleGrid({
       return;
     }
 
+    let updatedRows: CustomTimingRow[];
     if (oldId === "__new__") {
       const filteredCustom = customRows.filter((r) => r.id !== nextId);
-      persistCustomRows([...filteredCustom, { id: nextId }]);
+      updatedRows = [...filteredCustom, { id: nextId }];
+      persistCustomRows(updatedRows);
     } else {
       const existingSlot = visiblePeriodRows.find((s) => s.id === oldId);
       const filteredCustom = customRows.filter((r) => r.id !== oldId && r.id !== nextId);
-      persistCustomRows([
+      updatedRows = [
         ...filteredCustom,
         {
           id: nextId,
           ...(existingSlot?.isBreak ? { isBreak: true } : {}),
           replacedDefaultId: oldId,
         },
-      ]);
+      ];
+      persistCustomRows(updatedRows);
 
       const affected = entries.some((item) => normalizeScheduleTimeSlot(item.timeSlot) === oldId);
       if (affected && oldId !== nextId) {
@@ -203,6 +220,7 @@ export function ClassScheduleGrid({
         await onSaveEntries(
           remapped,
           `Updated schedule timing ${oldId} → ${nextId} for ${classNameTitle}.`,
+          updatedRows,
         );
       }
     }
@@ -548,12 +566,12 @@ export function ClassScheduleGrid({
                 >
                   {canModify && inlineEditSlotId === slot.id ? (
                     <div className="stack gap-1">
-                      <div className="row items-center gap-1">
+                      <div className="flex flex-nowrap items-center gap-1">
                         <input
                           type="text"
                           autoFocus
                           aria-label={`Timing input for ${slot.id}`}
-                          className="input sc-input !min-h-7 w-[112px] !px-2 !py-0.5 text-xs font-semibold"
+                          className="input sc-input !h-7 !min-h-7 w-[86px] !px-1.5 !py-0.5 text-[0.72rem] font-semibold"
                           value={inlineTimingText}
                           onChange={(e) => {
                             setInlineTimingText(e.target.value);
@@ -575,7 +593,7 @@ export function ClassScheduleGrid({
                           type="button"
                           aria-label={`Remove ${slot.id} row`}
                           title="Remove timing row"
-                          className="btn btn--danger !min-h-7 !px-1.5 !py-0.5 text-[0.7rem]"
+                          className="btn btn--danger !h-6 !min-h-6 !w-6 shrink-0 !rounded-md !p-0 text-xs leading-none"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => void handleRemoveTimingRow(slot.id)}
                         >
@@ -714,12 +732,12 @@ export function ClassScheduleGrid({
                 <td style={{ padding: "0.55rem 0.6rem" }}>
                   {inlineEditSlotId === "__new__" ? (
                     <div className="stack gap-1">
-                      <div className="row items-center gap-1">
+                      <div className="flex flex-nowrap items-center gap-1">
                         <input
                           type="text"
                           autoFocus
                           aria-label="New time slot timing"
-                          className="input sc-input !min-h-7 w-[112px] !px-2 !py-0.5 text-xs font-semibold"
+                          className="input sc-input !h-7 !min-h-7 w-[86px] !px-1.5 !py-0.5 text-[0.72rem] font-semibold"
                           value={inlineTimingText}
                           placeholder="16:00-17:00"
                           onChange={(e) => {
@@ -741,7 +759,7 @@ export function ClassScheduleGrid({
                         <button
                           type="button"
                           aria-label="Cancel new time slot"
-                          className="btn btn--secondary !min-h-7 !px-1.5 !py-0.5 text-[0.7rem]"
+                          className="btn btn--secondary !h-6 !min-h-6 !w-6 shrink-0 !rounded-md !p-0 text-xs leading-none"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             setInlineEditSlotId(null);

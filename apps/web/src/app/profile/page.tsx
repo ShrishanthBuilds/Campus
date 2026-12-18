@@ -1,7 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
-import type { AcademicCatalogPayload, UserProfileDetailPayload } from "@smartcampus/contracts";
+import type {
+  AcademicCatalogPayload,
+  TeacherTeachingClassOption,
+  UserProfileDetailPayload,
+} from "@smartcampus/contracts";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { SignInButton } from "../../components/SignInButton";
 import { TiltCard } from "../../components/TiltCard";
@@ -80,10 +85,22 @@ export default function ProfilePage() {
 
   // Teacher teaching preferences (Subjects You Teach & taught classes)
   const [teachingSubjects, setTeachingSubjects] = useState<string[]>([]);
+  const [subjectsByClass, setSubjectsByClass] = useState<Record<string, string[]>>({});
   const [subjectDraft, setSubjectDraft] = useState("");
   const [teachingClassIds, setTeachingClassIds] = useState<string[]>([]);
   const [teachingClassesCustom, setTeachingClassesCustom] = useState(false);
   const [savingTeaching, setSavingTeaching] = useState(false);
+  const [showTeachingHelp, setShowTeachingHelp] = useState(false);
+  const [activeClassPicker, setActiveClassPicker] = useState<TeacherTeachingClassOption | null>(
+    null,
+  );
+  const [classPickerDraft, setClassPickerDraft] = useState<string[]>([]);
+  const [showJoinClassPrompt, setShowJoinClassPrompt] = useState(false);
+
+  // Student / CR schedule preferences (lab batch & smart study blocks)
+  const [studentIncludeStudyBlocks, setStudentIncludeStudyBlocks] = useState(false);
+  const [studentBatchMap, setStudentBatchMap] = useState<Record<string, string | null>>({});
+  const [savingStudentPref, setSavingStudentPref] = useState(false);
 
   const containerRef = useContainerReveal(loading);
   const parallaxRef = useParallax<HTMLDivElement>();
@@ -178,10 +195,33 @@ export default function ProfilePage() {
     }
     if (d.user.role === "teacher") {
       const prefs = d.teachingPreferences;
-      const allIds = (d.availableClasses ?? []).map((c) => c.id);
+      const allClasses = d.availableClasses ?? [];
+      const allIds = allClasses.map((c) => c.id);
       setTeachingSubjects(prefs ? [...prefs.subjects] : []);
+      const loadedMap: Record<string, string[]> = {};
+      if (prefs?.subjectsByClass) {
+        for (const [cid, list] of Object.entries(prefs.subjectsByClass)) {
+          loadedMap[cid] = [...list];
+        }
+      }
+      setSubjectsByClass(loadedMap);
       setTeachingClassesCustom(Boolean(prefs?.classesCustomized));
       setTeachingClassIds(prefs?.classesCustomized ? [...prefs.classIds] : allIds);
+      if (allClasses.length === 0) {
+        setShowJoinClassPrompt(true);
+      }
+      if (prefs?.autoMatchedClasses && prefs.autoMatchedClasses.length > 0) {
+        setNotice(
+          `Auto-matched your subjects to new schedules in: ${prefs.autoMatchedClasses.join(", ")}.`,
+        );
+      }
+    } else if (d.studentPreferences) {
+      setStudentIncludeStudyBlocks(Boolean(d.studentPreferences.includeStudyBlocks));
+      const nextMap: Record<string, string | null> = {};
+      for (const cp of d.studentPreferences.classPrefs) {
+        nextMap[cp.classId] = cp.batch;
+      }
+      setStudentBatchMap(nextMap);
     }
     if (catRes.ok) {
       setCatalog(catRes.data);
@@ -193,27 +233,67 @@ export default function ProfilePage() {
     void loadProfile();
   }, []);
 
-  const filteredColleges = useMemo(
-    () => (catalog?.colleges ?? []).filter((c) => !universityId || c.universityId === universityId),
-    [catalog, universityId],
-  );
-  const filteredBranches = useMemo(
-    () => (catalog?.branches ?? []).filter((b) => !collegeId || b.collegeId === collegeId),
-    [catalog, collegeId],
-  );
-  const filteredSemesters = useMemo(
-    () => (catalog?.semesters ?? []).filter((s) => !branchId || s.branchId === branchId),
-    [catalog, branchId],
-  );
-  const filteredSections = useMemo(
-    () =>
-      (catalog?.sections ?? []).filter(
+  const dedupedUniversities = useMemo(() => {
+    const seen = new Set<string>();
+    return (catalog?.universities ?? []).filter((u) => {
+      const k = u.name.trim().toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [catalog]);
+
+  const filteredColleges = useMemo(() => {
+    const seen = new Set<string>();
+    return (catalog?.colleges ?? [])
+      .filter((c) => !universityId || c.universityId === universityId)
+      .filter((c) => {
+        const k = `${c.universityId}:${c.name.trim().toLowerCase()}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+  }, [catalog, universityId]);
+
+  const filteredBranches = useMemo(() => {
+    const seen = new Set<string>();
+    return (catalog?.branches ?? [])
+      .filter((b) => !collegeId || b.collegeId === collegeId)
+      .filter((b) => {
+        const k = `${b.collegeId}:${b.name.trim().toLowerCase()}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+  }, [catalog, collegeId]);
+
+  const filteredSemesters = useMemo(() => {
+    const seen = new Set<string>();
+    return (catalog?.semesters ?? [])
+      .filter((s) => !branchId || s.branchId === branchId)
+      .filter((s) => {
+        const k = `${s.branchId}:${s.name.trim().toLowerCase()}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+  }, [catalog, branchId]);
+
+  const filteredSections = useMemo(() => {
+    const seen = new Set<string>();
+    return (catalog?.sections ?? [])
+      .filter(
         (sec) =>
           (!branchId || sec.branchId === branchId) &&
           (!semesterId || sec.semesterId === semesterId),
-      ),
-    [catalog, branchId, semesterId],
-  );
+      )
+      .filter((sec) => {
+        const k = `${sec.branchId}:${sec.semesterId}:${sec.name.trim().toLowerCase()}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+  }, [catalog, branchId, semesterId]);
 
   if (loading) return <LoadingScreen message="Loading profile..." />;
 
@@ -360,19 +440,126 @@ export default function ProfilePage() {
     window.dispatchEvent(new Event("sc-auth-changed"));
   }
 
-  function handleAddTeachingSubject() {
-    const clean = subjectDraft.trim();
+  const availableClassesList = detail?.availableClasses ?? [];
+  const allClassScheduleSubjects = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cls of availableClassesList) {
+      for (const s of cls.scheduleSubjects ?? []) {
+        const key = s.trim().toLowerCase();
+        if (key && !map.has(key)) map.set(key, s.trim());
+      }
+    }
+    return [...map.values()];
+  }, [availableClassesList]);
+  const classesWithoutSchedule = availableClassesList.filter((c) => !c.hasSchedule);
+  const strictJoinedScheduleMode =
+    availableClassesList.length > 0 &&
+    classesWithoutSchedule.length === 0 &&
+    allClassScheduleSubjects.length > 0;
+  const typedSubjectSuggestions = subjectDraft.trim()
+    ? allClassScheduleSubjects.filter(
+        (s) =>
+          s.toLowerCase().includes(subjectDraft.trim().toLowerCase()) &&
+          !teachingSubjects.some((t) => t.toLowerCase() === s.toLowerCase()),
+      )
+    : [];
+
+  function addSubjectValue(rawValue: string) {
+    const clean = rawValue.trim();
     if (!clean) return;
+    if (strictJoinedScheduleMode) {
+      const exact = allClassScheduleSubjects.find((s) => s.toLowerCase() === clean.toLowerCase());
+      if (!exact) {
+        setError("Choose a subject from your joined class schedules.");
+        return;
+      }
+      if (!teachingSubjects.some((t) => t.toLowerCase() === exact.toLowerCase())) {
+        setTeachingSubjects([...teachingSubjects, exact]);
+      }
+      setSubjectDraft("");
+      setError(null);
+      return;
+    }
     if (teachingSubjects.some((s) => s.toLowerCase() === clean.toLowerCase())) {
       setSubjectDraft("");
       return;
     }
     setTeachingSubjects([...teachingSubjects, clean]);
     setSubjectDraft("");
+    setError(null);
+  }
+
+  function handleAddTeachingSubject() {
+    if (strictJoinedScheduleMode && typedSubjectSuggestions.length > 0) {
+      const exact = typedSubjectSuggestions.find(
+        (s) => s.toLowerCase() === subjectDraft.trim().toLowerCase(),
+      );
+      addSubjectValue(exact ?? typedSubjectSuggestions[0]!);
+      return;
+    }
+    addSubjectValue(subjectDraft);
+  }
+
+  function openClassSubjectPicker(cls: TeacherTeachingClassOption) {
+    const existing = subjectsByClass[cls.id] ?? [];
+    // If only 1 subject is selected overall and class has none explicitly stored, pre-check it automatically
+    const singleFallback =
+      existing.length === 0 && teachingSubjects.length === 1
+        ? (cls.scheduleSubjects ?? []).filter(
+            (s) => s.toLowerCase() === teachingSubjects[0]!.toLowerCase(),
+          )
+        : existing;
+    setClassPickerDraft(singleFallback.length > 0 ? [...singleFallback] : [...existing]);
+    setActiveClassPicker(cls);
+  }
+
+  async function confirmClassSubjectPicker() {
+    if (!activeClassPicker || !detail) return;
+    const nextByClass: Record<string, string[]> = {
+      ...subjectsByClass,
+      [activeClassPicker.id]: classPickerDraft,
+    };
+    const nextCheckedIds = new Set(teachingClassIds);
+    if (classPickerDraft.length > 0) {
+      nextCheckedIds.add(activeClassPicker.id);
+    }
+    const unionMap = new Map<string, string>();
+    for (const list of Object.values(nextByClass)) {
+      for (const s of list) unionMap.set(s.toLowerCase(), s);
+    }
+    for (const s of teachingSubjects) {
+      if (!unionMap.has(s.toLowerCase())) unionMap.set(s.toLowerCase(), s);
+    }
+    const nextSubjects = [...unionMap.values()];
+    setSubjectsByClass(nextByClass);
+    setTeachingSubjects(nextSubjects);
+    const allIds = availableClassesList.map((c) => c.id);
+    const nextClassIds = allIds.filter((id) => nextCheckedIds.has(id));
+    const isCustom = nextClassIds.length !== allIds.length;
+    setTeachingClassIds(nextClassIds);
+    setTeachingClassesCustom(isCustom);
+    setActiveClassPicker(null);
+
+    setSavingTeaching(true);
+    const res = await updateUserProfile({
+      teachingPreferences: {
+        subjects: nextSubjects,
+        subjectsByClass: nextByClass,
+        classIds: nextClassIds,
+        classesCustomized: isCustom,
+      },
+    });
+    setSavingTeaching(false);
+    if (res.ok) {
+      setDetail(res.data);
+      setNotice(`Saved subjects for ${activeClassPicker.name}.`);
+    } else {
+      setError(res.error.message);
+    }
   }
 
   function handleToggleTeachingClass(classId: string) {
-    const allIds = (detail?.availableClasses ?? []).map((c) => c.id);
+    const allIds = availableClassesList.map((c) => c.id);
     const current = new Set(teachingClassesCustom ? teachingClassIds : allIds);
     if (current.has(classId)) {
       current.delete(classId);
@@ -390,18 +577,50 @@ export default function ProfilePage() {
     setError(null);
     setNotice(null);
     const pendingSubject = subjectDraft.trim();
-    const subjectsToSave =
-      pendingSubject &&
-      !teachingSubjects.some((s) => s.toLowerCase() === pendingSubject.toLowerCase())
-        ? [...teachingSubjects, pendingSubject]
-        : teachingSubjects;
+    let subjectsToSave = [...teachingSubjects];
     if (pendingSubject) {
+      if (strictJoinedScheduleMode) {
+        const matched = allClassScheduleSubjects.find(
+          (s) => s.toLowerCase() === pendingSubject.toLowerCase(),
+        );
+        if (!matched) {
+          setSavingTeaching(false);
+          setError("Choose a subject from your joined class schedules.");
+          return;
+        }
+        if (!subjectsToSave.some((s) => s.toLowerCase() === matched.toLowerCase())) {
+          subjectsToSave = [...subjectsToSave, matched];
+        }
+      } else if (!subjectsToSave.some((s) => s.toLowerCase() === pendingSubject.toLowerCase())) {
+        subjectsToSave = [...subjectsToSave, pendingSubject];
+      }
       setTeachingSubjects(subjectsToSave);
       setSubjectDraft("");
     }
+
+    // If teacher selected only 1 subject, auto-apply it to active classes without extra clicks
+    const nextByClass: Record<string, string[]> = { ...subjectsByClass };
+    if (subjectsToSave.length === 1) {
+      const single = subjectsToSave[0]!;
+      for (const cls of availableClassesList) {
+        if (!cls.hasSchedule) {
+          nextByClass[cls.id] = [single];
+        } else {
+          const matchedInCls = (cls.scheduleSubjects ?? []).find(
+            (s) => s.toLowerCase() === single.toLowerCase(),
+          );
+          if (matchedInCls && (!nextByClass[cls.id] || nextByClass[cls.id]!.length === 0)) {
+            nextByClass[cls.id] = [matchedInCls];
+          }
+        }
+      }
+      setSubjectsByClass(nextByClass);
+    }
+
     const res = await updateUserProfile({
       teachingPreferences: {
         subjects: subjectsToSave,
+        subjectsByClass: nextByClass,
         classIds: teachingClassIds,
         classesCustomized: teachingClassesCustom,
       },
@@ -413,6 +632,30 @@ export default function ProfilePage() {
     }
     setDetail(res.data);
     setNotice("Teaching subjects and classes saved.");
+  }
+
+  async function handleSaveStudentPreferences() {
+    if (!detail?.studentPreferences) return;
+    setSavingStudentPref(true);
+    setError(null);
+    setNotice(null);
+    const res = await updateUserProfile({
+      studentPreferences: {
+        includeStudyBlocks: studentIncludeStudyBlocks,
+        classPrefs: detail.studentPreferences.classPrefs.map((cp) => ({
+          classId: cp.classId,
+          batch: studentBatchMap[cp.classId] ?? null,
+          electiveIds: cp.electiveIds,
+        })),
+      },
+    });
+    setSavingStudentPref(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setDetail(res.data);
+    setNotice("Batch and study schedule preferences saved.");
   }
 
   return (
@@ -515,9 +758,7 @@ export default function ProfilePage() {
               <input className="input" value={detail.user.email} disabled />
             </label>
 
-            {(detail.user.role === "student" ||
-              detail.user.role === "cr" ||
-              detail.user.role === "teacher") && (
+            {detail.user.id.startsWith("preview-") && (
               <>
                 <label className="stack" style={{ gap: "0.3rem" }}>
                   <span>College</span>
@@ -679,11 +920,23 @@ export default function ProfilePage() {
             style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
           >
             <div>
-              <h2 className="card__title" style={{ margin: 0 }}>
-                Subjects You Teach
-              </h2>
+              <div className="row" style={{ alignItems: "center", gap: "0.45rem" }}>
+                <h2 className="card__title" style={{ margin: 0 }}>
+                  Subjects You Teach
+                </h2>
+                <button
+                  type="button"
+                  aria-label="How Subjects You Teach works"
+                  aria-expanded={showTeachingHelp}
+                  title="How Subjects You Teach works"
+                  onClick={() => setShowTeachingHelp((v) => !v)}
+                  className="btn btn--secondary inline-flex h-[26px] min-h-[26px] w-[26px] items-center justify-center rounded-full p-0 text-xs font-bold"
+                >
+                  ?
+                </button>
+              </div>
               <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.84rem" }}>
-                Select subjects and classes used for Auto Arrange in Schedule.
+                Select subjects from your joined classes for Auto Arrange and Assignments.
               </p>
             </div>
             <span className="badge badge--ok">
@@ -691,25 +944,88 @@ export default function ProfilePage() {
             </span>
           </div>
 
-          <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
-            <input
-              type="text"
-              className="input sc-input"
-              style={{ flex: "1 1 220px" }}
-              placeholder="Add subject (e.g. OS, DSA, M3)"
-              aria-label="Add teaching subject"
-              value={subjectDraft}
-              onChange={(e) => setSubjectDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleAddTeachingSubject();
+          {showTeachingHelp && (
+            <div className="list-item border-sky-400/35 bg-sky-400/10 text-[0.83rem]" role="note">
+              Start typing to pick subjects from your joined class schedules, or click any joined
+              class below to select and confirm the subjects you teach there. Selecting a single
+              subject applies it across your classes automatically.
+            </div>
+          )}
+
+          {availableClassesList.length === 0 ? (
+            <div className="list-item stack" style={{ gap: "0.5rem" }}>
+              <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>
+                Join or create a class to select subjects
+              </div>
+              <div className="muted" style={{ fontSize: "0.82rem" }}>
+                Subjects come from your joined classes&apos; schedules. You can still set temporary
+                subjects below and they will auto-match once you join a class.
+              </div>
+              <div className="row" style={{ gap: "0.5rem" }}>
+                <Link href="/classes" className="btn sc-btn-primary">
+                  Open Classes
+                </Link>
+              </div>
+            </div>
+          ) : classesWithoutSchedule.length > 0 ? (
+            <div className="alert text-[0.82rem]">
+              Schedule not set yet for{" "}
+              <strong>{classesWithoutSchedule.map((c) => c.name).join(", ")}</strong> — contact
+              class admin/CR. Subjects entered here will auto-match once the schedule is set.
+            </div>
+          ) : null}
+
+          <div className="stack" style={{ gap: "0.35rem", position: "relative" }}>
+            <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+              <input
+                type="text"
+                className="input sc-input"
+                style={{ flex: "1 1 220px" }}
+                placeholder={
+                  strictJoinedScheduleMode
+                    ? "Type to pick a class subject..."
+                    : "Add subject (e.g. OS, DSA)"
                 }
-              }}
-            />
-            <button type="button" className="btn btn--secondary" onClick={handleAddTeachingSubject}>
-              Add Subject
-            </button>
+                aria-label="Add teaching subject"
+                value={subjectDraft}
+                onChange={(e) => setSubjectDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddTeachingSubject();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={handleAddTeachingSubject}
+              >
+                Add Subject
+              </button>
+            </div>
+            {subjectDraft.trim() && (
+              <div className="list-item stack" style={{ gap: "0.3rem", padding: "0.45rem" }}>
+                {typedSubjectSuggestions.length > 0 ? (
+                  <div className="row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
+                    {typedSubjectSuggestions.slice(0, 12).map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        className="btn btn--secondary !min-h-7 !px-2 !py-0.5 text-xs"
+                        onClick={() => addSubjectValue(suggestion)}
+                      >
+                        + {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                ) : strictJoinedScheduleMode ? (
+                  <span className="muted text-xs">
+                    No matching subject found in your joined class schedules.
+                  </span>
+                ) : null}
+              </div>
+            )}
           </div>
 
           {teachingSubjects.length > 0 ? (
@@ -721,7 +1037,17 @@ export default function ProfilePage() {
                     type="button"
                     aria-label={`Remove ${subj}`}
                     className="cursor-pointer font-bold opacity-80 hover:opacity-100"
-                    onClick={() => setTeachingSubjects(teachingSubjects.filter((s) => s !== subj))}
+                    onClick={() => {
+                      const nextList = teachingSubjects.filter((s) => s !== subj);
+                      setTeachingSubjects(nextList);
+                      const cleanedMap: Record<string, string[]> = {};
+                      for (const [cid, list] of Object.entries(subjectsByClass)) {
+                        cleanedMap[cid] = list.filter(
+                          (item) => item.toLowerCase() !== subj.toLowerCase(),
+                        );
+                      }
+                      setSubjectsByClass(cleanedMap);
+                    }}
                   >
                     ×
                   </button>
@@ -734,19 +1060,24 @@ export default function ProfilePage() {
             </div>
           )}
 
-          {(detail.availableClasses ?? []).length > 0 && (
+          {availableClassesList.length > 0 && (
             <div className="stack" style={{ gap: "0.4rem" }}>
               <div
                 className="row"
                 style={{ justifyContent: "space-between", alignItems: "center" }}
               >
-                <strong style={{ fontSize: "0.9rem" }}>Classes You Teach</strong>
+                <strong style={{ fontSize: "0.9rem" }}>
+                  Classes You Teach{" "}
+                  <span className="muted font-normal text-xs">
+                    (click a class to pick subjects)
+                  </span>
+                </strong>
                 {teachingClassesCustom && (
                   <button
                     type="button"
                     className="btn btn--secondary !min-h-7 !px-2 !py-0.5 text-xs"
                     onClick={() => {
-                      const allIds = (detail.availableClasses ?? []).map((c) => c.id);
+                      const allIds = availableClassesList.map((c) => c.id);
                       setTeachingClassIds(allIds);
                       setTeachingClassesCustom(false);
                     }}
@@ -756,28 +1087,54 @@ export default function ProfilePage() {
                 )}
               </div>
               <div className="grid-2">
-                {(detail.availableClasses ?? []).map((cls) => {
+                {availableClassesList.map((cls) => {
                   const checked = teachingClassesCustom ? teachingClassIds.includes(cls.id) : true;
+                  const chosenForClass = subjectsByClass[cls.id] ?? [];
                   return (
-                    <label
+                    <div
                       key={cls.id}
-                      className="list-item row cursor-pointer"
-                      style={{ alignItems: "center", gap: "0.55rem", padding: "0.55rem 0.75rem" }}
+                      className="list-item stack"
+                      style={{ gap: "0.4rem", padding: "0.6rem 0.75rem" }}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => handleToggleTeachingClass(cls.id)}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{cls.name}</div>
-                        {(cls.branchName || cls.semesterName) && (
+                      <div
+                        className="row"
+                        style={{
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "0.5rem",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openClassSubjectPicker(cls)}
+                          className="text-left cursor-pointer"
+                          style={{ background: "none", border: "none", padding: 0, flex: 1 }}
+                        >
+                          <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{cls.name}</div>
                           <div className="muted" style={{ fontSize: "0.75rem" }}>
-                            {[cls.branchName, cls.semesterName].filter(Boolean).join(" · ")}
+                            {[cls.branchName, cls.semesterName].filter(Boolean).join(" · ") ||
+                              (cls.hasSchedule
+                                ? `${cls.scheduleSubjects?.length ?? 0} class subjects`
+                                : "Schedule not set — contact admin/CR")}
                           </div>
-                        )}
+                        </button>
+                        <input
+                          type="checkbox"
+                          aria-label={`Include ${cls.name}`}
+                          checked={checked}
+                          onChange={() => handleToggleTeachingClass(cls.id)}
+                        />
                       </div>
-                    </label>
+                      {chosenForClass.length > 0 && (
+                        <div className="row" style={{ gap: "0.3rem", flexWrap: "wrap" }}>
+                          {chosenForClass.map((s) => (
+                            <span key={s} className="badge badge--ok text-[0.7rem]">
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -796,6 +1153,229 @@ export default function ProfilePage() {
           </div>
         </section>
       )}
+
+      {showJoinClassPrompt &&
+        detail.user.role === "teacher" &&
+        availableClassesList.length === 0 && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Join a class"
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(5, 8, 22, 0.8)",
+              backdropFilter: "blur(8px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 10000,
+              padding: "16px",
+            }}
+          >
+            <div className="card stack sc-enter" style={{ width: "100%", maxWidth: "400px" }}>
+              <h3 className="card__title" style={{ margin: 0 }}>
+                Join a Class First
+              </h3>
+              <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
+                Join or create a class in Classes so your class subjects appear automatically here.
+              </p>
+              <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => setShowJoinClassPrompt(false)}
+                >
+                  Later
+                </button>
+                <Link href="/classes" className="btn sc-btn-primary">
+                  Go to Classes
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {activeClassPicker && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Select subjects for ${activeClassPicker.name}`}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(5, 8, 22, 0.82)",
+            backdropFilter: "blur(8px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 10000,
+            padding: "16px",
+          }}
+        >
+          <div className="card stack sc-enter" style={{ width: "100%", maxWidth: "440px" }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <h3 className="card__title" style={{ margin: 0 }}>
+                {activeClassPicker.name} — Subjects
+              </h3>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setActiveClassPicker(null)}
+              >
+                Close
+              </button>
+            </div>
+            {(activeClassPicker.scheduleSubjects ?? []).length > 0 ? (
+              <div className="row" style={{ gap: "0.45rem", flexWrap: "wrap" }}>
+                {(activeClassPicker.scheduleSubjects ?? []).map((subj) => {
+                  const selected = classPickerDraft.some(
+                    (s) => s.toLowerCase() === subj.toLowerCase(),
+                  );
+                  return (
+                    <button
+                      key={subj}
+                      type="button"
+                      className={`btn ${selected ? "sc-btn-primary" : "btn--secondary"} !min-h-8 !px-2.5 !py-1 text-xs`}
+                      onClick={() =>
+                        setClassPickerDraft((prev) =>
+                          selected
+                            ? prev.filter((s) => s.toLowerCase() !== subj.toLowerCase())
+                            : [...prev, subj],
+                        )
+                      }
+                    >
+                      {selected ? `✓ ${subj}` : subj}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="alert text-[0.84rem]">
+                Schedule not set yet for <strong>{activeClassPicker.name}</strong> — contact the
+                group admin/CR to upload the timetable first.
+              </div>
+            )}
+            <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setActiveClassPicker(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                disabled={savingTeaching}
+                onClick={() => void confirmClassSubjectPicker()}
+              >
+                {savingTeaching ? "Saving…" : "Confirm"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(detail.user.role === "student" || detail.user.role === "cr") &&
+        detail.studentPreferences && (
+          <section id="teaching" className="card stack sc-reveal">
+            <div
+              className="row"
+              style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
+            >
+              <div>
+                <h2 className="card__title" style={{ margin: 0 }}>
+                  Schedule &amp; Batch Preferences
+                </h2>
+                <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.84rem" }}>
+                  Choose your lab batch per class and whether Auto Arrange weaves free gaps into
+                  study blocks for upcoming deadlines.
+                </p>
+              </div>
+              <span className="badge badge--ok">
+                {detail.studentPreferences.classPrefs.length}{" "}
+                {detail.studentPreferences.classPrefs.length === 1 ? "class" : "classes"}
+              </span>
+            </div>
+
+            <label
+              className="list-item row cursor-pointer"
+              style={{ alignItems: "center", gap: "0.65rem", padding: "0.65rem 0.8rem" }}
+            >
+              <input
+                type="checkbox"
+                checked={studentIncludeStudyBlocks}
+                onChange={(e) => setStudentIncludeStudyBlocks(e.target.checked)}
+              />
+              <div>
+                <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>
+                  Add smart study blocks to free gaps
+                </div>
+                <div className="muted" style={{ fontSize: "0.78rem" }}>
+                  Uses upcoming assignment due dates and exams (EDF urgency) inside 45-min free
+                  slots.
+                </div>
+              </div>
+            </label>
+
+            {detail.studentPreferences.classPrefs.length > 0 && (
+              <div className="grid-2">
+                {detail.studentPreferences.classPrefs.map((cp) => (
+                  <div key={cp.classId} className="list-item stack" style={{ gap: "0.4rem" }}>
+                    <strong>{cp.className}</strong>
+                    <label className="sc-field">
+                      <span className="sc-field__label">Lab / Tutorial Batch</span>
+                      {cp.availableBatches.length > 0 ? (
+                        <select
+                          className="select sc-input"
+                          value={studentBatchMap[cp.classId] ?? ""}
+                          onChange={(e) =>
+                            setStudentBatchMap((prev) => ({
+                              ...prev,
+                              [cp.classId]: e.target.value || null,
+                            }))
+                          }
+                        >
+                          <option value="">Auto / All batches</option>
+                          {cp.availableBatches.map((b) => (
+                            <option key={b} value={b}>
+                              {b}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          className="input sc-input"
+                          placeholder="e.g. B1 or leave blank"
+                          value={studentBatchMap[cp.classId] ?? ""}
+                          onChange={(e) =>
+                            setStudentBatchMap((prev) => ({
+                              ...prev,
+                              [cp.classId]: e.target.value.trim() || null,
+                            }))
+                          }
+                        />
+                      )}
+                    </label>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                disabled={savingStudentPref}
+                onClick={() => void handleSaveStudentPreferences()}
+              >
+                {savingStudentPref ? "Saving..." : "Save Preferences"}
+              </button>
+            </div>
+          </section>
+        )}
 
       <section className="card stack sc-reveal">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -878,7 +1458,7 @@ export default function ProfilePage() {
                 }}
               >
                 <option value="">Select university</option>
-                {catalog.universities.map((u) => (
+                {dedupedUniversities.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name}
                   </option>

@@ -71,12 +71,25 @@ export function createOnboardingRouter(options: OnboardingRouterOptions): Router
       }),
     ]);
 
+    const dedupeBy = <T>(items: readonly T[], keyOf: (item: T) => string): T[] => {
+      const seen = new Set<string>();
+      return items.filter((item) => {
+        const key = keyOf(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    };
+
     const payload: AcademicCatalogPayload = {
-      universities,
-      colleges,
-      branches,
-      semesters,
-      sections,
+      universities: dedupeBy(universities, (u) => u.name.trim().toLowerCase()),
+      colleges: dedupeBy(colleges, (c) => `${c.universityId}:${c.name.trim().toLowerCase()}`),
+      branches: dedupeBy(branches, (b) => `${b.collegeId}:${b.name.trim().toLowerCase()}`),
+      semesters: dedupeBy(semesters, (s) => `${s.branchId}:${s.name.trim().toLowerCase()}`),
+      sections: dedupeBy(
+        sections,
+        (sec) => `${sec.branchId}:${sec.semesterId}:${sec.name.trim().toLowerCase()}`,
+      ),
     };
     res.status(200).json(success(payload));
   });

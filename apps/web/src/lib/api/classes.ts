@@ -181,6 +181,11 @@ export interface ClassTimetableUploadResponse {
   readonly updatedAt: string;
   readonly aiPowered?: boolean;
   readonly previewOnly?: boolean;
+  readonly timings?: Array<{
+    readonly id: string;
+    readonly isBreak?: boolean;
+    readonly replacedDefaultId?: string;
+  }>;
   readonly entries: Array<{
     readonly day: string;
     readonly timeSlot: string;
@@ -219,6 +224,11 @@ export function saveClassTimetableEntries(
   classId: string,
   body: {
     readonly sourceName?: string | null;
+    readonly timings?: ReadonlyArray<{
+      readonly id: string;
+      readonly isBreak?: boolean;
+      readonly replacedDefaultId?: string;
+    }>;
     readonly entries: ReadonlyArray<{
       readonly day: string;
       readonly timeSlot: string;

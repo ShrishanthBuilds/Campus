@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { createPrincipal, type Role } from "@smartcampus/auth";
 import type { PrismaClient } from "@smartcampus/database";
 import { createApp } from "../app.js";
+import { createSignedFileToken, verifySignedFileToken } from "../lib/signed-url.js";
 import { createFilesRouter } from "./files.js";
 import { createLibraryRouter } from "./library.js";
 
@@ -154,5 +155,105 @@ describe("Notes upload and class-scoped search restrictions", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it("blocks cross-class bookmark access with 404 (BOLA fail-closed)", async () => {
+    const classA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const classB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const fileId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const fakePrisma = {
+      ...makeFakePrisma("student"),
+      classRoom: {
+        findMany: async () => [
+          {
+            id: classA,
+            name: "Class A",
+            whoCanPostResources: "teachers_only",
+            branchId: "br-1",
+            teacherId: "t-1",
+            crId: null,
+            teachers: [],
+            memberships: [{ studentId: "u-student" }],
+          },
+        ],
+      },
+      file: {
+        findUnique: async () => ({
+          id: fileId,
+          classId: classB,
+          branchId: "br-1",
+          subjectId: "sub-1",
+          uploadedById: "t-2",
+          status: "accepted",
+        }),
+      },
+    } as unknown as PrismaClient;
+
+    const app = createApp({
+      serviceName: "notes-bola-test",
+      version: "0.1.0",
+      webOrigin: "http://localhost:3000",
+      sessionMiddleware: fakeSessionMiddleware("student") as never,
+      routers: [createLibraryRouter({ prisma: fakePrisma, webOrigin: "http://localhost:3000" })],
+    });
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+    const { port } = server.address() as { port: number };
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/library/resources/${fileId}/bookmark`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(res.status, 404);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("verifies HMAC-SHA256 signed file URLs and rejects tampered or expired tokens", () => {
+    const secret = "test-file-signing-secret-with-32-chars";
+    const fileId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const userId = "u-student";
+    const tok = createSignedFileToken({
+      fileId,
+      userId,
+      expMs: Date.now() + 60_000,
+      disposition: "inline",
+      secret,
+    });
+    assert.equal(
+      verifySignedFileToken({
+        fileId,
+        userId,
+        exp: tok.exp,
+        sig: tok.sig,
+        disposition: "inline",
+        secret,
+      }),
+      true,
+    );
+    assert.equal(
+      verifySignedFileToken({
+        fileId,
+        userId: "other-user",
+        exp: tok.exp,
+        sig: tok.sig,
+        disposition: "inline",
+        secret,
+      }),
+      false,
+    );
+    assert.equal(
+      verifySignedFileToken({
+        fileId,
+        userId,
+        exp: String(Date.now() - 1000),
+        sig: tok.sig,
+        disposition: "inline",
+        secret,
+      }),
+      false,
+    );
   });
 });

@@ -111,6 +111,137 @@
         align-items: center;
         justify-content: center;
       }
+
+      .service-pills {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45rem;
+        margin-top: 0.9rem;
+        opacity: 0;
+        transform: translateY(4px);
+        transition:
+          opacity 0.25s ease,
+          transform 0.25s ease;
+      }
+
+      .service-pills.visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .service-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.24rem 0.62rem;
+        border-radius: 9999px;
+        background: rgba(7, 36, 68, 0.42);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        color: rgba(255, 255, 255, 0.86);
+        font-size: 0.68rem;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        backdrop-filter: blur(8px);
+      }
+
+      .service-pill::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 9999px;
+        background: #fbbf24;
+      }
+
+      .service-pill.ok::before {
+        background: #34d399;
+      }
+
+      .service-pill.warn::before {
+        background: #f87171;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 0.6rem;
+        margin-top: 1.15rem;
+        pointer-events: auto;
+      }
+
+      .actions .open-link {
+        margin-top: 0;
+      }
+
+      .retry-btn {
+        display: none;
+        pointer-events: auto;
+        padding: 0.6rem 1.25rem;
+        border-radius: 9999px;
+        border: 1px solid rgba(255, 255, 255, 0.34);
+        background: rgba(7, 36, 68, 0.56);
+        color: #ffffff;
+        font-size: 0.84rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        cursor: pointer;
+        backdrop-filter: blur(8px);
+        transition:
+          transform 0.2s ease,
+          background 0.2s ease;
+      }
+
+      .retry-btn:hover {
+        transform: translateY(-1px);
+        background: rgba(7, 36, 68, 0.74);
+      }
+
+      .retry-btn.visible {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .diag-card {
+        display: none;
+        pointer-events: auto;
+        margin-top: 0.95rem;
+        max-width: 440px;
+        padding: 0.75rem 1rem;
+        border-radius: 14px;
+        background: rgba(7, 29, 54, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        color: rgba(248, 250, 252, 0.92);
+        font-size: 0.78rem;
+        line-height: 1.45;
+        text-align: center;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 12px 28px rgba(4, 24, 48, 0.28);
+      }
+
+      .diag-card.visible {
+        display: block;
+      }
+
+      .diag-card code {
+        padding: 0.1rem 0.35rem;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.14);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.72rem;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .open-link,
+        .retry-btn,
+        .service-pills {
+          transition: none;
+        }
+      }
     </style>
   </head>
   <body>
@@ -120,27 +251,64 @@
       <div id="percent" class="percent">0%</div>
       <div id="status" class="status">Starting Campus</div>
       <div class="hint">Drag the boat with your mouse</div>
-      <a id="open-link" class="open-link" href="http://localhost:3010/">Open Campus</a>
+      <div id="service-pills" class="service-pills" aria-label="Service status">
+        <span id="pill-web" class="service-pill">Web :3010</span>
+        <span id="pill-api" class="service-pill">API :4010</span>
+        <span id="pill-ai" class="service-pill">AI :8010</span>
+      </div>
+      <div id="diag-card" class="diag-card" role="status"></div>
+      <div class="actions">
+        <button id="retry-btn" class="retry-btn" type="button">Retry Check</button>
+        <a id="open-link" class="open-link" href="http://localhost:3010/">Open Campus</a>
+      </div>
     </main>
 
     <script>
       (function initOceanLoader() {
         var canvas = document.getElementById("sea-canvas");
-        var ctx = canvas.getContext("2d");
+        var ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
         var percentEl = document.getElementById("percent");
         var statusEl = document.getElementById("status");
         var openLink = document.getElementById("open-link");
+        var retryBtn = document.getElementById("retry-btn");
+        var pillsEl = document.getElementById("service-pills");
+        var pillWeb = document.getElementById("pill-web");
+        var pillApi = document.getElementById("pill-api");
+        var pillAi = document.getElementById("pill-ai");
+        var diagCard = document.getElementById("diag-card");
+
+        var isHttpOrigin =
+          window.location.protocol === "http:" || window.location.protocol === "https:";
+        var primaryWebUrl = isHttpOrigin ? window.location.origin + "/" : "http://localhost:3010/";
+        var targetWebUrl = primaryWebUrl;
 
         var width = 0;
         var height = 0;
         var dpr = 1;
+        var prefersReducedMotion = Boolean(
+          window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        );
+
+        var cachedSkyGrad = null;
+        var cachedSunGlow = null;
+        var cachedRockGrad = null;
+        var cachedSailGrad = null;
+        var cachedHullGrad = null;
 
         var displayProgress = 0;
         var targetProgress = 18;
         var webOk = false;
         var apiOk = false;
         var aiOk = false;
+        var aiInFlight = false;
+        var pollInFlight = false;
+        var pollTimer = null;
+        var redirectTimer = null;
+        var fallbackTickTimer = null;
+        var rafId = null;
         var attempts = 0;
+        var startedAt = Date.now();
+        var lastFrameNow = performance.now();
         var redirected = false;
 
         // Sea level rises from bottom (0%) to top (100%) — starts at a scenic sea floor height
@@ -237,14 +405,57 @@
           });
         }
 
+        function rebuildGradients() {
+          if (!ctx) return;
+          cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, height * 0.85);
+          cachedSkyGrad.addColorStop(0, "#103e6d");
+          cachedSkyGrad.addColorStop(0.38, "#2974a8");
+          cachedSkyGrad.addColorStop(0.72, "#7ab9d8");
+          cachedSkyGrad.addColorStop(1, "#e8dfd1");
+
+          var sunX = width * 0.34;
+          var sunY = height * 0.36;
+          cachedSunGlow = ctx.createRadialGradient(
+            sunX,
+            sunY,
+            8,
+            sunX,
+            sunY,
+            Math.min(width, height) * 0.42,
+          );
+          cachedSunGlow.addColorStop(0, "rgba(255, 250, 232, 0.92)");
+          cachedSunGlow.addColorStop(0.18, "rgba(255, 235, 190, 0.42)");
+          cachedSunGlow.addColorStop(0.55, "rgba(255, 224, 178, 0.12)");
+          cachedSunGlow.addColorStop(1, "rgba(255, 224, 178, 0)");
+
+          var cliffLeft = width - Math.max(92, Math.min(165, width * 0.12));
+          var lipY = Math.max(46, Math.min(88, height * 0.1));
+          cachedRockGrad = ctx.createLinearGradient(cliffLeft - 10, 0, width, lipY + 24);
+          cachedRockGrad.addColorStop(0, "#4b5563");
+          cachedRockGrad.addColorStop(0.5, "#374151");
+          cachedRockGrad.addColorStop(1, "#1f2937");
+
+          cachedSailGrad = ctx.createLinearGradient(-2, -60, 32, -16);
+          cachedSailGrad.addColorStop(0, "#fffdf8");
+          cachedSailGrad.addColorStop(1, "#e7dfd1");
+
+          cachedHullGrad = ctx.createLinearGradient(0, -10, 0, 14);
+          cachedHullGrad.addColorStop(0, "#a05a2c");
+          cachedHullGrad.addColorStop(0.55, "#783f1c");
+          cachedHullGrad.addColorStop(1, "#4e2610");
+        }
+
         function resize() {
           width = window.innerWidth || 1280;
           height = window.innerHeight || 720;
           dpr = Math.min(window.devicePixelRatio || 1, 2);
-          canvas.width = Math.max(1, Math.floor(width * dpr));
-          canvas.height = Math.max(1, Math.floor(height * dpr));
-          canvas.style.width = width + "px";
-          canvas.style.height = height + "px";
+          if (canvas && ctx) {
+            canvas.width = Math.max(1, Math.floor(width * dpr));
+            canvas.height = Math.max(1, Math.floor(height * dpr));
+            canvas.style.width = width + "px";
+            canvas.style.height = height + "px";
+            rebuildGradients();
+          }
           if (!boat.x) {
             boat.x = width * 0.42;
             boat.y = getSeaBaseY();
@@ -303,31 +514,16 @@
 
         function drawSkyAndAtmosphere(t) {
           // Daylight-to-golden-horizon sea sky
-          var skyGrad = ctx.createLinearGradient(0, 0, 0, height * 0.85);
-          skyGrad.addColorStop(0, "#103e6d");
-          skyGrad.addColorStop(0.38, "#2974a8");
-          skyGrad.addColorStop(0.72, "#7ab9d8");
-          skyGrad.addColorStop(1, "#e8dfd1");
-          ctx.fillStyle = skyGrad;
+          ctx.fillStyle = cachedSkyGrad || "#2974a8";
           ctx.fillRect(0, 0, width, height);
 
           // Soft sun glow slightly left of center
           var sunX = width * 0.34;
           var sunY = height * 0.36;
-          var sunGlow = ctx.createRadialGradient(
-            sunX,
-            sunY,
-            8,
-            sunX,
-            sunY,
-            Math.min(width, height) * 0.42,
-          );
-          sunGlow.addColorStop(0, "rgba(255, 250, 232, 0.92)");
-          sunGlow.addColorStop(0.18, "rgba(255, 235, 190, 0.42)");
-          sunGlow.addColorStop(0.55, "rgba(255, 224, 178, 0.12)");
-          sunGlow.addColorStop(1, "rgba(255, 224, 178, 0)");
-          ctx.fillStyle = sunGlow;
-          ctx.fillRect(0, 0, width, height);
+          if (cachedSunGlow) {
+            ctx.fillStyle = cachedSunGlow;
+            ctx.fillRect(0, 0, width, height);
+          }
 
           // Sun disc
           ctx.beginPath();
@@ -382,11 +578,7 @@
 
           ctx.save();
           // Rock silhouette (top-right cliff)
-          var rockGrad = ctx.createLinearGradient(cliffLeft - 10, 0, width, lipY + 24);
-          rockGrad.addColorStop(0, "#4b5563");
-          rockGrad.addColorStop(0.5, "#374151");
-          rockGrad.addColorStop(1, "#1f2937");
-          ctx.fillStyle = rockGrad;
+          ctx.fillStyle = cachedRockGrad || "#374151";
           ctx.beginPath();
           ctx.moveTo(width, 0);
           ctx.lineTo(cliffLeft - 24, 0);
@@ -479,11 +671,13 @@
           ctx.ellipse(impactX, impactY - 6, 64, 22, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          if (Math.random() < 0.7) {
-            spawnSplash(impactX, impactY - 8, 2, 0.65);
-          }
-          if (Math.random() < 0.35) {
-            spawnMist(impactX, impactY - 12);
+          if (!prefersReducedMotion) {
+            if (droplets.length < 90 && Math.random() < 0.7) {
+              spawnSplash(impactX, impactY - 8, 2, 0.65);
+            }
+            if (mists.length < 45 && Math.random() < 0.35) {
+              spawnMist(impactX, impactY - 12);
+            }
           }
 
           ctx.restore();
@@ -565,10 +759,7 @@
           ctx.fill();
 
           // Main cream triangular sail
-          var sailGrad = ctx.createLinearGradient(-2, -60, 32, -16);
-          sailGrad.addColorStop(0, "#fffdf8");
-          sailGrad.addColorStop(1, "#e7dfd1");
-          ctx.fillStyle = sailGrad;
+          ctx.fillStyle = cachedSailGrad || "#f5efe6";
           ctx.beginPath();
           ctx.moveTo(0, -58);
           ctx.quadraticCurveTo(28, -36, 30, -14);
@@ -589,11 +780,7 @@
           ctx.fill();
 
           // Classic curved wooden hull
-          var hullGrad = ctx.createLinearGradient(0, -10, 0, 14);
-          hullGrad.addColorStop(0, "#a05a2c");
-          hullGrad.addColorStop(0.55, "#783f1c");
-          hullGrad.addColorStop(1, "#4e2610");
-          ctx.fillStyle = hullGrad;
+          ctx.fillStyle = cachedHullGrad || "#783f1c";
           ctx.beginPath();
           ctx.moveTo(-42, -8);
           ctx.lineTo(44, -10);
@@ -614,20 +801,73 @@
           ctx.restore();
         }
 
-        function drawFrame(now) {
-          var t = now * 0.001;
-          var speed = targetProgress >= 100 ? 0.09 : 0.04;
-          displayProgress += (targetProgress - displayProgress) * speed;
-          if (Math.abs(targetProgress - displayProgress) < 0.15) {
+        function advanceProgress(dtMs) {
+          var factor = Math.min(1, (dtMs / 16.67) * (targetProgress >= 100 ? 0.28 : 0.08));
+          displayProgress += (targetProgress - displayProgress) * factor;
+          if (Math.abs(targetProgress - displayProgress) < 0.2) {
             displayProgress = targetProgress;
           }
-
           var shownPct = Math.min(100, Math.max(0, Math.round(displayProgress)));
           if (percentEl) percentEl.textContent = shownPct + "%";
+          return shownPct;
+        }
+
+        function triggerRedirect() {
+          if (redirected) return;
+          redirected = true;
+          if (pollTimer) {
+            window.clearTimeout(pollTimer);
+            pollTimer = null;
+          }
+          if (redirectTimer) {
+            window.clearTimeout(redirectTimer);
+            redirectTimer = null;
+          }
+          if (fallbackTickTimer) {
+            window.clearInterval(fallbackTickTimer);
+            fallbackTickTimer = null;
+          }
+          if (rafId !== null) {
+            window.cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          displayProgress = 100;
+          if (percentEl) percentEl.textContent = "100%";
+          if (statusEl) statusEl.textContent = "Campus is Live";
+          window.setTimeout(function () {
+            window.location.replace(targetWebUrl);
+          }, 180);
+        }
+
+        function drawFrame(now) {
+          rafId = null;
+          if (redirected) return;
+
+          if (typeof now !== "number" || !isFinite(now)) {
+            now = performance.now();
+          }
+          var dtMs = Math.max(8, Math.min(50, isFinite(lastFrameNow) ? now - lastFrameNow : 16));
+          lastFrameNow = now;
+          var t = now * 0.001;
+          var shownPct = advanceProgress(dtMs);
+
+          if (!ctx) {
+            if (shownPct >= 100 && webOk && apiOk) {
+              triggerRedirect();
+            }
+            return;
+          }
 
           var frac = Math.min(1, Math.max(0, displayProgress / 100));
           var seaBaseY = getSeaBaseY();
-          var ampScale = 0.65 + (1 - frac) * 0.6;
+          var ampScale = (prefersReducedMotion ? 0.35 : 0.65) + (1 - frac) * 0.45;
+          if (!isFinite(boat.x) || !isFinite(boat.y) || boat.x <= 0) {
+            boat.x = width * 0.42;
+            boat.y = seaBaseY;
+            boat.vx = 0;
+            boat.vy = 0;
+            boat.angle = 0;
+          }
 
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.clearRect(0, 0, width, height);
@@ -706,7 +946,7 @@
               boat.x += boat.vx + Math.sin(t * 0.45) * 0.12;
               boat.vx *= 0.94;
               boat.angle += (targetAngle - boat.angle) * 0.12;
-              if (Math.random() < 0.04) {
+              if (!prefersReducedMotion && ripples.length < 28 && Math.random() < 0.04) {
                 spawnRipple(boat.x - 10, surfaceY + 3, 26);
               }
             }
@@ -779,67 +1019,238 @@
             ctx.fill();
           }
 
-          if (shownPct >= 100 && webOk && apiOk && !redirected) {
-            redirected = true;
-            if (statusEl) statusEl.textContent = "Campus is Live";
-            window.setTimeout(function () {
-              window.location.replace("http://localhost:3010/");
-            }, 350);
+          if (shownPct >= 100 && webOk && apiOk) {
+            triggerRedirect();
             return;
           }
 
-          window.requestAnimationFrame(drawFrame);
+          if (!document.hidden) {
+            rafId = window.requestAnimationFrame(drawFrame);
+          }
         }
 
-        function ping(url) {
-          return fetch(url, { mode: "no-cors", cache: "no-store" })
-            .then(function () {
+        function setPillState(el, label, ok, failed) {
+          if (!el) return;
+          el.textContent = label + (ok ? " Ready" : failed ? " Offline" : " ...");
+          el.classList.toggle("ok", Boolean(ok));
+          el.classList.toggle("warn", Boolean(!ok && failed));
+        }
+
+        function updateDiagnostics(elapsedMs) {
+          var showPills = elapsedMs >= 4500 || (webOk && !apiOk) || (!webOk && apiOk);
+          if (pillsEl) pillsEl.classList.toggle("visible", showPills);
+
+          var failedCheck = elapsedMs >= 20000;
+          setPillState(pillWeb, "Web :3010", webOk, failedCheck);
+          setPillState(pillApi, "API :4010", apiOk, failedCheck);
+          setPillState(pillAi, "AI :8010", aiOk, false);
+
+          if (elapsedMs >= 10000) {
+            if (openLink) {
+              openLink.href = targetWebUrl;
+              openLink.classList.add("visible");
+            }
+            if (retryBtn) retryBtn.classList.add("visible");
+          }
+
+          if (diagCard) {
+            if (elapsedMs >= 22000 && (!webOk || !apiOk)) {
+              var missing = [];
+              if (!webOk) missing.push("Web (:3010)");
+              if (!apiOk) missing.push("API (:4010)");
+              diagCard.innerHTML =
+                "Still waiting on <strong>" +
+                missing.join(" &amp; ") +
+                "</strong> (" +
+                Math.round(elapsedMs / 1000) +
+                "s). Make sure PostgreSQL started cleanly and check <code>var\\logs\\smartcampus-start.log</code> if this persists.";
+              diagCard.classList.add("visible");
+            } else {
+              diagCard.classList.remove("visible");
+            }
+          }
+        }
+
+        function pingUrl(url, timeoutMs, sameOrigin) {
+          var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          var timer = window.setTimeout(function () {
+            if (ctrl) {
+              try {
+                ctrl.abort();
+              } catch (_) {}
+            }
+          }, timeoutMs);
+
+          var options = sameOrigin
+            ? { cache: "no-store", signal: ctrl ? ctrl.signal : undefined }
+            : { mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined };
+
+          return fetch(url, options)
+            .then(function (res) {
+              window.clearTimeout(timer);
+              if (sameOrigin) {
+                return Boolean(res && res.ok);
+              }
               return true;
             })
             .catch(function () {
+              window.clearTimeout(timer);
               return false;
             });
         }
 
-        function pollServices() {
-          attempts += 1;
-          Promise.all([
-            ping("http://localhost:3010/"),
-            ping("http://localhost:4010/health"),
-            ping("http://127.0.0.1:8010/health"),
-          ]).then(function (results) {
-            webOk = results[0];
-            apiOk = results[1];
-            aiOk = results[2];
-
-            var computed = 10;
-            if (webOk) computed += 40;
-            if (apiOk) computed += 35;
-            if (aiOk) computed += 15;
-
-            if (webOk && apiOk) {
-              targetProgress = 100;
-              if (statusEl) {
-                statusEl.textContent = aiOk ? "All Services Ready" : "Web & API Live";
-              }
-              return;
+        function probeWeb() {
+          if (isHttpOrigin) {
+            return pingUrl(window.location.origin + "/api/version", 900, true).then(function (ok) {
+              if (ok) targetWebUrl = window.location.origin + "/";
+              return ok;
+            });
+          }
+          // Probe loopback + localhost in parallel with tight timeouts so Windows IPv6 fallback never stalls checks
+          return Promise.all([
+            pingUrl("http://127.0.0.1:3010/api/version", 900, false),
+            pingUrl("http://localhost:3010/api/version", 700, false),
+          ]).then(function (res) {
+            var loopbackOk = res[0];
+            var localhostOk = res[1];
+            if (localhostOk) {
+              targetWebUrl = "http://localhost:3010/";
+            } else if (loopbackOk) {
+              targetWebUrl = "http://127.0.0.1:3010/";
             }
-
-            var floor = Math.min(88, 12 + attempts * 3);
-            targetProgress = Math.max(targetProgress, computed, Math.min(computed + 18, floor));
-
-            if (webOk && attempts >= 8) {
-              if (statusEl) statusEl.textContent = "Connecting Backend API";
-              if (openLink) openLink.classList.add("visible");
-            } else if (attempts >= 12 && statusEl) {
-              statusEl.textContent = "Finalizing Services";
-            }
-
-            window.setTimeout(pollServices, 750);
+            if (openLink) openLink.href = targetWebUrl;
+            return Boolean(localhostOk || loopbackOk);
           });
         }
 
-        window.requestAnimationFrame(drawFrame);
+        function probeApi() {
+          return Promise.all([
+            pingUrl("http://127.0.0.1:4010/health", 900, false),
+            pingUrl("http://localhost:4010/health", 700, false),
+          ]).then(function (res) {
+            return Boolean(res[0] || res[1]);
+          });
+        }
+
+        function probeAiBackground() {
+          if (aiInFlight || aiOk) return;
+          aiInFlight = true;
+          pingUrl("http://127.0.0.1:8010/health", 900, false)
+            .then(function (ok) {
+              aiOk = ok;
+              aiInFlight = false;
+            })
+            .catch(function () {
+              aiInFlight = false;
+            });
+        }
+
+        function pollServices() {
+          if (redirected || pollInFlight) return;
+          pollInFlight = true;
+          attempts += 1;
+
+          // AI runs in background and never blocks Web + API readiness
+          probeAiBackground();
+
+          Promise.all([probeWeb(), probeApi()])
+            .then(function (results) {
+              pollInFlight = false;
+              webOk = results[0];
+              apiOk = results[1];
+
+              var elapsedMs = Date.now() - startedAt;
+              var computed = 15;
+              if (webOk) computed += 42;
+              if (apiOk) computed += 38;
+              if (aiOk) computed += 5;
+
+              updateDiagnostics(elapsedMs);
+
+              if (webOk && apiOk) {
+                targetProgress = 100;
+                if (statusEl) {
+                  statusEl.textContent = aiOk ? "All Services Ready" : "Web & API Live";
+                }
+                if (openLink) {
+                  openLink.href = targetWebUrl;
+                  openLink.classList.add("visible");
+                }
+                // Redirect via independent timer too so background/throttled tabs never stall on rAF
+                if (!redirectTimer) {
+                  redirectTimer = window.setTimeout(triggerRedirect, 240);
+                }
+                return;
+              }
+
+              var floor = Math.min(90, 14 + attempts * 3);
+              targetProgress = Math.max(targetProgress, computed, Math.min(computed + 20, floor));
+
+              if (statusEl) {
+                if (webOk && !apiOk) {
+                  statusEl.textContent = "Connecting Backend API";
+                } else if (!webOk && apiOk) {
+                  statusEl.textContent = "Starting Web Workspace";
+                } else if (attempts >= 16) {
+                  statusEl.textContent = "Waiting on Services";
+                }
+              }
+
+              var nextDelay = elapsedMs < 10000 ? 250 : elapsedMs < 35000 ? 500 : 1000;
+              pollTimer = window.setTimeout(pollServices, nextDelay);
+            })
+            .catch(function (err) {
+              pollInFlight = false;
+              if (diagCard) {
+                diagCard.textContent =
+                  "Loader probe error: " + (err && err.message ? err.message : "unknown error");
+                diagCard.classList.add("visible");
+              }
+              pollTimer = window.setTimeout(pollServices, 600);
+            });
+        }
+
+        if (retryBtn) {
+          retryBtn.addEventListener("click", function () {
+            if (pollTimer) {
+              window.clearTimeout(pollTimer);
+              pollTimer = null;
+            }
+            pollInFlight = false;
+            aiOk = false;
+            if (statusEl) statusEl.textContent = "Re-checking Services";
+            pollServices();
+          });
+        }
+
+        document.addEventListener("visibilitychange", function () {
+          if (!document.hidden && !redirected && ctx && rafId === null) {
+            lastFrameNow = performance.now();
+            rafId = window.requestAnimationFrame(drawFrame);
+          }
+        });
+
+        window.addEventListener("error", function (event) {
+          if (diagCard && event && event.message) {
+            diagCard.textContent = "Loader warning: " + event.message;
+            diagCard.classList.add("visible");
+          }
+        });
+
+        // Keep numeric HUD progressing even if tab/GPU pauses requestAnimationFrame
+        fallbackTickTimer = window.setInterval(function () {
+          if (redirected) return;
+          if (document.hidden || !ctx) {
+            var pct = advanceProgress(100);
+            if (pct >= 100 && webOk && apiOk) {
+              triggerRedirect();
+            }
+          }
+        }, 120);
+
+        if (ctx) {
+          rafId = window.requestAnimationFrame(drawFrame);
+        }
         pollServices();
       })();
     </script>

@@ -2,6 +2,7 @@ import type {
   ApiResult,
   AssignmentDto,
   AssignmentSubmissionDto,
+  ClassNotesCapabilitiesPayload,
   CreateAssignmentRequest,
   CurrentAndNextClassPayload,
   EventDto,
@@ -17,6 +18,7 @@ import type {
   PendingStudentVerificationItem,
   PendingTeacherApprovalItem,
   RelevantResourcesPayload,
+  SignedFileUrlPayload,
   SubmitAssignmentRequest,
   TimetableCellDto,
   TimetableVersionDto,
@@ -99,15 +101,100 @@ export function rejectTeacherRequest(
   });
 }
 
+export interface StudentArrangedSlotDto {
+  readonly day: string;
+  readonly timeSlot: string;
+  readonly classId: string | null;
+  readonly classLabel: string;
+  readonly subject: string;
+  readonly room: string | null;
+  readonly kind: "lecture" | "lab" | "tutorial" | "elective" | "activity" | "study";
+  readonly batch: string | null;
+  readonly generated: boolean;
+}
+
+export interface StudentBatchPromptDto {
+  readonly classId: string;
+  readonly className: string;
+  readonly options: readonly string[];
+}
+
+export interface StudentAutoArrangePayload {
+  readonly arranged: boolean;
+  readonly needsInput: readonly StudentBatchPromptDto[];
+  readonly entries: StudentArrangedSlotDto[];
+  readonly hardConflicts: string[];
+  readonly diff: { readonly added: number; readonly removed: number; readonly kept: number };
+  readonly planHash: string;
+  readonly baseVersion: number;
+  readonly includeStudyBlocks: boolean;
+  readonly matchedClasses: string[];
+  readonly summary: string;
+}
+
+export function autoArrangeStudentTimetable(
+  body: {
+    readonly includeStudyBlocks?: boolean;
+    readonly classPrefs?: ReadonlyArray<{
+      readonly classId: string;
+      readonly batch: string | null;
+      readonly electiveIds?: readonly string[];
+    }>;
+    readonly currentEntries?: ReadonlyArray<{
+      readonly day: string;
+      readonly timeSlot: string;
+      readonly classLabel?: string;
+      readonly subject: string;
+      readonly kind?: string;
+    }>;
+  },
+  options?: { readonly onStage?: (event: ProgressStageEvent) => void },
+): Promise<ApiResult<StudentAutoArrangePayload>> {
+  return streamProgressRequest<StudentAutoArrangePayload>(
+    "/timetable/student/auto-arrange",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      fallbackErrorMessage: "Unable to auto-arrange student schedule.",
+    },
+    options?.onStage,
+  );
+}
+
+export function commitStudentTimetable(body: {
+  readonly planHash: string;
+  readonly baseVersion: number;
+  readonly includeStudyBlocks?: boolean;
+  readonly entries: readonly StudentArrangedSlotDto[];
+}): Promise<ApiResult<{ savedCount: number; version: number; planHash: string }>> {
+  return apiRequest<{ savedCount: number; version: number; planHash: string }>(
+    "/timetable/student/commit",
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+  );
+}
+
 export function fetchTimetable(): Promise<
   ApiResult<{
     entries: TimetableCellDto[];
     matchedClasses?: MatchedClassTimetableDto[];
+    studentSchedulePlan?: StudentArrangedSlotDto[];
+    studentScheduleVersion?: number;
+    studentScheduleHash?: string | null;
+    studentIncludeStudyBlocks?: boolean;
   }>
 > {
-  return apiRequest<{ entries: TimetableCellDto[]; matchedClasses?: MatchedClassTimetableDto[] }>(
-    "/timetable",
-  );
+  return apiRequest<{
+    entries: TimetableCellDto[];
+    matchedClasses?: MatchedClassTimetableDto[];
+    studentSchedulePlan?: StudentArrangedSlotDto[];
+    studentScheduleVersion?: number;
+    studentScheduleHash?: string | null;
+    studentIncludeStudyBlocks?: boolean;
+  }>("/timetable");
 }
 
 export function fetchCurrentAndNextClass(): Promise<ApiResult<CurrentAndNextClassPayload>> {
@@ -149,30 +236,65 @@ export function fetchRelevantResources(): Promise<ApiResult<RelevantResourcesPay
 export function fetchLibraryResources(
   params: {
     q?: string;
+    classId?: string;
+    cursor?: string;
+    limit?: number;
     branchId?: string;
     semesterId?: string;
     subjectId?: string;
     bookmarked?: boolean;
   } = {},
-): Promise<ApiResult<{ resources: LibraryResourceDto[] }>> {
+): Promise<ApiResult<{ resources: LibraryResourceDto[]; nextCursor?: string | null }>> {
   const sp = new URLSearchParams();
   if (params.q) sp.set("q", params.q);
+  if (params.classId) sp.set("classId", params.classId);
+  if (params.cursor) sp.set("cursor", params.cursor);
+  if (params.limit) sp.set("limit", String(params.limit));
   if (params.branchId) sp.set("branchId", params.branchId);
   if (params.semesterId) sp.set("semesterId", params.semesterId);
   if (params.subjectId) sp.set("subjectId", params.subjectId);
   if (params.bookmarked) sp.set("bookmarked", "true");
   const qs = sp.toString();
-  return apiRequest<{ resources: LibraryResourceDto[] }>(`/library/resources${qs ? `?${qs}` : ""}`);
+  return apiRequest<{ resources: LibraryResourceDto[]; nextCursor?: string | null }>(
+    `/library/resources${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function fetchClassNotesCapabilities(
+  classId: string,
+): Promise<ApiResult<ClassNotesCapabilitiesPayload>> {
+  return apiRequest<ClassNotesCapabilitiesPayload>(
+    `/classes/${encodeURIComponent(classId)}/capabilities`,
+  );
+}
+
+export function fetchSignedFileUrl(
+  fileId: string,
+  mode: "inline" | "attachment" = "inline",
+): Promise<ApiResult<SignedFileUrlPayload>> {
+  return apiRequest<SignedFileUrlPayload>(
+    `/files/${encodeURIComponent(fileId)}/signed-url?mode=${mode}`,
+  );
 }
 
 export async function uploadAcademicFile(
   file: File,
   branchId?: string,
+  extra?: {
+    readonly classId?: string;
+    readonly moduleName?: string;
+    readonly generatedName?: string;
+    readonly category?: string;
+  },
 ): Promise<ApiResult<FileIngestionOutcomePayload>> {
   try {
     const form = new FormData();
     form.append("file", file);
     if (branchId) form.append("branchId", branchId);
+    if (extra?.classId) form.append("classId", extra.classId);
+    if (extra?.moduleName) form.append("moduleName", extra.moduleName);
+    if (extra?.generatedName) form.append("generatedName", extra.generatedName);
+    if (extra?.category) form.append("category", extra.category);
     const response = await fetch(`${apiBaseUrl()}/files/upload`, {
       method: "POST",
       credentials: "include",
@@ -526,6 +648,11 @@ export async function extractTeacherTimetableUpload(
   ApiResult<{
     sourceName: string;
     aiPowered: boolean;
+    timings?: Array<{
+      readonly id: string;
+      readonly isBreak?: boolean;
+      readonly replacedDefaultId?: string;
+    }>;
     entries: Array<{
       readonly day: string;
       readonly timeSlot: string;
@@ -540,6 +667,11 @@ export async function extractTeacherTimetableUpload(
   return streamProgressRequest<{
     sourceName: string;
     aiPowered: boolean;
+    timings?: Array<{
+      readonly id: string;
+      readonly isBreak?: boolean;
+      readonly replacedDefaultId?: string;
+    }>;
     entries: Array<{
       readonly day: string;
       readonly timeSlot: string;

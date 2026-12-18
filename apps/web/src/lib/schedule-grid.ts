@@ -180,6 +180,39 @@ export interface CustomTimingRow {
   readonly replacedDefaultId?: string;
 }
 
+/**
+ * Converts AI-extracted period & break timings into CustomTimingRow entries
+ * that automatically replace conflicting default period slots.
+ */
+export function mergeAiTimingsToCustomRows(
+  timings: ReadonlyArray<{
+    readonly id: string;
+    readonly isBreak?: boolean;
+    readonly replacedDefaultId?: string;
+  }>,
+): CustomTimingRow[] {
+  const clean: CustomTimingRow[] = [];
+  const extractedIds = new Set<string>();
+  for (const t of timings) {
+    const id = normalizeScheduleTimeSlot(t.id);
+    if (!id || extractedIds.has(id)) continue;
+    extractedIds.add(id);
+    clean.push({
+      id,
+      ...(t.isBreak ? { isBreak: true } : {}),
+      ...(t.replacedDefaultId ? { replacedDefaultId: t.replacedDefaultId } : {}),
+    });
+  }
+  if (extractedIds.size >= 2) {
+    for (const def of DEFAULT_PERIOD_SLOTS) {
+      if (!extractedIds.has(def.id)) {
+        clean.push({ id: `__hidden__${def.id}`, replacedDefaultId: def.id });
+      }
+    }
+  }
+  return clean;
+}
+
 export function buildPeriodRowsForEntries(
   entries: ReadonlyArray<{ readonly timeSlot: string }>,
   customRows: ReadonlyArray<CustomTimingRow> = [],

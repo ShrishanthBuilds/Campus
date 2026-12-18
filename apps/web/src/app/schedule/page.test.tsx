@@ -35,6 +35,37 @@ vi.mock("../../lib/api", () => ({
     data: { classes: [] },
   }),
   getProfileOverride: vi.fn().mockReturnValue(null),
+  autoArrangeStudentTimetable: vi.fn().mockResolvedValue({
+    ok: true,
+    data: {
+      arranged: true,
+      needsInput: [],
+      entries: [
+        {
+          day: "Monday",
+          timeSlot: "09:00-10:00",
+          classId: "c1",
+          classLabel: "III SEM A",
+          subject: "M3",
+          room: "LH-305",
+          kind: "lecture",
+          batch: null,
+          generated: false,
+        },
+      ],
+      hardConflicts: [],
+      diff: { added: 1, removed: 0, kept: 0 },
+      planHash: "a".repeat(64),
+      baseVersion: 0,
+      includeStudyBlocks: false,
+      matchedClasses: ["III SEM A"],
+      summary: "Arranged 1 class slot across III SEM A.",
+    },
+  }),
+  commitStudentTimetable: vi.fn().mockResolvedValue({
+    ok: true,
+    data: { savedCount: 1, version: 1, planHash: "a".repeat(64) },
+  }),
   autoArrangeTeacherTimetable: vi.fn().mockResolvedValue({
     ok: true,
     data: {
@@ -77,8 +108,12 @@ describe("SchedulePage", () => {
     render(<SchedulePage />);
 
     await waitFor(() => {
-      expect(screen.getByText("My Teaching Schedule (Monday – Saturday)")).toBeInTheDocument();
+      expect(screen.getByText("My Teaching Schedule")).toBeInTheDocument();
     });
+    expect(screen.queryByText(/Class Schedule \(Monday/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Department")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Semester")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Year")).not.toBeInTheDocument();
 
     expect(screen.getByRole("link", { name: "Customize" })).toHaveAttribute(
       "href",
@@ -140,5 +175,40 @@ describe("SchedulePage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Configure Now" }));
     expect(pushMock).toHaveBeenCalledWith("/profile#teaching");
+  });
+
+  it("supports student-perspective Auto Arrange with confirmation and commit", async () => {
+    const { fetchCurrentUser, commitStudentTimetable } = await import("../../lib/api");
+    vi.mocked(fetchCurrentUser).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        user: {
+          id: "s1",
+          email: "student@smartcampus.local",
+          name: "Rahul",
+          photoUrl: null,
+          role: "student",
+          accountStatus: "active",
+          emailVerified: true,
+          branchIds: ["b1"],
+          whatsappAccount: null,
+        },
+      },
+    });
+
+    render(<SchedulePage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Auto Arrange" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Auto Arrange" }));
+    await waitFor(() => {
+      expect(screen.getByText("Apply your schedule?")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply Schedule" }));
+    await waitFor(() => {
+      expect(commitStudentTimetable).toHaveBeenCalled();
+    });
   });
 });

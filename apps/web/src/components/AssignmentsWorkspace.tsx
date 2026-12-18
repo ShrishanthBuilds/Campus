@@ -18,6 +18,7 @@ import {
   fetchClasses,
   fetchCurrentUser,
   fetchOnboardingCatalog,
+  fetchUserProfile,
   gradeAssignmentSubmission,
   submitAssignment,
 } from "../lib/api";
@@ -34,15 +35,16 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Create form state (Teacher / CR / Admin)
+  // Create form modal state (Teacher / CR / Admin)
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [classId, setClassId] = useState(initialClassId ?? "");
   const [branchId, setBranchId] = useState("");
-  const [subjectId, setSubjectId] = useState("");
+  const [subjectChoice, setSubjectChoice] = useState("");
   const [dueAt, setDueAt] = useState("");
-  const [maxMarks, setMaxMarks] = useState(100);
   const [creating, setCreating] = useState(false);
+  const [teacherDefaultSubjectHint, setTeacherDefaultSubjectHint] = useState<string | null>(null);
 
   // Student submit modal
   const [submittingTarget, setSubmittingTarget] = useState<AssignmentDto | null>(null);
@@ -67,15 +69,14 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
       return;
     }
 
-    const [assignRes, catRes, clsRes, subJson] = await Promise.all([
+    const [assignRes, catRes, clsRes, subJson, profRes] = await Promise.all([
       fetchAssignments(),
       fetchOnboardingCatalog(),
-      u.role === "teacher" || u.role === "cr" || u.role === "admin"
-        ? fetchClasses()
-        : Promise.resolve(null),
+      fetchClasses(),
       fetch(`${apiBaseUrl()}/academic/subjects`, { credentials: "include", cache: "no-store" })
         .then((r) => r.json())
         .catch(() => ({ ok: false })),
+      u.role === "teacher" ? fetchUserProfile() : Promise.resolve(null),
     ]);
 
     if (assignRes.ok) {
@@ -87,19 +88,32 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
       setCatalog(catRes.data);
       setBranchId((prev) => prev || u.branchIds[0] || catRes.data.branches[0]?.id || "");
     }
+    let resolvedClasses: ClassRoomDto[] = [];
     if (clsRes && clsRes.ok) {
-      const flatClasses = clsRes.data.classes;
-      setClasses(flatClasses);
-      if (initialClassId) {
-        const scopedClass = flatClasses.find((c) => c.id === initialClassId);
+      resolvedClasses = clsRes.data.classes;
+      setClasses(resolvedClasses);
+      const targetClassId = initialClassId || resolvedClasses[0]?.id || "";
+      if (targetClassId) {
+        setClassId((prev) => prev || targetClassId);
+        const scopedClass = resolvedClasses.find((c) => c.id === targetClassId);
         if (scopedClass?.branchId) setBranchId(scopedClass.branchId);
-      } else if (u.role === "cr" && flatClasses[0]) {
-        setClassId(flatClasses[0].id);
-        if (flatClasses[0].branchId) setBranchId(flatClasses[0].branchId);
       }
     }
-    if (subJson?.ok && Array.isArray(subJson.data?.subjects)) {
-      setSubjects(subJson.data.subjects as SubjectDto[]);
+    const loadedSubjects: SubjectDto[] =
+      subJson?.ok && Array.isArray(subJson.data?.subjects)
+        ? (subJson.data.subjects as SubjectDto[])
+        : [];
+    if (loadedSubjects.length > 0) {
+      setSubjects(loadedSubjects);
+    }
+    if (profRes && profRes.ok && profRes.data.teachingPreferences) {
+      const prefs = profRes.data.teachingPreferences;
+      const targetCid = initialClassId || resolvedClasses[0]?.id || "";
+      const classSpecific = targetCid ? prefs.subjectsByClass?.[targetCid]?.[0] : undefined;
+      const firstTaught = classSpecific ?? prefs.subjects[0] ?? null;
+      if (firstTaught) {
+        setTeacherDefaultSubjectHint(firstTaught);
+      }
     }
     setLoading(false);
   }
@@ -160,27 +174,112 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
   const canCreate = user.role === "teacher" || user.role === "cr" || user.role === "admin";
   const canSubmit = user.role === "student" || user.role === "cr";
   const canGrade = user.role === "teacher" || user.role === "admin";
+  const activeClassId = initialClassId || classId || classes[0]?.id || "";
+  const activeClass = classes.find((c) => c.id === activeClassId) ?? null;
   const visibleAssignments = initialClassId
     ? assignments.filter((a) => a.classId === initialClassId)
     : assignments;
 
+  // Build available subjects from the class's schedule subjects + matching branch catalog subjects
+  const classSubjectOptions: Array<{ value: string; label: string }> = (() => {
+    const options: Array<{ value: string; label: string }> = [];
+    const seenNames = new Set<string>();
+    const activeBranchId = activeClass?.branchId || branchId;
+
+    const matchingCatalog = subjects.filter(
+      (s) => !activeBranchId || s.branchId === activeBranchId,
+    );
+    const scheduleNames = new Set<string>(activeClass?.classSubjects ?? []);
+    if (activeClass?.timetableEntries) {
+      for (const entry of activeClass.timetableEntries) {
+        const clean = entry.subject.replace(/\((?:B\d+|Batch\s*\d+|Lab|Tutorial)\)/gi, "").trim();
+        if (clean && !/^(?:tea|lunch)?\s*break$/i.test(clean)) {
+          scheduleNames.add(clean);
+        }
+      }
+    }
+
+    for (const schedName of scheduleNames) {
+      const norm = schedName.toLowerCase();
+      if (seenNames.has(norm)) continue;
+      seenNames.add(norm);
+      const catalogMatch = matchingCatalog.find(
+        (s) => s.name.toLowerCase() === norm || s.code.toLowerCase() === norm,
+      );
+      if (catalogMatch) {
+        options.push({
+          value: `id:${catalogMatch.id}`,
+          label: `${catalogMatch.code} — ${catalogMatch.name}`,
+        });
+      } else {
+        options.push({
+          value: `label:${schedName}`,
+          label: schedName,
+        });
+      }
+    }
+
+    for (const s of matchingCatalog) {
+      const norm = s.name.toLowerCase();
+      if (seenNames.has(norm)) continue;
+      seenNames.add(norm);
+      options.push({
+        value: `id:${s.id}`,
+        label: `${s.code} — ${s.name}`,
+      });
+    }
+    return options;
+  })();
+
+  function openGiveAssignmentModal() {
+    setError(null);
+    setNotice(null);
+    // Default teacher's subject to what they teach in this class
+    if (!subjectChoice && teacherDefaultSubjectHint) {
+      const hintNorm = teacherDefaultSubjectHint.toLowerCase();
+      const matched = classSubjectOptions.find(
+        (opt) =>
+          opt.label.toLowerCase() === hintNorm ||
+          opt.label.toLowerCase().includes(hintNorm) ||
+          hintNorm.includes(opt.label.toLowerCase()),
+      );
+      if (matched) {
+        setSubjectChoice(matched.value);
+      } else {
+        setSubjectChoice(`label:${teacherDefaultSubjectHint}`);
+      }
+    }
+    setShowCreateModal(true);
+  }
+
   async function handleCreateAssignment(e: FormEvent) {
     e.preventDefault();
-    if (!title.trim() || !dueAt || !branchId) {
-      setError("Title, branch/class, and due date are required.");
+    const resolvedBranchId = activeClass?.branchId || branchId || catalog?.branches[0]?.id || "";
+    if (!title.trim() || !dueAt) {
+      setError("Title and due date are required.");
+      return;
+    }
+    if (!activeClassId && !resolvedBranchId) {
+      setError("Class or branch context is required.");
       return;
     }
     setError(null);
     setNotice(null);
     setCreating(true);
+    const selectedSubjectId = subjectChoice.startsWith("id:") ? subjectChoice.slice(3) : undefined;
+    const selectedSubjectLabel = subjectChoice.startsWith("label:")
+      ? subjectChoice.slice(6)
+      : undefined;
+
     const res = await createAssignment({
       title: title.trim(),
       description: description.trim() || undefined,
-      classId: classId || undefined,
-      branchId,
-      subjectId: subjectId || undefined,
+      ...(activeClassId ? { classId: activeClassId } : {}),
+      ...(resolvedBranchId ? { branchId: resolvedBranchId } : {}),
+      ...(selectedSubjectId ? { subjectId: selectedSubjectId } : {}),
+      ...(selectedSubjectLabel ? { subjectLabel: selectedSubjectLabel } : {}),
       dueAt: new Date(dueAt).toISOString(),
-      maxMarks: Number(maxMarks) || 100,
+      maxMarks: 100,
     });
     setCreating(false);
     if (!res.ok) {
@@ -189,6 +288,9 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
     }
     setTitle("");
     setDescription("");
+    setSubjectChoice("");
+    setDueAt("");
+    setShowCreateModal(false);
     setNotice(`Assignment "${res.data.assignment.title}" published.`);
     await loadAll();
   }
@@ -260,30 +362,76 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
   return (
     <div className="stack">
       <section className="card stack sc-enter">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <div
+          className="row"
+          style={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "10px",
+          }}
+        >
           <div>
             <h1 className="page-title" style={{ margin: 0 }}>
               Assignments
             </h1>
             <p className="muted" style={{ margin: "0.25rem 0 0" }}>
               {canCreate
-                ? "Publish coursework strictly scoped to your class or subject, and review student submissions."
+                ? "Give assignments for your class and track student completion."
                 : "View your class assignments, due dates, grades, and submit work directly."}
             </p>
           </div>
-          <span className="badge badge--ok">{visibleAssignments.length} active</span>
+          <div className="row" style={{ alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span className="badge badge--ok">{visibleAssignments.length} active</span>
+            {canCreate && (
+              <button
+                type="button"
+                className="btn sc-btn-primary"
+                onClick={openGiveAssignmentModal}
+              >
+                Give Assignment
+              </button>
+            )}
+          </div>
         </div>
         {error ? <div className="alert alert--error">{error}</div> : null}
         {notice ? <div className="alert alert--ok">{notice}</div> : null}
       </section>
 
-      {canCreate && (
-        <section className="card stack">
-          <h2 className="card__title" style={{ margin: 0 }}>
-            Create Assignment ({user.role.toUpperCase()})
-          </h2>
-          <form className="stack" onSubmit={(e) => void handleCreateAssignment(e)}>
-            <div className="grid-2">
+      {canCreate && showCreateModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Give Assignment"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(5, 8, 22, 0.82)",
+            backdropFilter: "blur(8px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 10000,
+            padding: "16px",
+          }}
+        >
+          <section
+            className="card stack sc-enter"
+            style={{ width: "100%", maxWidth: "540px", maxHeight: "90vh", overflowY: "auto" }}
+          >
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <h2 className="card__title" style={{ margin: 0 }}>
+                Give Assignment
+              </h2>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setShowCreateModal(false)}
+              >
+                Close
+              </button>
+            </div>
+            <form className="stack" onSubmit={(e) => void handleCreateAssignment(e)}>
               <label className="sc-field">
                 <span className="sc-field__label">Title</span>
                 <input
@@ -294,122 +442,68 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </label>
-              <label className="sc-field">
-                <span className="sc-field__label">
-                  Class {user.role === "cr" ? "(Required for CR)" : "(Optional)"}
-                </span>
-                <select
-                  className="input sc-input"
-                  value={classId}
-                  disabled={Boolean(initialClassId)}
-                  onChange={(e) => setClassId(e.target.value)}
-                  required={user.role === "cr"}
-                >
-                  {user.role !== "cr" && !initialClassId ? (
-                    <option value="">Any / Branch-wide</option>
-                  ) : null}
-                  {(initialClassId ? classes.filter((c) => c.id === initialClassId) : classes).map(
-                    (c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+              <div className="grid-2">
+                <label className="sc-field">
+                  <span className="sc-field__label">Subject</span>
+                  <select
+                    className="input sc-input"
+                    value={subjectChoice}
+                    onChange={(e) => setSubjectChoice(e.target.value)}
+                  >
+                    <option value="">Do not mention</option>
+                    {classSubjectOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
                       </option>
-                    ),
-                  )}
-                </select>
-              </label>
+                    ))}
+                    {teacherDefaultSubjectHint &&
+                      !classSubjectOptions.some(
+                        (opt) =>
+                          opt.label.toLowerCase() === teacherDefaultSubjectHint.toLowerCase() ||
+                          opt.label.toLowerCase().includes(teacherDefaultSubjectHint.toLowerCase()),
+                      ) && (
+                        <option value={`label:${teacherDefaultSubjectHint}`}>
+                          {teacherDefaultSubjectHint}
+                        </option>
+                      )}
+                  </select>
+                </label>
+                <label className="sc-field">
+                  <span className="sc-field__label">Due Date &amp; Time</span>
+                  <input
+                    type="datetime-local"
+                    className="input sc-input"
+                    required
+                    value={dueAt}
+                    onChange={(e) => setDueAt(e.target.value)}
+                  />
+                </label>
+              </div>
               <label className="sc-field">
-                <span className="sc-field__label">Department / Branch</span>
-                <select
+                <span className="sc-field__label">Instructions (Optional)</span>
+                <textarea
                   className="input sc-input"
-                  value={branchId}
-                  onChange={(e) => setBranchId(e.target.value)}
-                  required
-                >
-                  <option value="">Select branch…</option>
-                  {(() => {
-                    const branches = catalog?.branches ?? [];
-                    const colleges = new Map((catalog?.colleges ?? []).map((c) => [c.id, c]));
-                    const myBranchSet = new Set(user.branchIds);
-                    const myCollegeIds = new Set(
-                      branches.filter((b) => myBranchSet.has(b.id)).map((b) => b.collegeId),
-                    );
-                    const scoped =
-                      user.role !== "admin" && myCollegeIds.size > 0
-                        ? branches.filter((b) => myCollegeIds.has(b.collegeId))
-                        : branches;
-                    const seen = new Set<string>();
-                    return scoped
-                      .filter((b) => {
-                        const k = `${user.role === "admin" ? b.collegeId : ""}:${b.name.trim().toLowerCase()}`;
-                        if (seen.has(k)) return false;
-                        seen.add(k);
-                        return true;
-                      })
-                      .map((b) => {
-                        const col = colleges.get(b.collegeId);
-                        return (
-                          <option key={b.id} value={b.id}>
-                            {user.role === "admin" && col ? `${b.name} — ${col.code}` : b.name}
-                          </option>
-                        );
-                      });
-                  })()}
-                </select>
-              </label>
-              <label className="sc-field">
-                <span className="sc-field__label">Subject (Optional)</span>
-                <select
-                  className="input sc-input"
-                  value={subjectId}
-                  onChange={(e) => setSubjectId(e.target.value)}
-                >
-                  <option value="">General</option>
-                  {subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} — {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="sc-field">
-                <span className="sc-field__label">Due Date &amp; Time</span>
-                <input
-                  type="datetime-local"
-                  className="input sc-input"
-                  required
-                  value={dueAt}
-                  onChange={(e) => setDueAt(e.target.value)}
+                  rows={3}
+                  placeholder="Topics, deliverables, or submission instructions..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                 />
               </label>
-              <label className="sc-field">
-                <span className="sc-field__label">Max Marks</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={1000}
-                  className="input sc-input"
-                  value={maxMarks}
-                  onChange={(e) => setMaxMarks(Number(e.target.value) || 100)}
-                />
-              </label>
-            </div>
-            <label className="sc-field">
-              <span className="sc-field__label">Instructions (Optional)</span>
-              <textarea
-                className="input sc-input"
-                rows={2}
-                placeholder="Topics, deliverables, or submission instructions..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </label>
-            <div className="row" style={{ justifyContent: "flex-end" }}>
-              <button type="submit" className="btn sc-btn-primary" disabled={creating}>
-                {creating ? "Publishing…" : "+ Publish Assignment"}
-              </button>
-            </div>
-          </form>
-        </section>
+              <div className="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => setShowCreateModal(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn sc-btn-primary" disabled={creating}>
+                  {creating ? "Sending…" : "Give Assignment"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       <section className="stack">
@@ -436,7 +530,13 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
                   {item.className ? (
                     <span className="badge badge--ok">{item.className}</span>
                   ) : null}
-                  {item.subjectCode ? <span className="badge">{item.subjectCode}</span> : null}
+                  {item.subjectCode || item.subjectName || item.subjectLabel ? (
+                    <span className="badge">
+                      {item.subjectCode ?? item.subjectName ?? item.subjectLabel}
+                    </span>
+                  ) : (
+                    <span className="badge">Not mentioned</span>
+                  )}
                   {item.mySubmission ? (
                     <span className="badge badge--ok">
                       {item.mySubmission.status === "graded"
@@ -445,7 +545,15 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
                     </span>
                   ) : null}
                 </div>
-                <div className="row" style={{ gap: "8px", flexWrap: "wrap" }}>
+                <div className="row" style={{ gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                  {user.role === "teacher" && typeof item.totalStudents === "number" && (
+                    <span
+                      className="badge badge--ok"
+                      title="Students completed out of total students in class"
+                    >
+                      {item.submissionCount} / {item.totalStudents} completed
+                    </span>
+                  )}
                   {canSubmit && (
                     <button
                       type="button"
@@ -491,8 +599,7 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
               </div>
               <div className="muted" style={{ fontSize: "0.86rem" }}>
                 <strong>Due:</strong> {new Date(item.dueAt).toLocaleString()} ·{" "}
-                <strong>Max Marks:</strong> {item.maxMarks} · <strong>Posted by:</strong>{" "}
-                {item.createdByName ?? item.createdByRole ?? "Faculty"}
+                <strong>Posted by:</strong> {item.createdByName ?? item.createdByRole ?? "Faculty"}
               </div>
               {item.description ? (
                 <p style={{ margin: 0, fontSize: "0.9rem" }}>{item.description}</p>

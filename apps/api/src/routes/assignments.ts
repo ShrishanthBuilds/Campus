@@ -36,6 +36,7 @@ const createAssignmentSchema = z.object({
   semesterId: z.string().uuid().optional(),
   sectionId: z.string().uuid().optional(),
   subjectId: z.string().uuid().optional(),
+  subjectLabel: z.string().trim().max(120).optional(),
   dueAt: z.iso.datetime(),
   maxMarks: z.coerce.number().int().min(1).max(1000).default(100),
 });
@@ -157,6 +158,26 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         },
       });
 
+      const classIdsForTotals = [
+        ...new Set(
+          rows
+            .map((r) => r.classId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0),
+        ),
+      ];
+      const memberCounts =
+        classIdsForTotals.length > 0
+          ? await options.prisma.classMembership.groupBy({
+              by: ["classId"],
+              where: {
+                classId: { in: classIdsForTotals },
+                status: { in: ["active", "approved"] },
+              },
+              _count: { _all: true },
+            })
+          : [];
+      const totalStudentsByClass = new Map(memberCounts.map((m) => [m.classId, m._count._all]));
+
       const assignments: AssignmentDto[] = rows.map((row) => ({
         id: row.id,
         title: row.title,
@@ -167,7 +188,8 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         semesterId: row.semesterId,
         sectionId: row.sectionId,
         subjectId: row.subjectId,
-        subjectName: row.subject?.name ?? null,
+        subjectLabel: row.subjectLabel ?? null,
+        subjectName: row.subject?.name ?? row.subjectLabel ?? null,
         subjectCode: row.subject?.code ?? null,
         dueAt: row.dueAt.toISOString(),
         maxMarks: row.maxMarks,
@@ -176,6 +198,7 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         createdByName: row.createdBy?.name ?? null,
         createdByRole: row.createdBy?.role?.name ?? null,
         submissionCount: row._count.submissions,
+        ...(row.classId ? { totalStudents: totalStudentsByClass.get(row.classId) ?? 0 } : {}),
         mySubmission: row.submissions[0] ? toSubmissionDto(row.submissions[0]) : null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
@@ -256,6 +279,7 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
             semesterId: resolvedSemesterId ?? null,
             sectionId: body.sectionId ?? null,
             subjectId: body.subjectId ?? null,
+            subjectLabel: body.subjectLabel?.trim() ? body.subjectLabel.trim() : null,
             dueAt: new Date(body.dueAt),
             maxMarks: body.maxMarks,
             status: "active",
@@ -268,6 +292,12 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           },
         });
 
+        const totalStudents = created.classId
+          ? await options.prisma.classMembership.count({
+              where: { classId: created.classId, status: { in: ["active", "approved"] } },
+            })
+          : 0;
+
         const targetUserIds = await resolveTargetStudentIds(options.prisma, {
           branchId: created.branchId,
           semesterId: created.semesterId,
@@ -279,7 +309,7 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
             userIds: targetUserIds,
             type: "assignment_due",
             title: `New Assignment: ${created.title}`,
-            body: `Due ${created.dueAt.toISOString().slice(0, 10)} (Max ${created.maxMarks} marks)`,
+            body: `Due ${created.dueAt.toISOString().slice(0, 10)}`,
             branchId: created.branchId,
             semesterId: created.semesterId,
             sectionId: created.sectionId,
@@ -297,7 +327,8 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           semesterId: created.semesterId,
           sectionId: created.sectionId,
           subjectId: created.subjectId,
-          subjectName: created.subject?.name ?? null,
+          subjectLabel: created.subjectLabel ?? null,
+          subjectName: created.subject?.name ?? created.subjectLabel ?? null,
           subjectCode: created.subject?.code ?? null,
           dueAt: created.dueAt.toISOString(),
           maxMarks: created.maxMarks,
@@ -306,6 +337,7 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           createdByName: created.createdBy?.name ?? null,
           createdByRole: created.createdBy?.role?.name ?? null,
           submissionCount: 0,
+          ...(created.classId ? { totalStudents } : {}),
           mySubmission: null,
           createdAt: created.createdAt.toISOString(),
           updatedAt: created.updatedAt.toISOString(),

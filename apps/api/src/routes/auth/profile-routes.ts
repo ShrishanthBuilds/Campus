@@ -13,7 +13,12 @@ import { requireAuth } from "../../auth/session-middleware.js";
 import type { AuthenticatedRequest } from "../../authz/authorize.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { computeUserLocks } from "../../lib/profile-locks.js";
+import {
+  extractScheduleSubjectsFromEntries,
+  matchManualSubjectsToSchedule,
+} from "../../lib/teaching-subjects.js";
 import { validate, validated } from "../../lib/validation.js";
+import { expandClassEntriesToSlots } from "../../services/student-schedule-engine.js";
 import type { AuthRouteContext } from "./shared.js";
 
 export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): void {
@@ -162,10 +167,37 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
           id: true,
           name: true,
           semesterId: true,
+          timetableJson: true,
           branch: { select: { name: true } },
         },
       }),
     ]);
+
+    const studentSchedulePrefs =
+      user.role.name === "student" || user.role.name === "cr"
+        ? await options.prisma.studentSchedulePref.findMany({
+            where: { userId },
+          })
+        : [];
+    const prefByClassId = new Map(studentSchedulePrefs.map((p) => [p.classId, p]));
+    const expandedBatches =
+      user.role.name === "student" || user.role.name === "cr"
+        ? expandClassEntriesToSlots(
+            teacherClasses.map((c) => ({
+              classId: c.id,
+              className: c.name,
+              entries: Array.isArray(c.timetableJson)
+                ? (c.timetableJson as Array<{
+                    day: string;
+                    timeSlot: string;
+                    subject: string;
+                    room: string | null;
+                    teacherName: string | null;
+                  }>)
+                : [],
+            })),
+          ).batchesByClass
+        : new Map();
 
     const classSemIds = [
       ...new Set(
@@ -205,6 +237,60 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
     const enrollment = user.enrollments[0] ?? null;
     const membership = user.classMemberships[0] ?? null;
     const isTeacherVerified = enrollment?.verificationStatus === "verified";
+
+    // Build per-class schedule subject inventory and auto-match teacher's manual subjects when class schedules are newly available
+    const rawByClass =
+      user.teachingClassSubjects &&
+      typeof user.teachingClassSubjects === "object" &&
+      !Array.isArray(user.teachingClassSubjects)
+        ? (user.teachingClassSubjects as Record<string, unknown>)
+        : {};
+    const subjectsByClass: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(rawByClass)) {
+      if (Array.isArray(v)) {
+        subjectsByClass[k] = v.filter((item): item is string => typeof item === "string");
+      }
+    }
+    const autoMatchedClasses: string[] = [];
+    const scheduleSubjectsByClass = new Map<string, string[]>();
+    for (const cls of teacherClasses) {
+      const schedSubjs = extractScheduleSubjectsFromEntries(cls.timetableJson);
+      scheduleSubjectsByClass.set(cls.id, schedSubjs);
+      if (
+        user.role.name === "teacher" &&
+        schedSubjs.length > 0 &&
+        (!subjectsByClass[cls.id] || subjectsByClass[cls.id]!.length === 0) &&
+        user.teachingSubjects.length > 0
+      ) {
+        const matched = matchManualSubjectsToSchedule(user.teachingSubjects, schedSubjs);
+        if (matched.length > 0) {
+          subjectsByClass[cls.id] = matched;
+          autoMatchedClasses.push(cls.name);
+        }
+      }
+    }
+    let effectiveTeachingSubjects = [...user.teachingSubjects];
+    if (autoMatchedClasses.length > 0) {
+      const mergedUnion = new Map<string, string>();
+      for (const list of Object.values(subjectsByClass)) {
+        for (const s of list) mergedUnion.set(s.toLowerCase(), s);
+      }
+      for (const s of user.teachingSubjects) {
+        if (!mergedUnion.has(s.toLowerCase())) {
+          mergedUnion.set(s.toLowerCase(), s);
+        }
+      }
+      effectiveTeachingSubjects = [...mergedUnion.values()];
+      await options.prisma.user
+        .update({
+          where: { id: user.id },
+          data: {
+            teachingClassSubjects: subjectsByClass as unknown as object,
+            teachingSubjects: effectiveTeachingSubjects,
+          },
+        })
+        .catch(() => undefined);
+    }
 
     const locks = computeUserLocks({
       userCreatedAt: user.createdAt,
@@ -263,20 +349,44 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
       ...(user.role.name === "teacher"
         ? {
             teachingPreferences: {
-              subjects: user.teachingSubjects,
+              subjects: effectiveTeachingSubjects,
               classIds: user.teachingClassesCustom
                 ? user.teachingClassIds
                 : teacherClasses.map((c) => c.id),
               classesCustomized: user.teachingClassesCustom,
+              subjectsByClass,
+              ...(autoMatchedClasses.length > 0 ? { autoMatchedClasses } : {}),
             },
-            availableClasses: teacherClasses.map((c) => ({
-              id: c.id,
-              name: c.name,
-              branchName: c.branch?.name ?? null,
-              semesterName: c.semesterId ? (classSemNameById.get(c.semesterId) ?? null) : null,
-            })),
+            availableClasses: teacherClasses.map((c) => {
+              const schedSubjs = scheduleSubjectsByClass.get(c.id) ?? [];
+              return {
+                id: c.id,
+                name: c.name,
+                branchName: c.branch?.name ?? null,
+                semesterName: c.semesterId ? (classSemNameById.get(c.semesterId) ?? null) : null,
+                hasSchedule: schedSubjs.length > 0,
+                scheduleSubjects: schedSubjs,
+              };
+            }),
           }
-        : {}),
+        : {
+            studentPreferences: {
+              includeStudyBlocks: user.studentIncludeStudyBlocks,
+              scheduleVersion: user.studentScheduleVersion,
+              classPrefs: teacherClasses.map((c) => {
+                const pref = prefByClassId.get(c.id);
+                const batchInfo = expandedBatches.get(c.id);
+                const availableBatches = batchInfo ? [...batchInfo.batches].sort() : [];
+                return {
+                  classId: c.id,
+                  className: c.name,
+                  batch: pref?.batch ?? null,
+                  availableBatches,
+                  electiveIds: pref?.electiveIds ?? [],
+                };
+              }),
+            },
+          }),
     };
   }
 
@@ -319,6 +429,24 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
         subjects: z.array(z.string().trim().min(1).max(80)).max(30),
         classIds: z.array(z.string().uuid()).max(60).optional(),
         classesCustomized: z.boolean().optional(),
+        subjectsByClass: z
+          .record(z.string().uuid(), z.array(z.string().trim().min(1).max(80)).max(30))
+          .optional(),
+      })
+      .optional(),
+    studentPreferences: z
+      .object({
+        includeStudyBlocks: z.boolean().optional(),
+        classPrefs: z
+          .array(
+            z.object({
+              classId: z.string().uuid(),
+              batch: z.string().trim().max(24).nullable(),
+              electiveIds: z.array(z.string().trim().max(60)).max(20).optional(),
+            }),
+          )
+          .max(40)
+          .optional(),
       })
       .optional(),
     academic: z
@@ -393,7 +521,7 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
         return v === null || v === "" ? null : v;
       };
 
-      const normalizedTeachingSubjects = body.teachingPreferences
+      let normalizedTeachingSubjects = body.teachingPreferences
         ? Array.from(
             new Map(
               body.teachingPreferences.subjects
@@ -403,6 +531,80 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
             ).values(),
           )
         : undefined;
+
+      let normalizedSubjectsByClass: Record<string, string[]> | undefined;
+      if (body.teachingPreferences) {
+        const joinedClasses = await options.prisma.classRoom.findMany({
+          where: {
+            OR: [{ teacherId: userId }, { teachers: { some: { teacherId: userId } } }],
+          },
+          select: { id: true, timetableJson: true },
+        });
+        const schedByClass = new Map<string, string[]>();
+        const allAllowedScheduleSubjects = new Map<string, string>();
+        let anyMissingSchedule = joinedClasses.length === 0;
+        for (const c of joinedClasses) {
+          const list = extractScheduleSubjectsFromEntries(c.timetableJson);
+          schedByClass.set(c.id, list);
+          if (list.length === 0) anyMissingSchedule = true;
+          for (const s of list) allAllowedScheduleSubjects.set(s.toLowerCase(), s);
+        }
+
+        if (body.teachingPreferences.subjectsByClass) {
+          normalizedSubjectsByClass = {};
+          for (const [cid, list] of Object.entries(body.teachingPreferences.subjectsByClass)) {
+            const allowed = schedByClass.get(cid);
+            if (!allowed) continue;
+            if (allowed.length > 0) {
+              const allowedLower = new Map(allowed.map((a) => [a.toLowerCase(), a]));
+              const filtered = list
+                .map((s) => allowedLower.get(s.trim().toLowerCase()))
+                .filter((s): s is string => typeof s === "string");
+              normalizedSubjectsByClass[cid] = [...new Set(filtered)];
+            } else {
+              normalizedSubjectsByClass[cid] = [
+                ...new Map(
+                  list
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map((s) => [s.toLowerCase(), s]),
+                ).values(),
+              ];
+            }
+          }
+          // Rebuild overall teachingSubjects union if per-class selections are present
+          const combined = new Map<string, string>();
+          for (const list of Object.values(normalizedSubjectsByClass)) {
+            for (const s of list) combined.set(s.toLowerCase(), s);
+          }
+          for (const s of normalizedTeachingSubjects ?? []) {
+            if (
+              allAllowedScheduleSubjects.size === 0 ||
+              anyMissingSchedule ||
+              allAllowedScheduleSubjects.has(s.toLowerCase())
+            ) {
+              combined.set(s.toLowerCase(), allAllowedScheduleSubjects.get(s.toLowerCase()) ?? s);
+            }
+          }
+          normalizedTeachingSubjects = [...combined.values()];
+        } else if (
+          !anyMissingSchedule &&
+          allAllowedScheduleSubjects.size > 0 &&
+          normalizedTeachingSubjects
+        ) {
+          const invalid = normalizedTeachingSubjects.filter(
+            (s) => !allAllowedScheduleSubjects.has(s.toLowerCase()),
+          );
+          if (invalid.length > 0) {
+            throw new BadRequestError(
+              `Choose subjects from your joined class schedules (${invalid.join(", ")} not found).`,
+            );
+          }
+          normalizedTeachingSubjects = normalizedTeachingSubjects.map(
+            (s) => allAllowedScheduleSubjects.get(s.toLowerCase()) ?? s,
+          );
+        }
+      }
 
       await options.prisma.$transaction(async (tx) => {
         await tx.user.update({
@@ -422,14 +624,39 @@ export function registerProfileRoutes(router: Router, ctx: AuthRouteContext): vo
             ...(normalizedTeachingSubjects !== undefined
               ? { teachingSubjects: normalizedTeachingSubjects }
               : {}),
+            ...(normalizedSubjectsByClass !== undefined
+              ? { teachingClassSubjects: normalizedSubjectsByClass as unknown as object }
+              : {}),
             ...(body.teachingPreferences?.classIds !== undefined
               ? { teachingClassIds: [...new Set(body.teachingPreferences.classIds)] }
               : {}),
             ...(body.teachingPreferences?.classesCustomized !== undefined
               ? { teachingClassesCustom: body.teachingPreferences.classesCustomized }
               : {}),
+            ...(body.studentPreferences?.includeStudyBlocks !== undefined
+              ? { studentIncludeStudyBlocks: body.studentPreferences.includeStudyBlocks }
+              : {}),
           },
         });
+
+        if (body.studentPreferences?.classPrefs) {
+          for (const cp of body.studentPreferences.classPrefs) {
+            await tx.studentSchedulePref.upsert({
+              where: { userId_classId: { userId, classId: cp.classId } },
+              create: {
+                userId,
+                classId: cp.classId,
+                batch: cp.batch,
+                electiveIds: cp.electiveIds ?? [],
+              },
+              update: {
+                batch: cp.batch,
+                ...(cp.electiveIds !== undefined ? { electiveIds: cp.electiveIds } : {}),
+                version: { increment: 1 },
+              },
+            });
+          }
+        }
 
         if (body.academic) {
           await tx.studentProfile.upsert({

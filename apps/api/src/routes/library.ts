@@ -17,7 +17,13 @@ import type { FileStorageService } from "@smartcampus/storage";
 import { requireCsrfForCookieAuth } from "../auth/csrf.js";
 import { requireCapability, type AuthenticatedRequest } from "../authz/authorize.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../lib/errors.js";
-import { getCrClassIds, getStudentClassIds } from "../lib/class-scope.js";
+import {
+  assertFileVisibleInClassScope,
+  resolveNotesClassScope,
+  type NotesClassScopeContext,
+} from "../lib/notes-scope.js";
+import { getCrClassIds } from "../lib/class-scope.js";
+import { createHash } from "node:crypto";
 import { validate, validated } from "../lib/validation.js";
 import { toFileRecordDto } from "../services/ingestion.js";
 
@@ -31,12 +37,24 @@ const idParamSchema = z.object({ id: z.string().uuid() });
 
 const listResourcesQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
+  classId: z.string().uuid().optional(),
+  cursor: z.string().trim().max(120).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
   branchId: z.string().uuid().optional(),
   semesterId: z.string().uuid().optional(),
   subjectId: z.string().uuid().optional(),
   category: z.string().trim().max(64).optional(),
   bookmarked: z.enum(["true", "false"]).optional(),
 });
+
+function parseKeysetCursor(raw: string | undefined): { createdAt: Date; id: string } | null {
+  if (!raw) return null;
+  const parts = raw.split("|");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const d = new Date(parts[0]);
+  if (Number.isNaN(d.getTime())) return null;
+  return { createdAt: d, id: parts[1] };
+}
 
 const updateResourceSchema = z.object({
   subjectId: z.string().uuid().optional(),
@@ -50,6 +68,7 @@ async function hydrateResources(
   prisma: PrismaClient,
   principal: AuthPrincipal,
   files: Awaited<ReturnType<PrismaClient["file"]["findMany"]>>,
+  classScope?: NotesClassScopeContext,
 ): Promise<LibraryResourceDto[]> {
   if (files.length === 0) return [];
 
@@ -102,6 +121,7 @@ async function hydrateResources(
     return {
       ...toFileRecordDto(f),
       classId: f.classId,
+      className: f.classId ? (classScope?.classesById.get(f.classId)?.name ?? null) : null,
       uploadedByName: canSeeUploaderIdentity
         ? (uploaderMap.get(f.uploadedById) ?? "Unknown")
         : null,
@@ -127,100 +147,90 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
       const principal = (req as AuthenticatedRequest).principal!;
       const scope = scopeFilterFor(principal, "notes.read");
       const { query } = validated<{ query: z.infer<typeof listResourcesQuerySchema> }>(req);
+      const classScope = await resolveNotesClassScope(options.prisma, principal);
 
-      const clauses: Prisma.FileWhereInput[] = [
-        { status: "accepted" },
-        scopeWhere<Prisma.FileWhereInput>(scope, {
-          owner: "uploadedById",
-          branch: "branchId",
-          subject: "subjectId",
-          nullable: ["subject"],
-        }),
-      ];
+      const clauses: Prisma.FileWhereInput[] = [{ status: "accepted" }];
 
-      if (principal.role === "student" || principal.role === "cr") {
-        // Backend pre-fills and enforces college, university, branch, semester, and class subjects.
-        let effectiveBranchIds = [...principal.branchIds];
-        let effectiveSemesterIds = [...principal.semesterIds];
+      if (principal.role !== "admin") {
+        if (query.classId !== undefined) {
+          if (!classScope.allowedClassIds.has(query.classId)) {
+            res.status(200).json(success({ resources: [], nextCursor: null }));
+            return;
+          }
+          clauses.push({ classId: query.classId });
+        } else if (classScope.allowedClassIds.size > 0) {
+          clauses.push({ classId: { in: [...classScope.allowedClassIds] } });
+        } else {
+          clauses.push(
+            scopeWhere<Prisma.FileWhereInput>(scope, {
+              owner: "uploadedById",
+              branch: "branchId",
+              subject: "subjectId",
+              nullable: ["subject"],
+            }),
+          );
+          let effectiveBranchIds = [...principal.branchIds];
+          let effectiveSemesterIds = [...principal.semesterIds];
 
-        if (effectiveBranchIds.length === 0) {
-          const profile = await options.prisma.studentProfile.findUnique({
-            where: { userId: principal.userId },
-            select: {
-              collegeId: true,
-              branchId: true,
-              universityId: true,
-            },
-          });
-          if (profile?.branchId) {
-            const validBranch = await options.prisma.branch.findFirst({
+          if (effectiveBranchIds.length === 0) {
+            const profile = await options.prisma.studentProfile.findUnique({
+              where: { userId: principal.userId },
+              select: {
+                collegeId: true,
+                branchId: true,
+                universityId: true,
+              },
+            });
+            if (profile?.branchId) {
+              const validBranch = await options.prisma.branch.findFirst({
+                where: {
+                  id: profile.branchId,
+                  collegeId: profile.collegeId,
+                  college: { universityId: profile.universityId },
+                },
+                select: { id: true },
+              });
+              if (validBranch) effectiveBranchIds = [validBranch.id];
+            }
+          }
+          if (effectiveSemesterIds.length === 0 && effectiveBranchIds.length > 0) {
+            const activeSemesters = await options.prisma.semester.findMany({
               where: {
-                id: profile.branchId,
-                collegeId: profile.collegeId,
-                college: { universityId: profile.universityId },
+                branchId: { in: effectiveBranchIds },
+                isActive: true,
               },
               select: { id: true },
             });
-            if (validBranch) effectiveBranchIds = [validBranch.id];
+            effectiveSemesterIds = activeSemesters.map((s) => s.id);
+          }
+
+          if (effectiveBranchIds.length === 0) {
+            res.status(200).json(success({ resources: [], nextCursor: null }));
+            return;
+          }
+          clauses.push({ classId: null }, { branchId: { in: effectiveBranchIds } });
+          if (principal.collegeIds.length > 0) {
+            const collegeBranches = await options.prisma.branch.findMany({
+              where: {
+                id: { in: effectiveBranchIds },
+                collegeId: { in: [...principal.collegeIds] },
+              },
+              select: { id: true },
+            });
+            clauses.push({ branchId: { in: collegeBranches.map((b) => b.id) } });
+          }
+          if (effectiveSemesterIds.length > 0) {
+            clauses.push({
+              OR: [{ semesterId: { in: effectiveSemesterIds } }, { semesterId: null }],
+            });
           }
         }
-        if (effectiveSemesterIds.length === 0 && effectiveBranchIds.length > 0) {
-          const activeSemesters = await options.prisma.semester.findMany({
-            where: {
-              branchId: { in: effectiveBranchIds },
-              isActive: true,
-            },
-            select: { id: true },
-          });
-          effectiveSemesterIds = activeSemesters.map((s) => s.id);
-        }
-
-        if (effectiveBranchIds.length === 0) {
-          res.status(200).json(success({ resources: [] }));
-          return;
-        }
-        clauses.push({ branchId: { in: effectiveBranchIds } });
-        if (principal.collegeIds.length > 0) {
-          const collegeBranches = await options.prisma.branch.findMany({
-            where: {
-              id: { in: effectiveBranchIds },
-              collegeId: { in: [...principal.collegeIds] },
-            },
-            select: { id: true },
-          });
-          clauses.push({ branchId: { in: collegeBranches.map((b) => b.id) } });
-        }
-        if (effectiveSemesterIds.length > 0) {
-          clauses.push({
-            OR: [{ semesterId: { in: effectiveSemesterIds } }, { semesterId: null }],
-          });
-        }
-        if (principal.subjectIds.length > 0) {
-          clauses.push({
-            OR: [{ subjectId: { in: [...principal.subjectIds] } }, { subjectId: null }],
-          });
-        }
       } else {
+        if (query.classId !== undefined) clauses.push({ classId: query.classId });
         if (query.branchId !== undefined) clauses.push({ branchId: query.branchId });
         if (query.semesterId !== undefined) clauses.push({ semesterId: query.semesterId });
       }
-      if (query.category === "assignment") {
-        if (principal.role === "student") {
-          const studentClassIds = await getStudentClassIds(options.prisma, principal.userId);
-          if (studentClassIds.length === 0) {
-            res.status(200).json(success({ resources: [] }));
-            return;
-          }
-          clauses.push({ classId: { in: studentClassIds } });
-        } else if (principal.role === "cr") {
-          const crClassIds = await getCrClassIds(options.prisma, principal.userId);
-          if (crClassIds.length === 0) {
-            res.status(200).json(success({ resources: [] }));
-            return;
-          }
-          clauses.push({ classId: { in: crClassIds } });
-        }
-      }
+
       if (query.subjectId !== undefined) clauses.push({ subjectId: query.subjectId });
       if (query.category !== undefined) clauses.push({ category: query.category });
       if (query.bookmarked === "true") {
@@ -249,14 +259,39 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         });
       }
 
+      const parsedCursor = parseKeysetCursor(query.cursor);
+      if (parsedCursor) {
+        clauses.push({
+          OR: [
+            { createdAt: { lt: parsedCursor.createdAt } },
+            { createdAt: parsedCursor.createdAt, id: { lt: parsedCursor.id } },
+          ],
+        });
+      }
+
+      const pageLimit = query.limit ?? 100;
       const files = await options.prisma.file.findMany({
         where: { AND: clauses },
-        orderBy: { createdAt: "desc" },
-        take: 100,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: pageLimit + 1,
       });
 
-      const resources = await hydrateResources(options.prisma, principal, files);
-      res.status(200).json(success({ resources }));
+      const hasMore = files.length > pageLimit;
+      const pageFiles = hasMore ? files.slice(0, pageLimit) : files;
+      const resources = await hydrateResources(options.prisma, principal, pageFiles, classScope);
+      const last = pageFiles[pageFiles.length - 1];
+      const nextCursor = hasMore && last ? `${last.createdAt.toISOString()}|${last.id}` : null;
+
+      const etag = `"${createHash("sha1")
+        .update(resources.map((r) => `${r.id}:${r.version}:${r.isBookmarked}`).join("|"))
+        .digest("hex")}"`;
+      res.setHeader("ETag", etag);
+      if (req.headers["if-none-match"] === etag) {
+        res.status(304).end();
+        return;
+      }
+
+      res.status(200).json(success({ resources, nextCursor }));
     },
   );
 
@@ -266,16 +301,21 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
     async (req, res) => {
       const principal = (req as AuthenticatedRequest).principal!;
       const scope = scopeFilterFor(principal, "notes.read");
+      const classScope = await resolveNotesClassScope(options.prisma, principal);
 
       const baseWhere: Prisma.FileWhereInput = {
         AND: [
           { status: "accepted" },
-          scopeWhere<Prisma.FileWhereInput>(scope, {
-            owner: "uploadedById",
-            branch: "branchId",
-            subject: "subjectId",
-            nullable: ["subject"],
-          }),
+          ...(principal.role !== "admin" && classScope.allowedClassIds.size > 0
+            ? [{ classId: { in: [...classScope.allowedClassIds] } }]
+            : [
+                scopeWhere<Prisma.FileWhereInput>(scope, {
+                  owner: "uploadedById",
+                  branch: "branchId",
+                  subject: "subjectId",
+                  nullable: ["subject"],
+                }),
+              ]),
         ],
       };
 
@@ -340,11 +380,16 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         throw new NotFoundError("Resource not found");
       }
 
-      assertCanAccess(principal, "notes.read", {
-        branchId: file.branchId,
-        subjectId: file.subjectId,
-        ownerId: file.uploadedById,
-      });
+      const classScope = await resolveNotesClassScope(options.prisma, principal);
+      assertFileVisibleInClassScope(principal, file, classScope);
+
+      if (file.classId === null) {
+        assertCanAccess(principal, "notes.read", {
+          branchId: file.branchId,
+          subjectId: file.subjectId,
+          ownerId: file.uploadedById,
+        });
+      }
 
       const versions = await options.prisma.file.findMany({
         where: {
@@ -452,11 +497,16 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         throw new NotFoundError("Resource not found");
       }
 
-      assertCanAccess(principal, "notes.read", {
-        branchId: file.branchId,
-        subjectId: file.subjectId,
-        ownerId: file.uploadedById,
-      });
+      const classScope = await resolveNotesClassScope(options.prisma, principal);
+      assertFileVisibleInClassScope(principal, file, classScope);
+
+      if (file.classId === null) {
+        assertCanAccess(principal, "notes.read", {
+          branchId: file.branchId,
+          subjectId: file.subjectId,
+          ownerId: file.uploadedById,
+        });
+      }
 
       await options.prisma.fileBookmark.upsert({
         where: { userId_fileId: { userId: principal.userId, fileId: file.id } },

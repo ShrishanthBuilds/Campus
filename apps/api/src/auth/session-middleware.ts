@@ -65,10 +65,23 @@ interface CachedSession {
 
 const SESSION_CACHE_TTL_MS = 3_000;
 const MAX_CACHE_ENTRIES = 500;
+const activeSessionCaches = new Set<Map<string, CachedSession>>();
+
+/** Immediately evict cached principal entries for a user whose role/scope changed (e.g. CR promotion). */
+export function invalidateSessionCacheForUser(userId: string): void {
+  for (const cache of activeSessionCaches) {
+    for (const [token, entry] of cache.entries()) {
+      if (entry.userId === userId) {
+        cache.delete(token);
+      }
+    }
+  }
+}
 
 export function createSessionMiddleware(options: SessionMiddlewareOptions): RequestHandler {
   const nowFn = options.now ?? (() => new Date());
   const cache = new Map<string, CachedSession>();
+  activeSessionCaches.add(cache);
   const inflight = new Map<string, Promise<CachedSession | null>>();
 
   async function resolveWithRetry(token: string, now: Date): Promise<CachedSession | null> {

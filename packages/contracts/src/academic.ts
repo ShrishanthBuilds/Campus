@@ -155,6 +155,7 @@ export interface AssignmentDto {
   readonly semesterId: string | null;
   readonly sectionId: string | null;
   readonly subjectId: string | null;
+  readonly subjectLabel?: string | null;
   readonly subjectName: string | null;
   readonly subjectCode: string | null;
   readonly dueAt: string;
@@ -164,6 +165,7 @@ export interface AssignmentDto {
   readonly createdByName: string | null;
   readonly createdByRole: string | null;
   readonly submissionCount: number;
+  readonly totalStudents?: number;
   readonly mySubmission: AssignmentSubmissionDto | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -173,10 +175,11 @@ export interface CreateAssignmentRequest {
   readonly title: string;
   readonly description?: string;
   readonly classId?: string;
-  readonly branchId: string;
+  readonly branchId?: string;
   readonly semesterId?: string;
   readonly sectionId?: string;
   readonly subjectId?: string;
+  readonly subjectLabel?: string;
   readonly dueAt: string;
   readonly maxMarks?: number;
 }

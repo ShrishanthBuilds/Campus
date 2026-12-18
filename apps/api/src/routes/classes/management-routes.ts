@@ -24,6 +24,12 @@ import {
   updateTimetableEntriesSchema,
   type ClassesRouteContext,
 } from "./shared.js";
+import { canUploadToClassInfo, resolveNotesClassScope } from "../../lib/notes-scope.js";
+import { invalidateSessionCacheForUser } from "../../auth/session-middleware.js";
+import {
+  deriveTimingsFromSchedule,
+  syncClassTeacherSubjectsOnScheduleUpdate,
+} from "../../lib/teaching-subjects.js";
 import { extractTimetableEntriesWithAi } from "../../services/timetable-ai.js";
 
 export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteContext): void {
@@ -177,6 +183,29 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
     },
   );
 
+  router.get(
+    "/classes/:classId/capabilities",
+    requireAuth(),
+    attachPrincipal,
+    validate({ params: classParamSchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      const { params } = validated<{ params: z.infer<typeof classParamSchema> }>(req);
+      const scope = await resolveNotesClassScope(options.prisma, principal);
+      const clsInfo = scope.classesById.get(params.classId);
+      if (!clsInfo) {
+        throw new NotFoundError("Class not found");
+      }
+      res.status(200).json(
+        success({
+          classId: clsInfo.id,
+          canUpload: canUploadToClassInfo(principal, clsInfo),
+          whoCanPostResources: clsInfo.whoCanPostResources,
+        }),
+      );
+    },
+  );
+
   router.patch(
     "/classes/:classId",
     requireAuth(),
@@ -203,6 +232,57 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
         principal.role === "cr" &&
         cls.crId === principal.userId &&
         (cls.whoCanEditInfo === "teachers_cr" || cls.whoCanEditInfo === "everyone");
+
+      if (body.scope === "personal" && body.name !== undefined) {
+        let isMember = teacherAuthorized || cls.crId === principal.userId;
+        if (!isMember) {
+          const membership = await options.prisma.classMembership.findUnique({
+            where: { classId_studentId: { classId: cls.id, studentId: principal.userId } },
+            select: { status: true },
+          });
+          isMember = membership?.status === "active" || membership?.status === "approved";
+        }
+        if (!isMember) {
+          throw new ForbiddenError("You must be a member of this class to rename it.");
+        }
+        const trimmedName = body.name.trim();
+        if (trimmedName === cls.name.trim()) {
+          await options.prisma.userClassAlias.deleteMany({
+            where: { userId: principal.userId, classId: cls.id },
+          });
+          res.status(200).json(
+            success({
+              id: cls.id,
+              name: cls.name,
+              originalName: cls.name,
+              personalAlias: null,
+              scope: "personal",
+            }),
+          );
+          return;
+        }
+        await options.prisma.userClassAlias.upsert({
+          where: { userId_classId: { userId: principal.userId, classId: cls.id } },
+          create: {
+            userId: principal.userId,
+            classId: cls.id,
+            customName: trimmedName,
+          },
+          update: {
+            customName: trimmedName,
+          },
+        });
+        res.status(200).json(
+          success({
+            id: cls.id,
+            name: trimmedName,
+            originalName: cls.name,
+            personalAlias: trimmedName,
+            scope: "personal",
+          }),
+        );
+        return;
+      }
 
       let studentCanEditInfo = false;
       if (!teacherAuthorized && !crCanEditInfo && cls.whoCanEditInfo === "everyone") {
@@ -438,6 +518,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           aiExtracted.entries.length > 0
             ? aiExtracted.entries
             : parseClassTimetableText(extractedText);
+        const timings = deriveTimingsFromSchedule(entries, extractedText);
 
         const now = new Date();
         if (previewOnly) {
@@ -448,6 +529,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
               sourceName: uploaded.originalname,
               updatedAt: now.toISOString(),
               entries,
+              timings,
               aiPowered: aiExtracted.aiPowered,
               previewOnly: true,
             }),
@@ -459,10 +541,12 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           where: { id: cls.id },
           data: {
             timetableJson: entries as unknown as object,
+            timetableTimings: timings as unknown as object,
             timetableSourceName: uploaded.originalname,
             timetableUpdatedAt: now,
           },
         });
+        await syncClassTeacherSubjectsOnScheduleUpdate(options.prisma, cls.id, entries);
 
         progress.sendResult(
           200,
@@ -471,6 +555,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
             sourceName: updated.timetableSourceName,
             updatedAt: now.toISOString(),
             entries,
+            timings,
             aiPowered: aiExtracted.aiPowered,
             previewOnly: false,
           }),
@@ -523,14 +608,19 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           ? body.sourceName
           : (cls.timetableSourceName ?? "Manual Edit");
 
+      const timings =
+        body.timings !== undefined ? body.timings : deriveTimingsFromSchedule(normalized);
+
       await options.prisma.classRoom.update({
         where: { id: cls.id },
         data: {
           timetableJson: normalized as unknown as object,
+          ...(timings.length > 0 ? { timetableTimings: timings as unknown as object } : {}),
           timetableSourceName: sourceName,
           timetableUpdatedAt: now,
         },
       });
+      await syncClassTeacherSubjectsOnScheduleUpdate(options.prisma, cls.id, normalized);
 
       res.status(200).json(
         success({
@@ -538,6 +628,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           sourceName,
           updatedAt: now.toISOString(),
           entries: normalized,
+          timings,
         }),
       );
     },
@@ -638,6 +729,8 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
         }
       });
 
+      if (cls.crId) invalidateSessionCacheForUser(cls.crId);
+      if (body.crId) invalidateSessionCacheForUser(body.crId);
       res.status(200).json(success({ classId: cls.id, crId: body.crId }));
     },
   );
