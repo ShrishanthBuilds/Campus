@@ -26,7 +26,7 @@ services:
     runtime: node
     plan: free
     buildCommand: npm ci && npm run build:solution
-    startCommand: npx prisma migrate deploy --schema packages/database/prisma/schema.prisma && npm run start --workspace @smartcampus/api
+    startCommand: npm run db:migrate --workspace @smartcampus/database && npm run start --workspace @smartcampus/api
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
