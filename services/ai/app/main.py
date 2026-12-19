@@ -144,6 +144,22 @@ def get_ai_adapter(runtime: RuntimeProviderConfig | None = None) -> AiProviderAd
     return UnconfiguredAiProviderAdapter()
 
 
+@app.get("/", tags=["ops"])
+@app.head("/", include_in_schema=False)
+async def root() -> dict[str, object]:
+    """Return service metadata and links instead of 404 when visited in a browser."""
+    uptime = int(time.monotonic() - _started_at)
+    return {
+        "status": "ok",
+        "service": SERVICE_NAME,
+        "version": VERSION,
+        "uptime_seconds": uptime,
+        "health": "/health",
+        "docs": "/docs",
+        "openapi": "/openapi.json",
+    }
+
+
 @app.get("/health", response_model=HealthPayload, tags=["ops"])
 async def health() -> HealthPayload:
     """Return the service health payload."""

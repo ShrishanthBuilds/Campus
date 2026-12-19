@@ -32,6 +32,23 @@ export function createHealthRouter(options: HealthRouterOptions): Router {
     ...(options.capabilities ? { capabilities: options.capabilities } : {}),
   });
 
+  router.get("/", (_req, res) => {
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.status(200).json({
+      ...buildBasePayload(),
+      ok: true,
+      health: "/health",
+      ready: "/health/ready",
+      docs: "/docs",
+      openapi: "/openapi.json",
+    });
+  });
+
+  router.head("/", (_req, res) => {
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.status(200).end();
+  });
+
   router.get("/health", (_req, res) => {
     // Allow file:// launcher (loading.html) to probe liveness without CORP blocking
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
