@@ -563,7 +563,8 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                     borderLeftWidth: "4px",
                     borderLeftStyle: "solid",
                     borderLeftColor: branch.accent,
-                    background: isSelected ? "rgba(15, 23, 42, 0.9)" : "rgba(15, 23, 42, 0.62)",
+                    background: isSelected ? "rgba(15, 23, 42, 0.94)" : "rgba(15, 23, 42, 0.78)",
+                    color: "#f8fafc",
                     boxShadow: isSelected ? `0 0 18px ${branch.glowRgba}` : undefined,
                     transition:
                       "border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease",
@@ -585,11 +586,11 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                           {branch.title}
                         </strong>
                         <span
-                          className="muted"
                           style={{
                             fontSize: "0.73rem",
                             display: "block",
                             lineHeight: 1.25,
+                            color: "#cbd5e1",
                           }}
                         >
                           {branch.beginnerHint}
@@ -631,6 +632,7 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                       ? activeBranch.accent
                       : "var(--border)",
                 background: "rgba(10, 20, 34, 0.92)",
+                color: "#f8fafc",
               }}
             >
               {phase === "idle" ? (
@@ -641,7 +643,7 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                   <h2 style={{ margin: 0, fontSize: "0.98rem", color: "#f8fafc" }}>
                     Choose Any Feature Node
                   </h2>
-                  <p className="muted" style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4 }}>
+                  <p style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4, color: "#cbd5e1" }}>
                     Press any of the 6 topics in the middle column. The light beam will travel to
                     that topic and pause until you click to continue here.
                   </p>
@@ -674,7 +676,7 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                   <h2 style={{ margin: 0, fontSize: "0.96rem", color: "#f8fafc" }}>
                     {activeBranch.title}
                   </h2>
-                  <p className="muted" style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4 }}>
+                  <p style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4, color: "#cbd5e1" }}>
                     {activeBranch.summary}
                   </p>
                   <div
@@ -724,7 +726,7 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                   <h2 style={{ margin: 0, fontSize: "0.98rem", color: "#f8fafc" }}>
                     {activeBranch.goalTitle}
                   </h2>
-                  <p className="muted" style={{ margin: 0, fontSize: "0.77rem", lineHeight: 1.38 }}>
+                  <p style={{ margin: 0, fontSize: "0.77rem", lineHeight: 1.38, color: "#cbd5e1" }}>
                     {activeBranch.goalDescription}
                   </p>
 
