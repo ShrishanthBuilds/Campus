@@ -133,6 +133,42 @@ html[data-theme="light"] .sc-role-hero__line {
   text-shadow: 0 2px 12px rgba(20, 8, 12, 0.5);
 }
 
+html[data-theme="light"] .sc-explore-canvas {
+  border: 1px solid rgba(176, 158, 132, 0.36);
+  background:
+    radial-gradient(circle at 18% 50%, rgba(164, 110, 62, 0.08), transparent 44%),
+    radial-gradient(circle at 86% 50%, rgba(56, 120, 170, 0.06), transparent 44%),
+    #f4ede2;
+}
+
+html[data-theme="light"] .sc-explore-node {
+  background: #fdfbf8;
+  color: #1a2d42;
+}
+
+html[data-theme="light"] .sc-explore-node.is-selected {
+  background: #ffffff;
+}
+
+html[data-theme="light"] .sc-explore-goal {
+  background: #fdfbf8;
+  color: #1a2d42;
+  box-shadow: var(--shadow-1);
+}
+
+html[data-theme="light"] .sc-explore-title {
+  color: #1a2d42;
+}
+
+html[data-theme="light"] .sc-explore-desc {
+  color: #525866;
+}
+
+html[data-theme="light"] .sc-explore-pause-box {
+  background: rgba(176, 158, 132, 0.12);
+  color: #1a2d42;
+}
+
 html[data-theme="light"] .sc-role-hero__note-card {
   background: #faf7f2;
   border: 1px solid rgba(176, 158, 132, 0.38);

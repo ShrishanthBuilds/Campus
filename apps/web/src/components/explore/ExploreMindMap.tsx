@@ -358,13 +358,11 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
 
       {/* Main Window-Fit Interactive Diagram Canvas */}
       <div
+        className="sc-explore-canvas"
         style={{
           position: "relative",
           flex: 1,
           borderRadius: "14px",
-          border: "1px solid var(--border)",
-          background:
-            "radial-gradient(circle at 18% 50%, rgba(45, 212, 191, 0.08), transparent 44%), radial-gradient(circle at 86% 50%, rgba(56, 189, 248, 0.08), transparent 44%), rgba(8, 15, 26, 0.62)",
           padding: "12px 14px",
           overflow: "hidden",
           display: "flex",
@@ -548,7 +546,7 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                   data-branch-id={branch.id}
                   aria-pressed={isSelected}
                   onClick={() => handleSelectFeatureNode(branch.id, idx)}
-                  className="list-item text-left w-full cursor-pointer"
+                  className={`list-item text-left w-full cursor-pointer sc-explore-node ${isSelected ? "is-selected" : ""}`}
                   style={{
                     padding: "8px 11px",
                     borderTopWidth: "1px",
@@ -563,8 +561,6 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                     borderLeftWidth: "4px",
                     borderLeftStyle: "solid",
                     borderLeftColor: branch.accent,
-                    background: isSelected ? "rgba(15, 23, 42, 0.94)" : "rgba(15, 23, 42, 0.78)",
-                    color: "#f8fafc",
                     boxShadow: isSelected ? `0 0 18px ${branch.glowRgba}` : undefined,
                     transition:
                       "border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease",
@@ -582,15 +578,15 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                     <div className="row" style={{ alignItems: "center", gap: "8px", minWidth: 0 }}>
                       <span style={{ color: branch.accent }}>{renderBranchIcon(branch.id)}</span>
                       <div style={{ minWidth: 0 }}>
-                        <strong style={{ fontSize: "0.86rem", display: "block" }}>
+                        <strong className="sc-explore-title" style={{ fontSize: "0.86rem", display: "block" }}>
                           {branch.title}
                         </strong>
                         <span
+                          className="sc-explore-desc"
                           style={{
                             fontSize: "0.73rem",
                             display: "block",
                             lineHeight: 1.25,
-                            color: "#cbd5e1",
                           }}
                         >
                           {branch.beginnerHint}
@@ -621,7 +617,7 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
               role="region"
               aria-live="polite"
               aria-label="Destination Goal"
-              className={`card stack ${arrivedAtGoal ? "sc-goal-illuminated" : ""}`}
+              className={`card stack sc-explore-goal ${arrivedAtGoal ? "sc-goal-illuminated" : ""}`}
               style={{
                 padding: "13px 14px",
                 gap: "8px",
@@ -631,8 +627,6 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                     : phase === "at_feature"
                       ? activeBranch.accent
                       : "var(--border)",
-                background: "rgba(10, 20, 34, 0.92)",
-                color: "#f8fafc",
               }}
             >
               {phase === "idle" ? (
@@ -640,10 +634,10 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                   <span className="badge" style={{ width: "fit-content", fontSize: "0.66rem" }}>
                     STEP-BY-STEP GUIDE
                   </span>
-                  <h2 style={{ margin: 0, fontSize: "0.98rem", color: "#f8fafc" }}>
+                  <h2 className="sc-explore-title" style={{ margin: 0, fontSize: "0.98rem" }}>
                     Choose Any Feature Node
                   </h2>
-                  <p style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4, color: "#cbd5e1" }}>
+                  <p className="sc-explore-desc" style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4 }}>
                     Press any of the 6 topics in the middle column. The light beam will travel to
                     that topic and pause until you click to continue here.
                   </p>
@@ -673,17 +667,17 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                       NEXT STEP (CLICK TO CONTINUE)
                     </span>
                   </div>
-                  <h2 style={{ margin: 0, fontSize: "0.96rem", color: "#f8fafc" }}>
+                  <h2 className="sc-explore-title" style={{ margin: 0, fontSize: "0.96rem" }}>
                     {activeBranch.title}
                   </h2>
-                  <p style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4, color: "#cbd5e1" }}>
+                  <p className="sc-explore-desc" style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.4 }}>
                     {activeBranch.summary}
                   </p>
                   <div
+                    className="sc-explore-pause-box"
                     style={{
                       padding: "8px 10px",
                       borderRadius: "8px",
-                      background: "rgba(255,255,255,0.04)",
                       border: `1px dashed ${activeBranch.accent}`,
                       fontSize: "0.75rem",
                     }}
@@ -723,10 +717,10 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                     </span>
                   </div>
 
-                  <h2 style={{ margin: 0, fontSize: "0.98rem", color: "#f8fafc" }}>
+                  <h2 className="sc-explore-title" style={{ margin: 0, fontSize: "0.98rem" }}>
                     {activeBranch.goalTitle}
                   </h2>
-                  <p style={{ margin: 0, fontSize: "0.77rem", lineHeight: 1.38, color: "#cbd5e1" }}>
+                  <p className="sc-explore-desc" style={{ margin: 0, fontSize: "0.77rem", lineHeight: 1.38 }}>
                     {activeBranch.goalDescription}
                   </p>
 

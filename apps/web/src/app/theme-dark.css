@@ -125,6 +125,41 @@ html[data-theme="dark"] .sc-bar-track {
   background: rgba(255, 255, 255, 0.1);
 }
 
+html[data-theme="dark"] .sc-explore-canvas {
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 18% 50%, rgba(45, 212, 191, 0.08), transparent 44%),
+    radial-gradient(circle at 86% 50%, rgba(56, 189, 248, 0.08), transparent 44%),
+    rgba(8, 15, 26, 0.62);
+}
+
+html[data-theme="dark"] .sc-explore-node {
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .sc-explore-node.is-selected {
+  background: rgba(15, 23, 42, 0.94);
+}
+
+html[data-theme="dark"] .sc-explore-goal {
+  background: rgba(10, 20, 34, 0.92);
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .sc-explore-title {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .sc-explore-desc {
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .sc-explore-pause-box {
+  background: rgba(255, 255, 255, 0.04);
+  color: #f8fafc;
+}
+
 html[data-theme="dark"] .sc-choice-card {
   background: rgba(17, 23, 21, 0.92);
   border-color: #2b3833;
