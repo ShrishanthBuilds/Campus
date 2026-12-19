@@ -53,7 +53,11 @@ const nextConfig: NextConfig = {
       { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
       { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
     ];
-    if (process.env.RENDER === "true" || process.env.ENABLE_HSTS === "true") {
+    if (
+      process.env.RENDER === "true" ||
+      process.env.NETLIFY === "true" ||
+      process.env.ENABLE_HSTS === "true"
+    ) {
       baseHeaders.push({
         key: "Strict-Transport-Security",
         value: "max-age=31536000; includeSubDomains",

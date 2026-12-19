@@ -1,39 +1,48 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { LoadingScreen } from "../components/LoadingScreen";
 import { RoleHeroBanner } from "../components/RoleHeroBanner";
 import { fetchCurrentUser } from "../lib/api";
+import { queryKeys } from "../lib/query-client";
 
 export default function HomePage() {
   const router = useRouter();
-  const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const authQuery = useQuery({
+    queryKey: queryKeys.authMe,
+    queryFn: async (): Promise<AuthenticatedUser | null> => {
+      const res = await fetchCurrentUser();
+      if (res.ok) return res.data.user;
+      if (res.error.code === "UNAUTHORIZED") return null;
+      throw new Error(res.error.message);
+    },
+    staleTime: 6_000,
+    retry: false,
+  });
+
+  const user = authQuery.data ?? null;
+  const loading = authQuery.isPending;
 
   useEffect(() => {
-    let active = true;
-    async function loadHome() {
-      const result = await fetchCurrentUser();
-      if (!active) return;
-      const nextUser = result.ok ? result.data.user : null;
-      setUser(nextUser);
-      setLoading(false);
-      if (nextUser === null) {
-        router.replace("/explore");
-      }
+    if (!loading && user === null) {
+      router.replace("/explore");
     }
-    void loadHome();
-    const onRoleSync = () => void loadHome();
+  }, [loading, user, router]);
+
+  useEffect(() => {
+    const onRoleSync = () => {
+      void authQuery.refetch();
+    };
     window.addEventListener("sc-role-synced", onRoleSync);
     window.addEventListener("sc-auth-changed", onRoleSync);
     return () => {
-      active = false;
       window.removeEventListener("sc-role-synced", onRoleSync);
       window.removeEventListener("sc-auth-changed", onRoleSync);
     };
-  }, [router]);
+  }, [authQuery]);
 
   if (loading || user === null) {
     return <LoadingScreen />;
