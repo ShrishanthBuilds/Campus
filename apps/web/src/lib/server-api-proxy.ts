@@ -39,46 +39,96 @@ export type ServerApiResolution =
   | { readonly ok: true; readonly baseUrl: string }
   | { readonly ok: false; readonly code: "API_NOT_CONFIGURED"; readonly message: string };
 
-export function resolveServerApiBase(incomingHost?: string | null): ServerApiResolution {
-  const candidates = [
+export type ServerApiPoolResolution =
+  | { readonly ok: true; readonly baseUrls: readonly string[] }
+  | { readonly ok: false; readonly code: "API_NOT_CONFIGURED"; readonly message: string };
+
+function pushUniqueUrl(
+  target: string[],
+  seen: Set<string>,
+  raw: string | undefined,
+  incomingHost: string | null | undefined,
+  isLocalIncoming: boolean,
+): void {
+  if (!raw) return;
+  const normalized = normalizeUpstreamUrl(raw.trim());
+  if (!normalized) return;
+  try {
+    const parsed = new URL(normalized);
+    if (!isLocalIncoming && incomingHost && isLoopbackHostname(parsed.hostname)) {
+      // Ignore localhost fallback baked into production bundles when serving remote traffic.
+      return;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      target.push(normalized);
+    }
+  } catch {
+    // Ignore malformed URL entries cleanly.
+  }
+}
+
+export function resolveServerApiBases(incomingHost?: string | null): ServerApiPoolResolution {
+  const isLocalIncoming = isLoopbackHostname(incomingHost);
+  const resolved: string[] = [];
+  const seen = new Set<string>();
+
+  const primaryCandidates = [
+    readRuntimeEnv("API_CORE_URL"),
     readRuntimeEnv("API_INTERNAL_URL"),
     readRuntimeEnv("API_BASE_URL"),
     readRuntimeEnv("BACKEND_URL"),
     readRuntimeEnv("SMARTCAMPUS_API_URL"),
     readRuntimeEnv("NEXT_PUBLIC_API_BASE_URL"),
   ];
+  for (const raw of primaryCandidates) {
+    pushUniqueUrl(resolved, seen, raw, incomingHost, isLocalIncoming);
+  }
 
-  const isLocalIncoming = isLoopbackHostname(incomingHost);
-
-  for (const raw of candidates) {
-    if (!raw) continue;
-    const normalized = normalizeUpstreamUrl(raw);
-    if (!normalized) continue;
-    try {
-      const parsed = new URL(normalized);
-      if (!isLocalIncoming && incomingHost && isLoopbackHostname(parsed.hostname)) {
-        // Ignore localhost fallback baked into production bundles when serving remote traffic.
-        continue;
-      }
-      return { ok: true, baseUrl: normalized };
-    } catch {
-      continue;
+  const fallbackRaw = readRuntimeEnv("API_FALLBACK_URLS");
+  if (fallbackRaw) {
+    for (const part of fallbackRaw.split(",")) {
+      pushUniqueUrl(resolved, seen, part, incomingHost, isLocalIncoming);
     }
+  }
+
+  if (resolved.length > 0) {
+    return { ok: true, baseUrls: resolved };
   }
 
   const isRemoteProduction =
     readRuntimeEnv("NODE_ENV") === "production" && Boolean(incomingHost) && !isLocalIncoming;
 
-  if (isRemoteProduction || (readRuntimeEnv("RENDER") && !isLocalIncoming)) {
+  if (
+    isRemoteProduction ||
+    ((readRuntimeEnv("RENDER") || readRuntimeEnv("NETLIFY")) && !isLocalIncoming)
+  ) {
     return {
       ok: false,
       code: "API_NOT_CONFIGURED",
       message:
-        "SmartCampus API URL is not configured on the web server. Set API_INTERNAL_URL (or NEXT_PUBLIC_API_BASE_URL) in the Render dashboard.",
+        "SmartCampus API URL is not configured on the web server. Set API_CORE_URL or API_INTERNAL_URL (plus optional API_FALLBACK_URLS) in your Netlify or Render dashboard.",
     };
   }
 
-  return { ok: true, baseUrl: DEFAULT_LOCAL_API_BASE };
+  return { ok: true, baseUrls: [DEFAULT_LOCAL_API_BASE] };
+}
+
+export function resolveServerApiBase(incomingHost?: string | null): ServerApiResolution {
+  const pool = resolveServerApiBases(incomingHost);
+  if (!pool.ok) return pool;
+  return { ok: true, baseUrl: pool.baseUrls[0]! };
+}
+
+export function resolveAiServiceBase(incomingHost?: string | null): string | null {
+  const isLocalIncoming = isLoopbackHostname(incomingHost);
+  const candidates = [readRuntimeEnv("AI_SERVICE_INTERNAL_URL"), readRuntimeEnv("AI_SERVICE_URL")];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of candidates) {
+    pushUniqueUrl(out, seen, raw, incomingHost, isLocalIncoming);
+  }
+  return out[0] ?? null;
 }
 
 function buildForwardHeaders(request: Request): Headers {
@@ -156,21 +206,21 @@ export async function proxyApiRequest(
   options?: { readonly timeoutMs?: number },
 ): Promise<Response> {
   const incomingHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  const resolved = resolveServerApiBase(incomingHost);
-  if (!resolved.ok) {
+  const pool = resolveServerApiBases(incomingHost);
+  if (!pool.ok) {
     return NextResponse.json(
       {
         ok: false,
         error: {
-          code: resolved.code,
-          message: resolved.message,
+          code: pool.code,
+          message: pool.message,
         },
       },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
 
-  const targetUrl = `${resolved.baseUrl}${upstreamPathWithQuery.startsWith("/") ? "" : "/"}${upstreamPathWithQuery}`;
+  const normalizedPath = `${upstreamPathWithQuery.startsWith("/") ? "" : "/"}${upstreamPathWithQuery}`;
   const method = request.method.toUpperCase();
   const headers = buildForwardHeaders(request);
   const isSseStream =
@@ -190,8 +240,9 @@ export async function proxyApiRequest(
   if (isSmallJsonBody) {
     bufferedBody = await request.arrayBuffer();
   }
+  const canRetryBody = !hasBody || bufferedBody !== undefined;
 
-  const attemptFetch = async (): Promise<Response> => {
+  const attemptFetch = async (baseUrl: string): Promise<Response> => {
     const fetchInit: RequestInit & { duplex?: "half" } = {
       method,
       headers,
@@ -205,53 +256,69 @@ export async function proxyApiRequest(
       fetchInit.body = request.body;
       fetchInit.duplex = "half";
     }
-    return fetch(targetUrl, fetchInit);
+    return fetch(`${baseUrl}${normalizedPath}`, fetchInit);
   };
 
-  try {
-    let upstream = await attemptFetch();
+  let lastUpstream: Response | null = null;
+  for (let i = 0; i < pool.baseUrls.length; i++) {
+    const baseUrl = pool.baseUrls[i]!;
+    const hasFallback = i + 1 < pool.baseUrls.length && canRetryBody;
+    try {
+      let upstream = await attemptFetch(baseUrl);
+      const isTransientGateway =
+        (upstream.status === 502 || upstream.status === 503) &&
+        !(upstream.headers.get("content-type") ?? "").includes("application/json");
 
-    // Retry once on transient gateway errors (e.g. Render cold start) when body can be replayed.
-    const canRetryBody = !hasBody || bufferedBody !== undefined;
-    const isTransientGateway =
-      (upstream.status === 502 || upstream.status === 503) &&
-      !(upstream.headers.get("content-type") ?? "").includes("application/json");
-    if (isTransientGateway && canRetryBody) {
-      await new Promise((r) => setTimeout(r, 1500));
-      upstream = await attemptFetch();
-    }
+      if (isTransientGateway && hasFallback) {
+        lastUpstream = upstream;
+        continue;
+      }
+      if (isTransientGateway && canRetryBody) {
+        await new Promise((r) => setTimeout(r, 1500));
+        upstream = await attemptFetch(baseUrl);
+      }
 
-    if (
-      upstream.status >= 500 &&
-      !(upstream.headers.get("content-type") ?? "").includes("application/json")
-    ) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: {
-            code: "UPSTREAM_UNAVAILABLE",
-            message:
-              "SmartCampus API is currently waking up or unreachable. Please try again in a few seconds.",
+      if (
+        upstream.status >= 500 &&
+        !(upstream.headers.get("content-type") ?? "").includes("application/json")
+      ) {
+        if (hasFallback) {
+          lastUpstream = upstream;
+          continue;
+        }
+        return NextResponse.json(
+          {
+            ok: false,
+            error: {
+              code: "UPSTREAM_UNAVAILABLE",
+              message:
+                "SmartCampus API is currently waking up or unreachable. Please try again in a few seconds.",
+            },
           },
-        },
-        { status: 502, headers: { "Cache-Control": "no-store" } },
-      );
-    }
+          { status: 502, headers: { "Cache-Control": "no-store" } },
+        );
+      }
 
-    return new NextResponse(upstream.body, {
-      status: upstream.status,
-      headers: copyUpstreamHeaders(upstream),
-    });
-  } catch {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: {
-          code: "UPSTREAM_UNAVAILABLE",
-          message: "SmartCampus API is currently unreachable. Please try again.",
-        },
-      },
-      { status: 502, headers: { "Cache-Control": "no-store" } },
-    );
+      return new NextResponse(upstream.body, {
+        status: upstream.status,
+        headers: copyUpstreamHeaders(upstream),
+      });
+    } catch {
+      if (hasFallback) {
+        continue;
+      }
+    }
   }
+
+  void lastUpstream;
+  return NextResponse.json(
+    {
+      ok: false,
+      error: {
+        code: "UPSTREAM_UNAVAILABLE",
+        message: "SmartCampus API is currently unreachable. Please try again.",
+      },
+    },
+    { status: 502, headers: { "Cache-Control": "no-store" } },
+  );
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveServerApiBase } from "./server-api-proxy";
+import { resolveServerApiBase, resolveServerApiBases } from "./server-api-proxy";
 
 describe("resolveServerApiBase", () => {
   afterEach(() => {
@@ -52,6 +52,25 @@ describe("resolveServerApiBase", () => {
     expect(resolveServerApiBase("smartcampus-web-c25i.onrender.com")).toEqual({
       ok: true,
       baseUrl: "https://smartcampus-api-demo.onrender.com",
+    });
+  });
+
+  it("builds a deduplicated multi-backend failover pool from API_CORE_URL and API_FALLBACK_URLS", () => {
+    vi.stubEnv("API_CORE_URL", "https://api-primary.onrender.com/");
+    vi.stubEnv(
+      "API_FALLBACK_URLS",
+      "https://api-backup-1.onrender.com, http://localhost:4010, https://api-primary.onrender.com, https://api-backup-2.onrender.com/",
+    );
+    vi.stubEnv("NETLIFY", "true");
+    vi.stubEnv("NODE_ENV", "production");
+
+    expect(resolveServerApiBases("campus-book.netlify.app")).toEqual({
+      ok: true,
+      baseUrls: [
+        "https://api-primary.onrender.com",
+        "https://api-backup-1.onrender.com",
+        "https://api-backup-2.onrender.com",
+      ],
     });
   });
 });
