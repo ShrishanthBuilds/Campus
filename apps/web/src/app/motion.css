@@ -602,6 +602,8 @@ html[data-motion="reduce"] .sc-poster-dots {
 }
 
 html[data-motion="reduce"] .sc-spinner,
+html[data-motion="reduce"] .sc-orbit-ring,
+html[data-motion="reduce"] .sc-load-beam,
 html[data-motion="reduce"] .sc-skeleton {
   animation-duration: revert !important;
   animation-iteration-count: infinite !important;
@@ -621,6 +623,8 @@ html[data-motion="reduce"] .sc-reveal {
     scroll-behavior: auto !important;
   }
   .sc-spinner,
+  .sc-orbit-ring,
+  .sc-load-beam,
   .sc-skeleton {
     animation-duration: revert !important;
     animation-iteration-count: infinite !important;
