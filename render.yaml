@@ -25,7 +25,7 @@ services:
     name: smartcampus-api
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build:solution
+    buildCommand: npm ci --include=dev && npm run build:solution
     startCommand: npm run db:migrate --workspace @smartcampus/database && npm run start --workspace @smartcampus/api
     healthCheckPath: /health
     envVars:
