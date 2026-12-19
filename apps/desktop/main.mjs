@@ -6,7 +6,7 @@ import { app, BrowserWindow, Menu, nativeTheme, shell } from "electron";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const WEB_URL = process.env.SMARTCAMPUS_WEB_URL || "http://localhost:3010";
+const WEB_URL = process.env.SMARTCAMPUS_WEB_URL || "https://campusarc.netlify.app";
 const ALLOWED_ORIGIN = new URL(WEB_URL).origin;
 
 let mainWindow = null;

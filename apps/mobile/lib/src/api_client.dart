@@ -24,7 +24,7 @@ class SmartCampusApiClient {
   })  : baseUrl = baseUrl ??
             const String.fromEnvironment(
               'API_BASE_URL',
-              defaultValue: 'http://10.0.2.2:4010',
+              defaultValue: 'https://smartcampus-api-t1m6.onrender.com',
             ),
         tokenStorage = tokenStorage ?? SecureTokenStorage(),
         _http = httpClient ?? http.Client();
