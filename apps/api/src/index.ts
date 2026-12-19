@@ -5,7 +5,11 @@ import {
   loadSmtpConfig,
   loadWhatsAppSessionMasterKey,
 } from "@smartcampus/config";
-import { createDatabaseClientFromEnv, loadDatabaseEnv } from "@smartcampus/database";
+import {
+  createDatabaseClientFromEnv,
+  loadDatabaseEnv,
+  seedReferenceData,
+} from "@smartcampus/database";
 import { HttpAiServiceAdapter, MagicByteValidationAdapter } from "@smartcampus/ingest";
 import {
   createFetchS3ClientPort,
@@ -58,7 +62,7 @@ import { MetaWhatsAppOutboundAdapter } from "./services/whatsapp-bot.js";
 const SERVICE_NAME = "api";
 const VERSION = "0.1.0";
 
-function main(): void {
+async function main(): Promise<void> {
   loadDatabaseEnv();
   // The whole configuration is read and validated once, here. Nothing else
   // in the process touches `process.env` (AGENTS.md §9).
@@ -66,6 +70,11 @@ function main(): void {
   const authSecrets = loadAuthSecrets();
   const logger = createLogger(SERVICE_NAME, config.logLevel);
   const prisma = createDatabaseClientFromEnv();
+  await seedReferenceData(prisma).catch((err: unknown) => {
+    logger.warn("reference seed failed on startup", {
+      reason: err instanceof Error ? err.message : "unknown error",
+    });
+  });
 
   const oauthAdapter =
     authSecrets.googleClientId !== undefined && authSecrets.googleClientSecret !== undefined
@@ -403,9 +412,7 @@ function main(): void {
   });
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error: unknown) => {
   // Never echo configuration values — only the failure itself.
   console.error(
     JSON.stringify({
@@ -416,4 +423,4 @@ try {
     }),
   );
   process.exit(1);
-}
+});

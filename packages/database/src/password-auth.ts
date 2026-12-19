@@ -10,6 +10,7 @@ import {
   hashOpaqueToken,
   revokeAllUserSessions,
 } from "./auth-queries.js";
+import { seedRoles } from "./seed.js";
 
 export type PasswordAuthErrorReason =
   | "google_account_exists"
@@ -91,10 +92,17 @@ export async function registerWithPassword(
   }
 
   const targetRoleName = input.role === "teacher" ? "teacher" : "student";
-  const targetRole = await prisma.role.findUniqueOrThrow({
+  let targetRole = await prisma.role.findUnique({
     where: { name: targetRoleName },
     select: { id: true },
   });
+  if (targetRole === null) {
+    await seedRoles(prisma);
+    targetRole = await prisma.role.findUniqueOrThrow({
+      where: { name: targetRoleName },
+      select: { id: true },
+    });
+  }
 
   const passwordHash = await hashPassword(input.password);
   const created = await prisma.user.create({
