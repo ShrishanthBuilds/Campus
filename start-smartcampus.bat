@@ -216,7 +216,7 @@ if "%WEB_NEEDS_START%"=="0" (
 )
 echo [6/6] Starting Next.js Web App on localhost:3010... >> "%LOG_FILE%"
 if exist "apps\web\.next\BUILD_ID" copy /Y "apps\web\.next\BUILD_ID" "var\logs\web.build_id" >nul 2>&1
-powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList '%~dp0node_modules\next\dist\bin\next','start','-p','3010' -WorkingDirectory '%~dp0apps\web' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\web.log' -RedirectStandardError '%~dp0var\logs\web.err.log'"
+powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList '..\..\node_modules\next\dist\bin\next','start','-p','3010' -WorkingDirectory '%~dp0apps\web' -WindowStyle Hidden -RedirectStandardOutput '%~dp0var\logs\web.log' -RedirectStandardError '%~dp0var\logs\web.err.log'"
 
 :wait_health
 powershell -NoProfile -Command "for ($i=0; $i -lt 90; $i++) { $coreOk=$false; try { $b=Invoke-WebRequest 'http://127.0.0.1:4010/health' -UseBasicParsing -TimeoutSec 1; $c=Invoke-WebRequest 'http://127.0.0.1:3010/api/version' -UseBasicParsing -TimeoutSec 1; if ($b.StatusCode -eq 200 -and $c.StatusCode -eq 200) { $coreOk=$true } } catch {}; if ($coreOk) { $aiUp=$false; try { $a=Invoke-WebRequest 'http://127.0.0.1:8010/health' -UseBasicParsing -TimeoutSec 1; if ($a.StatusCode -eq 200) { $aiUp=$true } } catch {}; Add-Content '%LOG_FILE%' $(if($aiUp){'ALL_SERVICES_HEALTHY'}else{'CORE_SERVICES_HEALTHY - AI warming'}); exit 0 }; Start-Sleep -Milliseconds 300 }; Add-Content '%LOG_FILE%' 'TIMEOUT_WAITING_FOR_HEALTH'; exit 1" >nul 2>&1

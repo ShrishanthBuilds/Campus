@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import type {
   AcademicCatalogPayload,
@@ -65,7 +66,14 @@ function ClassesWorkspaceContent() {
   const queryTab = parseWorkspaceTab(searchParams.get("tab"));
 
   const [selectedClassId, setSelectedClassId] = useState<string | null>(queryClassId);
-  const [activeTab, setActiveTab] = useState<ClassWorkspaceTab>(queryTab);
+  const [activeTab, setActiveTab] = useState<ClassWorkspaceTab>(
+    queryTab === "schedule" || queryTab === "notes" || queryTab === "assignments"
+      ? "room"
+      : queryTab,
+  );
+  const [schedulePopupOpen, setSchedulePopupOpen] = useState(queryTab === "schedule");
+  const [notesPopupOpen, setNotesPopupOpen] = useState(queryTab === "notes");
+  const [assignmentsPopupOpen, setAssignmentsPopupOpen] = useState(queryTab === "assignments");
   const [sseConnected, setSseConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -100,7 +108,18 @@ function ClassesWorkspaceContent() {
   useEffect(() => {
     if (queryClassId) setSelectedClassId(queryClassId);
     const rawTab = searchParams.get("tab");
-    if (rawTab) setActiveTab(parseWorkspaceTab(rawTab));
+    if (rawTab) {
+      const parsed = parseWorkspaceTab(rawTab);
+      if (parsed === "schedule") {
+        setSchedulePopupOpen(true);
+      } else if (parsed === "notes") {
+        setNotesPopupOpen(true);
+      } else if (parsed === "assignments") {
+        setAssignmentsPopupOpen(true);
+      } else {
+        setActiveTab(parsed);
+      }
+    }
   }, [queryClassId, searchParams]);
 
   const authQuery = useQuery({
@@ -550,8 +569,28 @@ function ClassesWorkspaceContent() {
             <button
               key={btn.id}
               type="button"
-              onClick={() => setActiveTab(btn.id)}
-              className={`btn ${activeTab === btn.id ? "sc-btn-primary" : "btn--secondary"}`}
+              onClick={() => {
+                if (btn.id === "schedule") {
+                  setSchedulePopupOpen(true);
+                } else if (btn.id === "notes") {
+                  setNotesPopupOpen(true);
+                } else if (btn.id === "assignments") {
+                  setAssignmentsPopupOpen(true);
+                } else {
+                  setActiveTab(btn.id);
+                }
+              }}
+              className={`btn ${(
+                btn.id === "schedule"
+                  ? schedulePopupOpen
+                  : btn.id === "notes"
+                    ? notesPopupOpen
+                    : btn.id === "assignments"
+                      ? assignmentsPopupOpen
+                      : activeTab === btn.id
+              )
+                ? "sc-btn-primary"
+                : "btn--secondary"}`}
               style={{
                 display: "flex",
                 justifyContent: "space-between",
@@ -599,7 +638,32 @@ function ClassesWorkspaceContent() {
             padding: "14px 16px",
           }}
         >
-          {activeTab === "chat" ? (
+          {activeTab === "room" ? (
+            <ClassroomEnvironment
+              selectedClass={selectedClass}
+              currentUserId={user.id}
+              currentUserName={user.name}
+              currentUserRole={user.role}
+              notes={notesQuery.data ?? []}
+              events={eventsQuery.data ?? []}
+              assignments={roomAssignmentsQuery.data ?? []}
+              messages={messagesQuery.data?.messages ?? []}
+              onNavigateTab={(tab) => {
+                if (tab === "schedule") {
+                  setSchedulePopupOpen(true);
+                } else if (tab === "notes") {
+                  setNotesPopupOpen(true);
+                } else if (tab === "assignments") {
+                  setAssignmentsPopupOpen(true);
+                } else {
+                  setActiveTab(tab);
+                }
+              }}
+              onOpenAiAssistant={() =>
+                openAiAssistant({ mode: "general", classId: selectedClass.id })
+              }
+            />
+          ) : activeTab === "chat" ? (
             <ClassChatPanel
               selectedClass={selectedClass}
               currentUserId={user.id}
@@ -619,29 +683,7 @@ function ClassesWorkspaceContent() {
               }}
               onError={setError}
             />
-          ) : activeTab === "notes" ? (
-            <ClassNotesPanel
-              classId={selectedClass.id}
-              classNameTitle={selectedClass.name}
-              branchId={selectedClass.branchId}
-              classNotes={notesQuery.data ?? []}
-            />
-          ) : activeTab === "schedule" ? (
-            <ClassScheduleGrid
-              classId={selectedClass.id}
-              classNameTitle={selectedClass.name}
-              entries={selectedClass.timetableEntries}
-              serverTimings={selectedClass.timetableTimings}
-              canModify={
-                selectedClass.isTeacherInClass || selectedClass.isCrInClass || user.role === "admin"
-              }
-              uploading={uploadingTimetable}
-              uploadStage={uploadStage}
-              saving={saveTimetableMutation.isPending}
-              onUploadFile={(e) => void handleTimetableUpload(e)}
-              onSaveEntries={handleSaveClassScheduleEntries}
-            />
-          ) : activeTab === "events" ? (
+          ) : (
             <ClassEventsPanel
               selectedClass={selectedClass}
               userRole={user.role}
@@ -655,11 +697,179 @@ function ClassesWorkspaceContent() {
               }}
               onError={setError}
             />
-          ) : (
-            <AssignmentsWorkspace initialClassId={selectedClass.id} />
           )}
         </section>
       </div>
+
+      {notesPopupOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selectedClass.name} Notes`}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(5, 8, 22, 0.78)",
+              backdropFilter: "blur(8px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 9500,
+              padding: "16px",
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setNotesPopupOpen(false);
+            }}
+          >
+            <div
+              className="card stack sc-enter"
+              style={{
+                width: "min(1180px, 96vw)",
+                maxHeight: "92vh",
+                overflowY: "auto",
+                padding: "18px 20px",
+              }}
+            >
+              <div
+                className="row"
+                style={{ justifyContent: "space-between", alignItems: "center", gap: "12px" }}
+              >
+                <strong style={{ fontSize: "1.05rem" }}>{selectedClass.name} — Notes</strong>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => setNotesPopupOpen(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+              <ClassNotesPanel
+                classId={selectedClass.id}
+                classNameTitle={selectedClass.name}
+                branchId={selectedClass.branchId}
+                classNotes={notesQuery.data ?? []}
+              />
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {assignmentsPopupOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selectedClass.name} Assignments`}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(5, 8, 22, 0.78)",
+              backdropFilter: "blur(8px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 9500,
+              padding: "16px",
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setAssignmentsPopupOpen(false);
+            }}
+          >
+            <div
+              className="card stack sc-enter"
+              style={{
+                width: "min(1180px, 96vw)",
+                maxHeight: "92vh",
+                overflowY: "auto",
+                padding: "18px 20px",
+              }}
+            >
+              <div
+                className="row"
+                style={{ justifyContent: "space-between", alignItems: "center", gap: "12px" }}
+              >
+                <strong style={{ fontSize: "1.05rem" }}>{selectedClass.name} — Assignments</strong>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => setAssignmentsPopupOpen(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+              <AssignmentsWorkspace initialClassId={selectedClass.id} />
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {schedulePopupOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selectedClass.name} Schedule`}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(5, 8, 22, 0.78)",
+              backdropFilter: "blur(8px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 9500,
+              padding: "16px",
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSchedulePopupOpen(false);
+            }}
+          >
+            <div
+              className="card stack sc-enter"
+              style={{
+                width: "min(1260px, 96vw)",
+                maxHeight: "92vh",
+                overflowY: "auto",
+                padding: "18px 20px",
+              }}
+            >
+              <div
+                className="row"
+                style={{ justifyContent: "space-between", alignItems: "center", gap: "12px" }}
+              >
+                <strong style={{ fontSize: "1.05rem" }}>{selectedClass.name} — Schedule</strong>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => setSchedulePopupOpen(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+              <ClassScheduleGrid
+                classId={selectedClass.id}
+                classNameTitle={selectedClass.name}
+                entries={selectedClass.timetableEntries}
+                serverTimings={selectedClass.timetableTimings}
+                canModify={
+                  selectedClass.isTeacherInClass ||
+                  selectedClass.isCrInClass ||
+                  user.role === "admin"
+                }
+                uploading={uploadingTimetable}
+                uploadStage={uploadStage}
+                saving={saveTimetableMutation.isPending}
+                onUploadFile={(e) => void handleTimetableUpload(e)}
+                onSaveEntries={handleSaveClassScheduleEntries}
+              />
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {showQrModal && (
         <ClassInviteQrModal

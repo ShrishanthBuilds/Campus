@@ -125,9 +125,21 @@ html[data-theme="dark"] .sc-bar-track {
   background: rgba(255, 255, 255, 0.1);
 }
 
+html[data-theme="dark"] .sc-choice-card {
+  background: rgba(17, 23, 21, 0.92);
+  border-color: #2b3833;
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .sc-choice-card:hover {
+  background: rgba(25, 34, 31, 0.96);
+  border-color: rgba(0, 229, 61, 0.35);
+}
+
 html[data-theme="dark"] .sc-choice-card.is-selected {
   background: rgba(10, 92, 43, 0.28);
   border-color: rgba(0, 229, 61, 0.35);
+  color: #ffffff;
 }
 
 html[data-theme="dark"] .sc-segmented {

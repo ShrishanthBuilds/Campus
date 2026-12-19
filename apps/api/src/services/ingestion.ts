@@ -190,6 +190,7 @@ export class IngestionPipelineService {
       readonly moduleName?: string;
       readonly generatedName?: string;
       readonly category?: string;
+      readonly autoAcceptClassUpload?: boolean;
     } = {},
   ): Promise<FileIngestionOutcomePayload> {
     const context = await this.loadAcademicContext(principal, options.branchId);
@@ -377,6 +378,40 @@ export class IngestionPipelineService {
     }
 
     if (gate.status === "needs_review") {
+      if (options.autoAcceptClassUpload) {
+        const resolvedSubjectId =
+          analysis.subjectId && context.subjectMap.has(analysis.subjectId)
+            ? analysis.subjectId
+            : null;
+        const subjectMeta = resolvedSubjectId ? context.subjectMap.get(resolvedSubjectId) : undefined;
+        const subjectCode = subjectMeta ? sanitizeSegment(subjectMeta.code) : "class-notes";
+        const generatedFilename =
+          analysis.generatedFilename?.trim() || payload.filename;
+        const permanentKey = `${context.collegeCode}/${context.branchCode}/${context.semesterCode}/${subjectCode}/${initialFile.id}-${sanitizeSegment(generatedFilename)}`;
+
+        const accepted = await this.promoteAndPersist({
+          fileId: initialFile.id,
+          quarantineKey,
+          permanentKey,
+          sha256,
+          actorId: principal.userId,
+          branchId: context.branchId ?? null,
+          semesterId: subjectMeta?.semesterId ?? context.semesterId ?? null,
+          subjectId: resolvedSubjectId,
+          moduleName: analysis.moduleName,
+          category: analysis.classification ?? "notes",
+          generatedName: generatedFilename,
+          reviewedById: principal.userId,
+          ...(options.ipAddress === undefined ? {} : { ipAddress: options.ipAddress }),
+        });
+
+        return {
+          outcome: "accepted",
+          file: toFileRecordDto(accepted),
+          message: "Note uploaded and published to your class.",
+        };
+      }
+
       const reviewFile = await this.prisma.$transaction(async (tx) => {
         const updated = await tx.file.update({
           where: { id: initialFile.id },

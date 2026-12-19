@@ -202,6 +202,10 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
         ...(customModuleName === undefined ? {} : { moduleName: customModuleName }),
         ...(customGeneratedName === undefined ? {} : { generatedName: customGeneratedName }),
         ...(customCategory === undefined ? {} : { category: customCategory }),
+        ...(resolvedClassId &&
+        (principal.role === "teacher" || principal.role === "cr" || principal.role === "admin")
+          ? { autoAcceptClassUpload: true }
+          : {}),
         ...(req.ip === undefined ? {} : { ipAddress: req.ip }),
       },
     );

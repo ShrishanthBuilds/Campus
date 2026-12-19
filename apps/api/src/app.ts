@@ -74,7 +74,10 @@ export function createApp(options: AppOptions): Express {
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-    res.setHeader("Cross-Origin-Resource-Policy", "same-site");
+    res.setHeader(
+      "Cross-Origin-Resource-Policy",
+      req.path === "/health" ? "cross-origin" : "same-site",
+    );
     res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
     if (req.path === "/docs") {
       res.setHeader(
