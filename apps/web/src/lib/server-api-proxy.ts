@@ -169,6 +169,9 @@ function buildForwardHeaders(request: Request): Headers {
     headers.set("x-forwarded-proto", forwardedProto);
   }
 
+  // Bypass ngrok free-tier HTML interstitial when proxying to a local tunnel.
+  headers.set("ngrok-skip-browser-warning", "1");
+
   return headers;
 }
 
