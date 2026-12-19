@@ -68,7 +68,7 @@ function ClassesWorkspaceContent() {
   const [selectedClassId, setSelectedClassId] = useState<string | null>(queryClassId);
   const [activeTab, setActiveTab] = useState<ClassWorkspaceTab>(
     queryTab === "schedule" || queryTab === "notes" || queryTab === "assignments"
-      ? "room"
+      ? "chat"
       : queryTab,
   );
   const [schedulePopupOpen, setSchedulePopupOpen] = useState(queryTab === "schedule");
@@ -638,32 +638,7 @@ function ClassesWorkspaceContent() {
             padding: "14px 16px",
           }}
         >
-          {activeTab === "room" ? (
-            <ClassroomEnvironment
-              selectedClass={selectedClass}
-              currentUserId={user.id}
-              currentUserName={user.name}
-              currentUserRole={user.role}
-              notes={notesQuery.data ?? []}
-              events={eventsQuery.data ?? []}
-              assignments={roomAssignmentsQuery.data ?? []}
-              messages={messagesQuery.data?.messages ?? []}
-              onNavigateTab={(tab) => {
-                if (tab === "schedule") {
-                  setSchedulePopupOpen(true);
-                } else if (tab === "notes") {
-                  setNotesPopupOpen(true);
-                } else if (tab === "assignments") {
-                  setAssignmentsPopupOpen(true);
-                } else {
-                  setActiveTab(tab);
-                }
-              }}
-              onOpenAiAssistant={() =>
-                openAiAssistant({ mode: "general", classId: selectedClass.id })
-              }
-            />
-          ) : activeTab === "chat" ? (
+          {activeTab === "chat" ? (
             <ClassChatPanel
               selectedClass={selectedClass}
               currentUserId={user.id}

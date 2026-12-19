@@ -106,7 +106,6 @@ export function RoleHeroBanner({
               textAlign: "left",
               marginTop: "0.4rem",
             }}
-            }}
           >
             <div
               className="row"
