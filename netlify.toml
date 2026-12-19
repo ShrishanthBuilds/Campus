@@ -1,5 +1,5 @@
 [build]
-  command = "npm ci && npm run build --workspace @smartcampus/web"
+  command = "npm ci --include=dev && npm run build --workspace @smartcampus/web"
   publish = "apps/web/.next"
 
 [build.environment]
