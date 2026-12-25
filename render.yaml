@@ -40,10 +40,7 @@ services:
       - key: GOOGLE_REDIRECT_URI
         value: https://campusarc.netlify.app/api/backend/auth/google/callback
       - key: AI_SERVICE_URL
-        fromService:
-          type: web
-          name: smartcampus-ai
-          property: url
+        sync: false
       - key: AI_INTERNAL_TOKEN
         fromService:
           type: web
@@ -71,7 +68,4 @@ services:
       - key: NODE_ENV
         value: production
       - key: API_INTERNAL_URL
-        fromService:
-          type: web
-          name: smartcampus-api
-          property: url
+        sync: false
