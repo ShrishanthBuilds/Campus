@@ -503,18 +503,18 @@ function AppShellInner({ children }: { children: ReactNode }) {
           <div className="sc-topbar__title flex items-center gap-3">
             <Link
               href="/"
-              title="Campus — AI-Powered Collaboration"
+              title="CampusArc — AI-Powered Academic Collaboration"
               className="inline-flex items-center gap-2 text-[1.02rem] font-bold text-inherit no-underline"
             >
               <Image
                 src="/images/campus-crest.png"
-                alt="Campus logo"
+                alt="CampusArc logo"
                 width={30}
                 height={30}
                 priority
                 className="shrink-0 rounded-lg object-cover"
               />
-              <span>Campus</span>
+              <span>CampusArc</span>
             </Link>
             {user ? (
               isTeacherDisplay ? (
@@ -534,8 +534,8 @@ function AppShellInner({ children }: { children: ReactNode }) {
                   {!user.id.startsWith("preview-") && (
                     <button
                       type="button"
-                      aria-label="Open SmartCampus AI"
-                      title="SmartCampus AI"
+                      aria-label="Open CampusArc AI"
+                      title="CampusArc AI"
                       className="btn btn--secondary inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1 text-xs"
                       onClick={() => openAiAssistant({ mode: "general" })}
                     >

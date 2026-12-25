@@ -478,12 +478,14 @@ export default function OnboardingPage() {
                   <input
                     type="text"
                     className="input sc-input"
+                    aria-label="Search college or university"
                     placeholder="Type to search college or university (e.g. Vijay Vittala, IIT, AIIMS, RVCE)..."
                     value={collegeSearch}
                     onChange={(e) => setCollegeSearch(e.target.value)}
                   />
                   <select
                     className="select sc-input"
+                    aria-label="College or university"
                     value={collegeId}
                     onChange={(e) => handleCollegeChange(e.target.value)}
                   >
@@ -608,12 +610,14 @@ export default function OnboardingPage() {
               <input
                 type="text"
                 className="input sc-input"
+                aria-label="Search branch or stream"
                 placeholder="Type to search branch (e.g. CSE, ECE, MBBS, B.Com, BCA)..."
                 value={branchSearch}
                 onChange={(e) => setBranchSearch(e.target.value)}
               />
               <select
                 className="select sc-input"
+                aria-label="Branch or stream"
                 value={branchId}
                 onChange={(e) => {
                   setBranchId(e.target.value);
@@ -745,6 +749,7 @@ export default function OnboardingPage() {
               </p>
               <input
                 className="input sc-input"
+                aria-label="Roll number"
                 placeholder="e.g. 22CS045"
                 value={rollNumber}
                 onChange={(e) => setRollNumber(e.target.value)}

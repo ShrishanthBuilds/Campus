@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import {
@@ -77,8 +78,13 @@ export default function FriendsAndGroupsPage() {
       <div className="card stack">
         <h1 className="page-title">Friends &amp; Study Groups</h1>
         <p className="muted">
-          Use the Sign In button in the top-right corner to connect with classmates.
+          Sign in to connect with classmates and join study groups.
         </p>
+        <div>
+          <Link href="/signin?next=/friends" className="btn sc-btn-primary">
+            Sign In
+          </Link>
+        </div>
       </div>
     );
   }

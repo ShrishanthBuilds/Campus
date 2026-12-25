@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { PublicLegalFooter } from "../PublicLegalFooter";
 
 export interface MindMapBranch {
   readonly id: string;
@@ -106,7 +107,7 @@ export const EXPLORE_MINDMAP_BRANCHES: readonly MindMapBranch[] = [
   },
   {
     id: "ai",
-    title: "5. SmartCampus AI",
+    title: "5. CampusArc AI",
     beginnerHint: "Ask questions or get help within rules",
     summary:
       "Ask about classes or let Teachers & CRs ask AI to draft an assignment or create a class event.",
@@ -298,7 +299,7 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
         flexDirection: "column",
         justifyContent: "space-between",
       }}
-      aria-label="Campus Book Beginner Mind Map"
+      aria-label="CampusArc Beginner Mind Map"
     >
       {/* Compact Header Strip inside Diagram */}
       <div
@@ -313,14 +314,14 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
         <div className="row" style={{ alignItems: "center", gap: "10px", minWidth: 0 }}>
           <img
             src="/images/campus-crest.png"
-            alt="Campus Book logo"
+            alt="CampusArc logo"
             width={34}
             height={34}
             style={{ objectFit: "cover", borderRadius: "9px", flexShrink: 0 }}
           />
           <div>
             <h1 className="page-title" style={{ margin: 0, fontSize: "1.08rem", lineHeight: 1.2 }}>
-              How Campus Book Works
+              How CampusArc Works
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
               {phase === "idle"
@@ -528,7 +529,7 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
               <span className="badge badge--ok" style={{ fontSize: "0.66rem" }}>
                 START HERE
               </span>
-              <strong style={{ fontSize: "0.98rem" }}>Campus Book</strong>
+              <strong style={{ fontSize: "0.98rem" }}>CampusArc</strong>
               <span className="muted" style={{ fontSize: "0.73rem", lineHeight: 1.3 }}>
                 Click to start, or pick any topic →
               </span>
@@ -730,12 +731,12 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
                       gap: "4px",
                       padding: "8px 10px",
                       borderRadius: "9px",
-                      background: "rgba(255,255,255,0.04)",
-                      border: "1px solid rgba(255,255,255,0.1)",
+                      background: "var(--surface-muted)",
+                      border: "1px solid var(--border)",
                     }}
                   >
                     {activeBranch.steps.map((step, i) => (
-                      <div key={step} style={{ fontSize: "0.74rem", color: "#e2e8f0" }}>
+                      <div key={step} style={{ fontSize: "0.74rem", color: "var(--text)" }}>
                         <span style={{ color: activeBranch.accent, fontWeight: 700 }}>
                           {i + 1}.{" "}
                         </span>
@@ -768,6 +769,8 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
           </div>
         </div>
       </div>
+
+      <PublicLegalFooter compact />
     </section>
   );
 }

@@ -134,6 +134,15 @@ void main() {
     await tester.tap(find.text('Full'));
     await tester.pump();
     expect(EffectsController.instance.mode, EffectsMode.full);
+
+    await tester.scrollUntilVisible(
+      find.text('Privacy Policy'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Privacy Policy'), findsOneWidget);
+    expect(find.text('Terms of Service'), findsOneWidget);
+    expect(find.text('CampusArc Web'), findsOneWidget);
   });
 
   testWidgets('CardSwingPageRoute pushes and settles cleanly',

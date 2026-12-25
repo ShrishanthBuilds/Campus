@@ -22,8 +22,33 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Campus — AI-Powered Collaboration",
-  description: "AI-powered college collaboration, notes, schedule, and campus resources",
+  metadataBase: new URL("https://campusarc.netlify.app"),
+  title: "CampusArc — AI-Powered Academic Collaboration",
+  description:
+    "CampusArc is an AI-powered college collaboration workspace for classes, schedules, notes, assignments, and campus events.",
+  openGraph: {
+    title: "CampusArc — AI-Powered Academic Collaboration",
+    description:
+      "AI-powered college collaboration workspace for classes, live schedules, notes, assignments, and campus events.",
+    url: "https://campusarc.netlify.app",
+    siteName: "CampusArc",
+    type: "website",
+    images: [
+      {
+        url: "/images/campus-crest.png",
+        width: 512,
+        height: 512,
+        alt: "CampusArc crest",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary",
+    title: "CampusArc — AI-Powered Academic Collaboration",
+    description:
+      "AI-powered college collaboration workspace for classes, live schedules, notes, assignments, and campus events.",
+    images: ["/images/campus-crest.png"],
+  },
   icons: {
     icon: "/images/campus-crest.png",
     shortcut: "/images/campus-crest.png",

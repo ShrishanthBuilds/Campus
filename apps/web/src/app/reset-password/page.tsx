@@ -44,15 +44,19 @@ function ResetPasswordForm() {
     <div className="sc-auth-shell">
       <section className="card sc-auth-card sc-enter">
         <div className="sc-auth-brand">
-          <div className="sc-brand-dot" aria-hidden="true">
-            S
-          </div>
+          <img
+            src="/images/campus-crest.png"
+            alt="CampusArc logo"
+            width={40}
+            height={40}
+            style={{ objectFit: "cover", borderRadius: "10px", flexShrink: 0 }}
+          />
           <div>
             <h1 className="card__title" style={{ margin: 0, fontSize: "1.3rem" }}>
               Reset your password
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
-              Choose a new password for your SmartCampus AI account
+              Choose a new password for your CampusArc account
             </p>
           </div>
         </div>

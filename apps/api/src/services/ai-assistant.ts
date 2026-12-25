@@ -286,7 +286,7 @@ export async function runAiAssistantChat(
         .join("\n");
 
       const systemPrompt = [
-        "You are SmartCampus AI assistant for Campus Book.",
+        "You are SmartCampus AI assistant for CampusArc.",
         "Follow strict role-based security:",
         "- Students can ONLY read their own classes, events, schedule, assignments, and notes, and get study help. Students CANNOT create events or give assignments.",
         "- CRs can ONLY create events or give/draft assignments for classes where canWrite=true (their assigned class).",

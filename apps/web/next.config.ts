@@ -75,10 +75,6 @@ const nextConfig: NextConfig = {
         source: "/((?!api/version$).*)",
         headers: baseHeaders,
       },
-      {
-        source: "/api/version",
-        headers: [{ key: "Cross-Origin-Resource-Policy", value: "cross-origin" }],
-      },
     ];
   },
 };

@@ -1,23 +1,31 @@
 import 'package:flutter/material.dart';
-
-import 'src/ui/effects_controller.dart';
-import 'src/ui/page_transitions.dart';
+import 'package:flutter/services.dart';
 
 import 'src/api_client.dart';
 import 'src/models.dart';
+import 'src/screens/assignments_screen.dart';
+import 'src/screens/auth_screen.dart';
+import 'src/screens/classes_screen.dart';
 import 'src/screens/dashboard_tab.dart';
 import 'src/screens/events_calendar_screens.dart';
 import 'src/screens/notes_screen.dart';
 import 'src/screens/notifications_profile_screens.dart';
 import 'src/screens/timetable_screen.dart';
+import 'src/ui/effects_controller.dart';
+import 'src/ui/loading_screen.dart';
+import 'src/ui/page_transitions.dart';
+import 'src/ui/state_views.dart';
+import 'src/ui/theme.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(statusBarColor: Colors.transparent),
+  );
   runApp(SmartCampusApp(apiClient: SmartCampusApiClient()));
 }
 
-/// SmartCampus AI mobile client.
-///
-/// Thin client over the shared Express API + PostgreSQL backend (AGENTS.md).
+/// CampusArc Android application.
 class SmartCampusApp extends StatelessWidget {
   final SmartCampusApiClient? apiClient;
 
@@ -27,31 +35,19 @@ class SmartCampusApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final client = apiClient ?? SmartCampusApiClient();
     return _EffectsLifecycleHost(
-      child: MaterialApp(
-        title: 'SmartCampus AI',
-        debugShowCheckedModeBanner: false,
-        scaffoldMessengerKey: _EffectsLifecycleHost.scaffoldMessengerKey,
-        themeMode: ThemeMode.system,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF0D9488),
-            brightness: Brightness.light,
-          ),
-          scaffoldBackgroundColor: const Color(0xFFF7F9F9),
-          useMaterial3: true,
-        ),
-        darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF0D9488),
-            brightness: Brightness.dark,
-          ),
-          scaffoldBackgroundColor: const Color(0xFF0B1113),
-          cardTheme: const CardThemeData(
-            color: Color(0xFF131D20),
-          ),
-          useMaterial3: true,
-        ),
-        home: AuthGate(api: client),
+      child: ListenableBuilder(
+        listenable: ThemeController.instance,
+        builder: (context, _) {
+          return MaterialApp(
+            title: 'CampusArc',
+            debugShowCheckedModeBanner: false,
+            scaffoldMessengerKey: _EffectsLifecycleHost.scaffoldMessengerKey,
+            themeMode: ThemeController.instance.mode,
+            theme: CampusColors.light(),
+            darkTheme: CampusColors.dark(),
+            home: AuthGate(api: client),
+          );
+        },
       ),
     );
   }
@@ -115,7 +111,21 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void initState() {
     super.initState();
-    _checkSession();
+    widget.api.onUnauthorized = _handleUnauthorized;
+    _bootstrap();
+  }
+
+  void _handleUnauthorized() {
+    if (!mounted || _user == null) return;
+    setState(() {
+      _user = null;
+      _error = 'Your session expired. Please sign in again.';
+    });
+  }
+
+  Future<void> _bootstrap() async {
+    await widget.api.loadSavedBaseUrl();
+    await _checkSession();
   }
 
   Future<void> _checkSession() async {
@@ -148,261 +158,40 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _logout() async {
     await widget.api.logout();
-    await _checkSession();
+    if (!mounted) return;
+    setState(() {
+      _user = null;
+      _error = null;
+      _checking = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     if (_checking) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      return const CampusLoadingScreen(
+        message: 'Preparing your campus workspace…',
+        subtitle: 'Syncing session & live schedule',
       );
     }
-    if (_user == null) {
-      return SignInScreen(
-        api: widget.api,
-        errorMessage: _error,
-        onTokenSubmitted: _signInWithToken,
-        onAuthenticated: _checkSession,
-      );
-    }
-    return AppHomeShell(
-      api: widget.api,
-      user: _user!,
-      onLogout: _logout,
-    );
-  }
-}
-
-class SignInScreen extends StatefulWidget {
-  final SmartCampusApiClient api;
-  final String? errorMessage;
-  final Future<void> Function(String token) onTokenSubmitted;
-  final Future<void> Function() onAuthenticated;
-
-  const SignInScreen({
-    super.key,
-    required this.api,
-    this.errorMessage,
-    required this.onTokenSubmitted,
-    required this.onAuthenticated,
-  });
-
-  @override
-  State<SignInScreen> createState() => _SignInScreenState();
-}
-
-enum _AuthMode { login, signup, forgot }
-
-class _SignInScreenState extends State<SignInScreen> {
-  final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _tokenController = TextEditingController();
-  _AuthMode _mode = _AuthMode.login;
-  bool _showTokenEntry = false;
-  bool _submitting = false;
-  String? _localError;
-  String? _notice;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _passwordController.dispose();
-    _tokenController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submitAuth() async {
-    setState(() {
-      _submitting = true;
-      _localError = null;
-      _notice = null;
-    });
-
-    final email = _emailController.text.trim();
-    final password = _passwordController.text;
-
-    if (_mode == _AuthMode.forgot) {
-      final res = await widget.api.forgotPassword(email);
-      if (!mounted) return;
-      setState(() {
-        _submitting = false;
-        if (res.ok) {
-          _notice = res.data;
-        } else {
-          _localError = res.errorMessage;
-        }
-      });
-      return;
-    }
-
-    if (_mode == _AuthMode.signup) {
-      final res = await widget.api.registerWithPassword(
-        _nameController.text.trim(),
-        email,
-        password,
-      );
-      if (!mounted) return;
-      setState(() => _submitting = false);
-      if (res.ok) {
-        await widget.onAuthenticated();
-      } else {
-        setState(() => _localError = res.errorMessage);
-      }
-      return;
-    }
-
-    final res = await widget.api.loginWithPassword(email, password);
-    if (!mounted) return;
-    setState(() => _submitting = false);
-    if (res.ok) {
-      await widget.onAuthenticated();
-    } else {
-      setState(() => _localError = res.errorMessage);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final oauthUrl = '${widget.api.baseUrl}/auth/google/start?surface=mobile';
-    final effectiveError = _localError ?? widget.errorMessage;
-    return Scaffold(
-      appBar: AppBar(title: const Text('SmartCampus AI')),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'SmartCampus AI',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'AI-powered academic notes, live schedule, and campus events.',
-                    ),
-                    const SizedBox(height: 16),
-                    SegmentedButton<_AuthMode>(
-                      segments: const [
-                        ButtonSegment(value: _AuthMode.login, label: Text('Login')),
-                        ButtonSegment(value: _AuthMode.signup, label: Text('Create')),
-                        ButtonSegment(value: _AuthMode.forgot, label: Text('Reset')),
-                      ],
-                      selected: <_AuthMode>{_mode},
-                      onSelectionChanged: (s) {
-                        setState(() {
-                          _mode = s.first;
-                          _localError = null;
-                          _notice = null;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    if (_mode == _AuthMode.signup) ...[
-                      TextField(
-                        controller: _nameController,
-                        decoration: const InputDecoration(
-                          labelText: 'Full Name',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    TextField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'Email Address',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    if (_mode != _AuthMode.forgot) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _passwordController,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Password',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: _submitting ? null : _submitAuth,
-                      child: Text(
-                        _submitting
-                            ? 'Please wait...'
-                            : _mode == _AuthMode.signup
-                                ? 'Create Account'
-                                : _mode == _AuthMode.forgot
-                                    ? 'Send Reset Link'
-                                    : 'Login',
-                      ),
-                    ),
-                    const Divider(height: 24),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        setState(() => _showTokenEntry = !_showTokenEntry);
-                      },
-                      icon: const Icon(Icons.login),
-                      label: const Text('Sign in with Google'),
-                    ),
-                    if (_showTokenEntry) ...[
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        'PKCE OAuth endpoint: $oauthUrl',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _tokenController,
-                        decoration: const InputDecoration(
-                          labelText: 'Session Bearer Token',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton(
-                        onPressed: () {
-                          final token = _tokenController.text.trim();
-                          if (token.isNotEmpty) {
-                            widget.onTokenSubmitted(token);
-                          }
-                        },
-                        child: const Text('Continue with Token'),
-                      ),
-                    ],
-                    if (_notice != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        _notice!,
-                        style: TextStyle(color: Theme.of(context).colorScheme.primary),
-                      ),
-                    ],
-                    if (effectiveError != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        effectiveError,
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: _user == null
+          ? SignInScreen(
+              key: const ValueKey<String>('auth'),
+              api: widget.api,
+              errorMessage: _error,
+              onTokenSubmitted: _signInWithToken,
+              onAuthenticated: _checkSession,
+            )
+          : AppHomeShell(
+              key: ValueKey<String>('shell-${_user!.id}'),
+              api: widget.api,
+              user: _user!,
+              onLogout: _logout,
             ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -425,154 +214,305 @@ class AppHomeShell extends StatefulWidget {
 
 class _AppHomeShellState extends State<AppHomeShell> {
   int _tabIndex = 0;
+  int _unreadCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshBadge();
+  }
+
+  Future<void> _refreshBadge() async {
+    final res = await widget.api.getNotifications();
+    if (!mounted || !res.ok || res.data == null) return;
+    setState(() => _unreadCount = res.data!.unreadCount);
+  }
 
   void _openRoute(Widget screen) {
     Navigator.of(context).pop();
     Navigator.of(context).push(CardSwingPageRoute<void>(builder: (_) => screen));
   }
 
+  void _openNotifications() {
+    Navigator.of(context)
+        .push(
+          CardSwingPageRoute<void>(
+            builder: (_) => NotificationsScreen(api: widget.api),
+          ),
+        )
+        .then((_) => _refreshBadge());
+  }
+
+  void _selectTab(int idx) {
+    if (_tabIndex == idx) return;
+    HapticFeedback.selectionClick();
+    setState(() => _tabIndex = idx);
+  }
+
+  static const _titles = <String>[
+    'CampusArc',
+    'Classes',
+    'Schedule',
+    'Notes',
+    'Profile',
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final isStaff =
-        widget.user.role == 'teacher' ||
-        widget.user.role == 'admin';
-
+    final accent = CampusColors.accent(context);
     final pages = <Widget>[
       DashboardTab(
+        key: const ValueKey<int>(0),
         api: widget.api,
         user: widget.user,
-        onOpenNotes: () => setState(() => _tabIndex = 1),
-        onOpenEvents: () => setState(() => _tabIndex = 2),
-        onOpenTimetable: () => setState(() => _tabIndex = 3),
-        onOpenNotifications: () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => NotificationsScreen(api: widget.api),
+        onOpenClasses: () => _selectTab(1),
+        onOpenTimetable: () => _selectTab(2),
+        onOpenNotes: () => _selectTab(3),
+        onOpenEvents: () => Navigator.of(context).push(
+          CardSwingPageRoute<void>(
+            builder: (_) => EventsScreen(api: widget.api, showAppBar: true),
+          ),
+        ),
+        onOpenAssignments: () => Navigator.of(context).push(
+          CardSwingPageRoute<void>(
+            builder: (_) => AssignmentsScreen(
+              api: widget.api,
+              user: widget.user,
             ),
-          );
-        },
+          ),
+        ),
+        onOpenNotifications: _openNotifications,
       ),
-      NotesScreen(api: widget.api),
-      EventsScreen(api: widget.api),
-      TimetableScreen(api: widget.api),
+      ClassesScreen(
+        key: const ValueKey<int>(1),
+        api: widget.api,
+        user: widget.user,
+      ),
+      TimetableScreen(
+        key: const ValueKey<int>(2),
+        api: widget.api,
+      ),
+      NotesScreen(
+        key: const ValueKey<int>(3),
+        api: widget.api,
+      ),
+      ProfileWhatsAppScreen(
+        key: const ValueKey<int>(4),
+        api: widget.api,
+        user: widget.user,
+        onLogout: widget.onLogout,
+        showAppBar: false,
+      ),
     ];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('SmartCampus AI'),
+        title: Row(
+          children: [
+            const CampusLogoBadge(size: 28),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                _titles[_tabIndex],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
         actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => NotificationsScreen(api: widget.api),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Notifications',
+                icon: const Icon(Icons.notifications_outlined),
+                onPressed: _openNotifications,
+              ),
+              if (_unreadCount > 0)
+                Positioned(
+                  right: 10,
+                  top: 10,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: CampusColors.roseDanger,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      _unreadCount > 9 ? '9+' : '$_unreadCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
                 ),
-              );
-            },
+            ],
           ),
+          const SizedBox(width: 4),
         ],
       ),
       drawer: Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
+        child: SafeArea(
+          top: false,
+          child: ListView(
+            padding: EdgeInsets.zero,
           children: [
-            UserAccountsDrawerHeader(
-              decoration: const BoxDecoration(color: Color(0xFF0D9488)),
-              accountName: Row(
-                children: [
-                  Flexible(child: Text(widget.user.name)),
-                  if (widget.user.role == 'teacher' && widget.user.isVerifiedTeacher)
-                    const Padding(
-                      padding: EdgeInsets.only(left: 6),
-                      child: Icon(Icons.verified, color: Colors.white, size: 16),
-                    ),
-                ],
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 52, 20, 20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    CampusColors.tealPrimary,
+                    accent.withValues(alpha: 0.78),
+                  ],
+                ),
               ),
-              accountEmail: Text(
-                widget.user.role == 'teacher'
-                    ? '${widget.user.email} · TEACHER (${widget.user.isVerifiedTeacher ? "Verified" : "Not verified"})'
-                    : '${widget.user.email} (${widget.user.role})',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const CampusLogoBadge(size: 46),
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.user.name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${widget.user.email} · ${widget.user.role.toUpperCase()}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                  ),
+                ],
               ),
             ),
             ListTile(
               leading: const Icon(Icons.home_outlined),
               title: const Text('Home'),
               onTap: () {
-                Navigator.of(context).pop();
-                setState(() => _tabIndex = 0);
+                Navigator.pop(context);
+                _selectTab(0);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.groups_outlined),
+              title: const Text('Classes'),
+              onTap: () {
+                Navigator.pop(context);
+                _selectTab(1);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.schedule_outlined),
+              title: const Text('Schedule'),
+              onTap: () {
+                Navigator.pop(context);
+                _selectTab(2);
               },
             ),
             ListTile(
               leading: const Icon(Icons.menu_book_outlined),
               title: const Text('Notes'),
               onTap: () {
-                Navigator.of(context).pop();
-                setState(() => _tabIndex = 1);
+                Navigator.pop(context);
+                _selectTab(3);
               },
+            ),
+            ListTile(
+              leading: const Icon(Icons.assignment_outlined),
+              title: const Text('Assignments'),
+              onTap: () => _openRoute(
+                AssignmentsScreen(api: widget.api, user: widget.user),
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.event_outlined),
               title: const Text('Events'),
-              onTap: () {
-                Navigator.of(context).pop();
-                setState(() => _tabIndex = 2);
-              },
+              onTap: () => _openRoute(
+                EventsScreen(api: widget.api, showAppBar: true),
+              ),
             ),
-            // Calendar lives in the navigation drawer, never on the first homepage (AGENTS.md §8)
+            // Calendar stays in Drawer (not on initial homepage)
             ListTile(
               leading: const Icon(Icons.calendar_month_outlined),
               title: const Text('Calendar'),
               onTap: () => _openRoute(CalendarScreen(api: widget.api)),
             ),
             ListTile(
-              leading: const Icon(Icons.schedule_outlined),
-              title: const Text('Schedule'),
-              onTap: () {
-                Navigator.of(context).pop();
-                setState(() => _tabIndex = 3);
-              },
-            ),
-            ListTile(
               leading: const Icon(Icons.notifications_outlined),
               title: const Text('Notifications'),
               onTap: () => _openRoute(NotificationsScreen(api: widget.api)),
             ),
-            ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: const Text('Profile & Effects'),
-              onTap: () => _openRoute(
-                ProfileWhatsAppScreen(api: widget.api, user: widget.user),
-              ),
-            ),
-            if (isStaff)
-              ListTile(
-                leading: const Icon(Icons.verified_user_outlined),
-                title: const Text('Approvals'),
-                onTap: () => _openRoute(ApprovalsScreen(api: widget.api)),
-              ),
             const Divider(),
             ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('Sign out'),
+              leading: const Icon(Icons.person_outline_rounded),
+              title: const Text('Profile & Settings'),
+              onTap: () {
+                Navigator.pop(context);
+                _selectTab(4);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout_rounded,
+                  color: CampusColors.roseDanger),
+              title: const Text(
+                'Sign Out',
+                style: TextStyle(color: CampusColors.roseDanger),
+              ),
               onTap: () async {
-                Navigator.of(context).pop();
+                Navigator.pop(context);
                 await widget.onLogout();
               },
             ),
           ],
+          ),
         ),
       ),
-      body: pages[_tabIndex],
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: pages[_tabIndex],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+        onDestinationSelected: _selectTab,
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'Notes'),
-          NavigationDestination(icon: Icon(Icons.event_outlined), label: 'Events'),
-          NavigationDestination(icon: Icon(Icons.schedule_outlined), label: 'Schedule'),
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.groups_outlined),
+            selectedIcon: Icon(Icons.groups_rounded),
+            label: 'Classes',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.schedule_outlined),
+            selectedIcon: Icon(Icons.schedule_rounded),
+            label: 'Schedule',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.menu_book_outlined),
+            selectedIcon: Icon(Icons.menu_book_rounded),
+            label: 'Notes',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Profile',
+          ),
         ],
       ),
     );

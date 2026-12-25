@@ -1,9 +1,9 @@
 {
   "name": "@smartcampus/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "SmartCampus AI Desktop Application (Electron)",
+  "description": "CampusArc Desktop Application (Electron)",
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
@@ -11,7 +11,7 @@
   },
   "build": {
     "appId": "com.smartcampus.desktop",
-    "productName": "Campus Book",
+    "productName": "CampusArc",
     "directories": {
       "output": "dist"
     },
@@ -19,6 +19,7 @@
       "main.mjs",
       "preload.cjs",
       "offline.html",
+      "campus-crest.png",
       "package.json"
     ],
     "win": {

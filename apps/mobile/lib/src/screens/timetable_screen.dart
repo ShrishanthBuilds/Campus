@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../ui/motion_widgets.dart';
-
 import '../api_client.dart';
 import '../models.dart';
+import '../ui/motion_widgets.dart';
+import '../ui/state_views.dart';
+import '../ui/theme.dart';
 
 class TimetableScreen extends StatefulWidget {
   final SmartCampusApiClient api;
@@ -15,6 +16,16 @@ class TimetableScreen extends StatefulWidget {
 }
 
 class _TimetableScreenState extends State<TimetableScreen> {
+  static const _dayShort = <int, String>{
+    1: 'Mon',
+    2: 'Tue',
+    3: 'Wed',
+    4: 'Thu',
+    5: 'Fri',
+    6: 'Sat',
+    7: 'Sun',
+  };
+
   static const _dayNames = <int, String>{
     1: 'Monday',
     2: 'Tuesday',
@@ -28,6 +39,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
   bool _loading = true;
   List<TimetableCell> _cells = <TimetableCell>[];
   String? _error;
+  String? _errorRef;
+  int _selectedDay = 0; // 0 = All days
 
   @override
   void initState() {
@@ -39,6 +52,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _errorRef = null;
     });
     final res = await widget.api.getTimetable();
     if (!mounted) return;
@@ -46,75 +60,209 @@ class _TimetableScreenState extends State<TimetableScreen> {
       _loading = false;
       if (res.ok) {
         _cells = res.data ?? <TimetableCell>[];
+        final today = DateTime.now().weekday;
+        if (_selectedDay == 0 && _cells.any((c) => c.dayOfWeek == today)) {
+          _selectedDay = today;
+        }
       } else {
         _error = res.errorMessage;
+        _errorRef = res.debugRef;
       }
     });
   }
 
-  Color _parseColor(String hex) {
-    final cleaned = hex.replaceFirst('#', '');
-    if (cleaned.length == 6) {
-      return Color(int.parse('FF$cleaned', radix: 16));
-    }
-    return const Color(0xFF0D9488);
-  }
-
-  String _hhmm(String iso) => iso.length >= 16 ? iso.substring(11, 16) : iso;
-
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) return Center(child: Text(_error!));
-    if (_cells.isEmpty) return const Center(child: Text('No schedule entries found.'));
+    if (_loading) return const ListSkeleton(count: 5, itemHeight: 78);
+    if (_error != null) {
+      return ErrorRetryView(
+        message: _error!,
+        detail: _errorRef,
+        onRetry: _load,
+      );
+    }
+    if (_cells.isEmpty) {
+      return const EmptyStateView(
+        icon: Icons.schedule_rounded,
+        title: 'No schedule yet',
+        message: 'Once your class schedule is added, your weekly periods will appear here.',
+      );
+    }
 
     final byDay = <int, List<TimetableCell>>{};
     for (final cell in _cells) {
       byDay.putIfAbsent(cell.dayOfWeek, () => <TimetableCell>[]).add(cell);
     }
-    final days = byDay.keys.toList()..sort();
+    final availableDays = byDay.keys.toList()..sort();
+    for (final day in availableDays) {
+      byDay[day]!.sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    }
 
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: days.length,
-        itemBuilder: (context, index) {
-          final day = days[index];
-          final items = byDay[day]!;
-          return Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _dayNames[day] ?? 'Day $day',
-                    style: Theme.of(context).textTheme.titleMedium,
+    final shownDays = _selectedDay == 0
+        ? availableDays
+        : (byDay.containsKey(_selectedDay) ? <int>[_selectedDay] : availableDays);
+    final accent = CampusColors.accent(context);
+
+    return Column(
+      children: [
+        // Smooth Day Selector Pills
+        SizedBox(
+          height: 52,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: const Text('All'),
+                  selected: _selectedDay == 0,
+                  onSelected: (_) => setState(() => _selectedDay = 0),
+                ),
+              ),
+              ...availableDays.map((day) {
+                final selected = _selectedDay == day;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(_dayShort[day] ?? 'D$day'),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _selectedDay = day),
                   ),
-                  const Divider(),
-                  ...items.map(
-                    (c) => PressScale(
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: _ClassTimeRing(
-                          color: _parseColor(c.subject.hexColor),
-                          startsAt: c.startsAt,
-                          endsAt: c.endsAt,
+                );
+              }),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: ListView.builder(
+                key: ValueKey<int>(_selectedDay),
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+                itemCount: shownDays.length,
+                itemBuilder: (context, index) {
+                  final day = shownDays[index];
+                  final items = byDay[day] ?? <TimetableCell>[];
+                  final isToday = DateTime.now().weekday == day;
+
+                  return FadeSlideIn(
+                    index: index,
+                    child: Card(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    _dayNames[day] ?? 'Day $day',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                                if (isToday) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      'TODAY',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: accent,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            ...items.map((c) {
+                              final color = parseHexColor(c.subject.hexColor);
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: PressScale(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 11,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: color.withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: color.withValues(alpha: 0.25),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        _ClassTimeRing(
+                                          color: color,
+                                          startsAt: c.startsAt,
+                                          endsAt: c.endsAt,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              // Subject name only — never display room numbers
+                                              Text(
+                                                c.subject.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 14.5,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '${formatShortTime(c.startsAt)} – ${formatShortTime(c.endsAt)}',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  color: CampusColors.mutedText(
+                                                      context),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
                         ),
-                        // Subject name only — never display room numbers (AGENTS.md §8)
-                        title: Text(c.subject.name),
-                        subtitle: Text('${_hhmm(c.startsAt)} – ${_hhmm(c.endsAt)}'),
                       ),
                     ),
-                  ),
-                ],
+                  );
+                },
               ),
             ),
-          );
-        },
-      ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -145,8 +293,8 @@ class _ClassTimeRing extends StatelessWidget {
     final progress = _computeProgress();
     return RepaintBoundary(
       child: SizedBox(
-        width: 24,
-        height: 24,
+        width: 26,
+        height: 26,
         child: CustomPaint(
           painter: _ClassTimeRingPainter(color: color, progress: progress),
         ),
@@ -164,16 +312,15 @@ class _ClassTimeRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final dotPaint = Paint()..color = color;
-    canvas.drawCircle(center, 6, dotPaint);
+    canvas.drawCircle(center, 6.5, Paint()..color = color);
     if (progress > 0) {
       final ringPaint = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
+        ..strokeWidth = 2.4
         ..strokeCap = StrokeCap.round;
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: 10),
+        Rect.fromCircle(center: center, radius: 10.5),
         -1.5707963,
         6.2831853 * progress,
         false,

@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Campus",
-    short_name: "Campus",
+    name: "CampusArc",
+    short_name: "CampusArc",
     description:
-      "AI-Powered Collaboration — college notes, live schedule, campus events, and class workspaces.",
+      "AI-powered college collaboration workspace — notes, live schedule, campus events, assignments, and class hubs.",
     start_url: "/",
     display: "standalone",
     background_color: "#0b0714",

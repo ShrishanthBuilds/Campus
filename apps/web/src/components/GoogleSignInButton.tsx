@@ -51,7 +51,7 @@ export function GoogleSignInButton({
         window.location.assign(targetStartUrl);
       }, 250);
     } catch {
-      setErrorMsg("Unable to start Google Sign-In. Use Email/Password or Frontend Preview below.");
+      setErrorMsg("Unable to start Google Sign-In. Please try again or use Email and Password.");
       setPending(false);
     }
   }

@@ -10,6 +10,7 @@ import {
   setPreviewRole,
 } from "../lib/api";
 import { GoogleSignInButton } from "./GoogleSignInButton";
+import { PublicLegalFooter } from "./PublicLegalFooter";
 
 type AuthMode = "login" | "signup" | "forgot";
 
@@ -293,6 +294,8 @@ export function AuthSignInPanel({
       >
         Explore without signing in
       </button>
+
+      <PublicLegalFooter compact currentPath="/signin" />
     </div>
   );
 }

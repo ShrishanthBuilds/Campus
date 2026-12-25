@@ -1,9 +1,11 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveServerApiBase, resolveServerApiBases } from "./server-api-proxy";
+import { proxyApiRequest, resolveServerApiBase, resolveServerApiBases } from "./server-api-proxy";
 
 describe("resolveServerApiBase", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it("uses local loopback default on localhost when unset", () => {
@@ -64,7 +66,7 @@ describe("resolveServerApiBase", () => {
     vi.stubEnv("NETLIFY", "true");
     vi.stubEnv("NODE_ENV", "production");
 
-    expect(resolveServerApiBases("campus-book.netlify.app")).toEqual({
+    expect(resolveServerApiBases("campusarc.netlify.app")).toEqual({
       ok: true,
       baseUrls: [
         "https://api-primary.onrender.com",
@@ -72,5 +74,67 @@ describe("resolveServerApiBase", () => {
         "https://api-backup-2.onrender.com",
       ],
     });
+  });
+});
+
+describe("proxyApiRequest", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("omits upstream content-length header when forwarding responses", async () => {
+    vi.stubEnv("API_CORE_URL", "https://api-primary.onrender.com");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "content-length": "999",
+          },
+        });
+      }),
+    );
+
+    const req = new Request("https://campusarc.netlify.app/api/backend/health");
+    const res = await proxyApiRequest(req, "/health");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-length")).toBeNull();
+  });
+
+  it("does not buffer oversized chunked JSON bodies beyond 262144 bytes for retry", async () => {
+    vi.stubEnv("API_CORE_URL", "https://api-primary.onrender.com");
+    vi.stubEnv("API_FALLBACK_URLS", "https://api-backup.onrender.com");
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.body).toBeInstanceOf(ReadableStream);
+      const text = await new Response(init?.body as BodyInit).text();
+      expect(text.length).toBeGreaterThan(262_144);
+      throw new Error("primary failed");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const bigPayload = JSON.stringify({ data: "a".repeat(300_000) });
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const enc = new TextEncoder().encode(bigPayload);
+        controller.enqueue(enc.slice(0, 150_000));
+        controller.enqueue(enc.slice(150_000));
+        controller.close();
+      },
+    });
+    const req = new Request("https://campusarc.netlify.app/api/backend/notes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+
+    const res = await proxyApiRequest(req, "/notes");
+    expect(res.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const json = (await res.json()) as { error: { message: string } };
+    expect(json.error.message).toContain("CampusArc API");
   });
 });

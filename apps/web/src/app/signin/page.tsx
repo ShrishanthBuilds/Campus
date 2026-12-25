@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { AuthSignInPanel } from "../../components/AuthSignInPanel";
 import { CosmicDotCanvas } from "../../components/CosmicDotCanvas";
 import { LoadingScreen } from "../../components/LoadingScreen";
@@ -22,7 +22,6 @@ function SignInContent() {
   const nextRaw = searchParams.get("next");
   const oauthError = searchParams.get("oauthError");
   const modeParam = searchParams.get("mode");
-  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -30,18 +29,12 @@ function SignInContent() {
       if (!active) return;
       if (res.ok) {
         router.replace(safeNext(nextRaw));
-        return;
       }
-      setChecking(false);
     });
     return () => {
       active = false;
     };
   }, [router, nextRaw]);
-
-  if (checking) {
-    return <LoadingScreen message="Checking session..." />;
-  }
 
   return (
     <div className="sc-fullpage-auth" style={{ position: "relative" }}>
@@ -61,14 +54,14 @@ function SignInContent() {
             <div className="sc-auth-brand">
               <img
                 src="/images/campus-crest.png"
-                alt="Campus logo"
+                alt="CampusArc logo"
                 width={44}
                 height={44}
                 style={{ objectFit: "cover", borderRadius: "10px", flexShrink: 0 }}
               />
               <div>
                 <h1 className="card__title" style={{ margin: 0, fontSize: "1.35rem" }}>
-                  Campus
+                  CampusArc
                 </h1>
                 <p
                   className="muted"

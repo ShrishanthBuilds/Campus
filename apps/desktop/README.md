@@ -1,11 +1,10 @@
-# SmartCampus AI Desktop (`@smartcampus/desktop`)
+# CampusArc Desktop (`@smartcampus/desktop`)
 
-Electron desktop wrapper for SmartCampus AI.
+Electron desktop wrapper for CampusArc.
 
 ## Run Locally
 
-1. Start the SmartCampus AI backend (`4000`), AI service (`8000`), and web app (`3000`).
-2. Install Electron in `apps/desktop`:
+1. Install Electron in `apps/desktop`:
    ```bash
    cd apps/desktop
    npm install
@@ -16,4 +15,4 @@ Electron desktop wrapper for SmartCampus AI.
    npm run desktop:start
    ```
 
-Set `SMARTCAMPUS_WEB_URL` to point the desktop client to a custom deployment URL (defaults to `http://localhost:3000`).
+Set `SMARTCAMPUS_WEB_URL` to point the desktop client to a custom deployment URL (defaults to `https://campusarc.netlify.app`).

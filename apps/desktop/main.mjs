@@ -8,22 +8,43 @@ const __dirname = path.dirname(__filename);
 
 const WEB_URL = process.env.SMARTCAMPUS_WEB_URL || "https://campusarc.netlify.app";
 const ALLOWED_ORIGIN = new URL(WEB_URL).origin;
+const PRIVACY_URL = `${ALLOWED_ORIGIN}/privacy`;
+const TERMS_URL = `${ALLOWED_ORIGIN}/terms`;
+const ICON_PATH = path.join(__dirname, "campus-crest.png");
+const OFFLINE_PATH = path.join(__dirname, "offline.html");
 
 let mainWindow = null;
+
+function openExternalSafe(targetUrl) {
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      void shell.openExternal(parsed.toString()).catch(() => {});
+    }
+  } catch {
+    // Ignore malformed external URLs
+  }
+}
 
 function buildAppMenu() {
   const navigateTo = (routePath) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    void mainWindow.loadURL(`${ALLOWED_ORIGIN}${routePath}`);
+    void mainWindow.loadURL(`${ALLOWED_ORIGIN}${routePath}`).catch(() => {});
   };
 
   const template = [
     {
-      label: "SmartCampus",
+      label: "CampusArc",
       submenu: [
         { label: "Home", accelerator: "CmdOrCtrl+1", click: () => navigateTo("/") },
         { label: "Classes", accelerator: "CmdOrCtrl+2", click: () => navigateTo("/classes") },
         { label: "Schedule", accelerator: "CmdOrCtrl+3", click: () => navigateTo("/schedule") },
+        { label: "Notes", accelerator: "CmdOrCtrl+4", click: () => navigateTo("/notes") },
+        { label: "Assignments", accelerator: "CmdOrCtrl+5", click: () => navigateTo("/assignments") },
+        { label: "Events", click: () => navigateTo("/events") },
+        { label: "Notifications", click: () => navigateTo("/notifications") },
+        { label: "Profile", click: () => navigateTo("/profile") },
+        { type: "separator" },
         { label: "Admin Users", click: () => navigateTo("/admin/users") },
         { type: "separator" },
         { role: "quit" },
@@ -74,6 +95,24 @@ function buildAppMenu() {
         { role: "togglefullscreen" },
       ],
     },
+    {
+      label: "Help",
+      submenu: [
+        {
+          label: "Open CampusArc in Browser",
+          click: () => openExternalSafe(`${ALLOWED_ORIGIN}/`),
+        },
+        { type: "separator" },
+        {
+          label: "Privacy Policy",
+          click: () => openExternalSafe(PRIVACY_URL),
+        },
+        {
+          label: "Terms of Service",
+          click: () => openExternalSafe(TERMS_URL),
+        },
+      ],
+    },
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -97,8 +136,10 @@ function createWindow() {
     height: 820,
     minWidth: 920,
     minHeight: 620,
-    title: "SmartCampus AI",
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b1113" : "#f8fafc",
+    title: "CampusArc",
+    icon: ICON_PATH,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#070e10" : "#f3f7f6",
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -107,23 +148,60 @@ function createWindow() {
     },
   });
 
+  const syncWindowBackground = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#070e10" : "#f3f7f6");
+    }
+  };
+  nativeTheme.on("updated", syncWindowBackground);
+  mainWindow.once("closed", () => {
+    nativeTheme.removeListener("updated", syncWindowBackground);
+  });
+
+  mainWindow.once("ready-to-show", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+  });
+
+  // Fallback so the window always becomes visible even if a page takes longer to paint
+  setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.show();
+    }
+  }, 4000);
+
+  // Keep external navigation safely in the OS default browser
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith("file://")) return;
+    if (!isInternalAppUrl(url)) {
+      event.preventDefault();
+      openExternalSafe(url);
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isInternalAppUrl(url)) {
       return { action: "allow" };
     }
-    void shell.openExternal(url);
+    openExternalSafe(url);
     return { action: "deny" };
   });
 
-  mainWindow.webContents.on("did-fail-load", (_event, errorCode, _desc, validatedURL) => {
-    if (errorCode === -3) return; // Aborted navigation
-    if (validatedURL.startsWith("file://")) return;
-    void mainWindow?.loadFile(path.join(__dirname, "offline.html"), {
-      query: { target: WEB_URL },
-    });
-  });
+  // Only replace the page with offline.html when the MAIN FRAME fails to load
+  mainWindow.webContents.on(
+    "did-fail-load",
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame) return;
+      if (errorCode === -3) return; // Aborted navigation
+      if (validatedURL.startsWith("file://")) return;
+      void mainWindow
+        ?.loadFile(OFFLINE_PATH, {
+          query: { target: WEB_URL, reason: errorDescription || "Network error" },
+        })
+        .catch(() => {});
+    },
+  );
 
-  void mainWindow.loadURL(WEB_URL);
+  void mainWindow.loadURL(WEB_URL).catch(() => {});
 }
 
 const gotLock = app.requestSingleInstanceLock();

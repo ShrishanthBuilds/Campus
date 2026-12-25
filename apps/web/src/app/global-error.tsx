@@ -48,9 +48,9 @@ export default function GlobalError({
             border: "1px solid rgba(148, 163, 184, 0.25)",
           }}
         >
-          <h1 style={{ marginTop: 0, fontSize: "1.25rem" }}>Campus needs a quick refresh</h1>
+          <h1 style={{ marginTop: 0, fontSize: "1.25rem" }}>CampusArc needs a quick refresh</h1>
           <p style={{ opacity: 0.85, fontSize: "0.92rem" }}>
-            A new version of Campus was built or updated. Click Reload to load the latest files.
+            A new version of CampusArc was built or updated. Click Reload to load the latest files.
           </p>
           <div style={{ display: "flex", gap: "0.6rem" }}>
             <button

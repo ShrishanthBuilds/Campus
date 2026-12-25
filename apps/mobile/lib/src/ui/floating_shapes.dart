@@ -200,6 +200,7 @@ class _FloatingShapesPainter extends CustomPainter {
   bool shouldRepaint(covariant _FloatingShapesPainter oldDelegate) {
     return oldDelegate.phase != phase ||
         oldDelegate.primary != primary ||
+        oldDelegate.secondary != secondary ||
         oldDelegate.surfaceTint != surfaceTint;
   }
 }

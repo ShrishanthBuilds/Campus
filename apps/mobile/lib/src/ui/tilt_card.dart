@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'effects_controller.dart';
+import 'theme.dart';
 
 class TiltCard extends StatefulWidget {
   const TiltCard({
@@ -111,6 +112,7 @@ class _TiltCardState extends State<TiltCard>
       color: widget.color,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(widget.borderRadius),
+        side: BorderSide(color: CampusColors.border(context)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(

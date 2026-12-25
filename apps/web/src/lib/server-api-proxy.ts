@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 const DEFAULT_LOCAL_API_BASE = "http://127.0.0.1:4010";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 55_000;
+const MAX_BUFFERED_JSON_BYTES = 262_144;
 
 function readRuntimeEnv(key: string): string | undefined {
   // Dynamic property lookup prevents Next.js build-time dead-code replacement.
@@ -107,7 +108,7 @@ export function resolveServerApiBases(incomingHost?: string | null): ServerApiPo
       ok: false,
       code: "API_NOT_CONFIGURED",
       message:
-        "SmartCampus API URL is not configured on the web server. Set API_CORE_URL or API_INTERNAL_URL (plus optional API_FALLBACK_URLS) in your Netlify or Render dashboard.",
+        "CampusArc API URL is not configured on the web server. Set API_CORE_URL or API_INTERNAL_URL (plus optional API_FALLBACK_URLS) in your Netlify or Render dashboard.",
     };
   }
 
@@ -180,7 +181,6 @@ function copyUpstreamHeaders(upstream: Response): Headers {
   const copyNames = [
     "content-type",
     "content-disposition",
-    "content-length",
     "location",
     "x-request-id",
   ];
@@ -201,6 +201,61 @@ function copyUpstreamHeaders(upstream: Response): Headers {
     if (single) resHeaders.append("Set-Cookie", single);
   }
   return resHeaders;
+}
+
+async function readJsonBodyWithLimit(
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<{
+  readonly bufferedBody?: ArrayBuffer;
+  readonly streamBody?: ReadableStream<Uint8Array>;
+  readonly canRetryBody: boolean;
+}> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    chunks.push(value);
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      let prefixSent = false;
+      const streamBody = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (!prefixSent) {
+            prefixSent = true;
+            for (const chunk of chunks) {
+              controller.enqueue(chunk);
+            }
+            return;
+          }
+          const next = await reader.read();
+          if (next.done) {
+            controller.close();
+            return;
+          }
+          if (next.value) {
+            controller.enqueue(next.value);
+          }
+        },
+        async cancel(reason) {
+          await reader.cancel(reason);
+        },
+      });
+      return { streamBody, canRetryBody: false };
+    }
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bufferedBody: combined.buffer, canRetryBody: true };
 }
 
 export async function proxyApiRequest(
@@ -233,17 +288,24 @@ export async function proxyApiRequest(
   const timeoutMs = options?.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
 
   const hasBody = method !== "GET" && method !== "HEAD" && request.body !== null;
-  const contentLengthHeader = Number(request.headers.get("content-length") ?? "0");
-  const isSmallJsonBody =
-    hasBody &&
-    (request.headers.get("content-type")?.includes("application/json") ?? false) &&
-    contentLengthHeader <= 262_144;
+  const contentLengthRaw = request.headers.get("content-length");
+  const parsedContentLength = contentLengthRaw !== null ? Number(contentLengthRaw) : NaN;
+  const knownSmallContentLength =
+    Number.isFinite(parsedContentLength) && parsedContentLength >= 0
+      ? parsedContentLength <= MAX_BUFFERED_JSON_BYTES
+      : true;
+  const isJsonBody = request.headers.get("content-type")?.includes("application/json") ?? false;
 
   let bufferedBody: ArrayBuffer | undefined;
-  if (isSmallJsonBody) {
-    bufferedBody = await request.arrayBuffer();
+  let passthroughBody: ReadableStream<Uint8Array> | null = request.body;
+  let canRetryBody = !hasBody;
+
+  if (hasBody && isJsonBody && knownSmallContentLength && request.body) {
+    const readResult = await readJsonBodyWithLimit(request.body, MAX_BUFFERED_JSON_BYTES);
+    bufferedBody = readResult.bufferedBody;
+    passthroughBody = readResult.streamBody ?? null;
+    canRetryBody = readResult.canRetryBody;
   }
-  const canRetryBody = !hasBody || bufferedBody !== undefined;
 
   const attemptFetch = async (baseUrl: string): Promise<Response> => {
     const fetchInit: RequestInit & { duplex?: "half" } = {
@@ -255,14 +317,13 @@ export async function proxyApiRequest(
     };
     if (bufferedBody !== undefined) {
       fetchInit.body = bufferedBody;
-    } else if (hasBody) {
-      fetchInit.body = request.body;
+    } else if (hasBody && passthroughBody !== null) {
+      fetchInit.body = passthroughBody;
       fetchInit.duplex = "half";
     }
     return fetch(`${baseUrl}${normalizedPath}`, fetchInit);
   };
 
-  let lastUpstream: Response | null = null;
   for (let i = 0; i < pool.baseUrls.length; i++) {
     const baseUrl = pool.baseUrls[i]!;
     const hasFallback = i + 1 < pool.baseUrls.length && canRetryBody;
@@ -273,7 +334,6 @@ export async function proxyApiRequest(
         !(upstream.headers.get("content-type") ?? "").includes("application/json");
 
       if (isTransientGateway && hasFallback) {
-        lastUpstream = upstream;
         continue;
       }
       if (isTransientGateway && canRetryBody) {
@@ -286,7 +346,6 @@ export async function proxyApiRequest(
         !(upstream.headers.get("content-type") ?? "").includes("application/json")
       ) {
         if (hasFallback) {
-          lastUpstream = upstream;
           continue;
         }
         return NextResponse.json(
@@ -295,7 +354,7 @@ export async function proxyApiRequest(
             error: {
               code: "UPSTREAM_UNAVAILABLE",
               message:
-                "SmartCampus API is currently waking up or unreachable. Please try again in a few seconds.",
+                "CampusArc API is currently waking up or unreachable. Please try again in a few seconds.",
             },
           },
           { status: 502, headers: { "Cache-Control": "no-store" } },
@@ -310,16 +369,16 @@ export async function proxyApiRequest(
       if (hasFallback) {
         continue;
       }
+      break;
     }
   }
 
-  void lastUpstream;
   return NextResponse.json(
     {
       ok: false,
       error: {
         code: "UPSTREAM_UNAVAILABLE",
-        message: "SmartCampus API is currently unreachable. Please try again.",
+        message: "CampusArc API is currently unreachable. Please try again.",
       },
     },
     { status: 502, headers: { "Cache-Control": "no-store" } },
