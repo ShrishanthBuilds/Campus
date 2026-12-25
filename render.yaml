@@ -36,9 +36,9 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: WEB_ORIGIN
-        value: https://smartcampus-web-c25i.onrender.com
+        value: https://campusarc.netlify.app
       - key: GOOGLE_REDIRECT_URI
-        value: https://smartcampus-web-c25i.onrender.com/api/backend/auth/google/callback
+        value: https://campusarc.netlify.app/api/backend/auth/google/callback
       - key: AI_SERVICE_URL
         fromService:
           type: web
