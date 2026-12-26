@@ -516,9 +516,13 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
               onClick={handleSelectStartHub}
               className="card stack items-center text-center cursor-pointer w-full"
               style={{
-                padding: "14px 12px",
-                gap: "5px",
-                maxWidth: "185px",
+                padding: "18px 16px",
+                gap: "6px",
+                maxWidth: "206px",
+                minHeight: "130px",
+                height: "auto",
+                justifyContent: "center",
+                overflow: "visible",
                 borderColor: phase === "idle" ? "#2dd4bf" : activeBranch.accent,
                 boxShadow:
                   phase === "idle"
@@ -529,8 +533,8 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
               <span className="badge badge--ok" style={{ fontSize: "0.66rem" }}>
                 START HERE
               </span>
-              <strong style={{ fontSize: "0.98rem" }}>CampusArc</strong>
-              <span className="muted" style={{ fontSize: "0.73rem", lineHeight: 1.3 }}>
+              <strong style={{ fontSize: "0.98rem", lineHeight: 1.25 }}>CampusArc</strong>
+              <span className="muted" style={{ fontSize: "0.74rem", lineHeight: 1.4 }}>
                 Click to start, or pick any topic →
               </span>
             </button>

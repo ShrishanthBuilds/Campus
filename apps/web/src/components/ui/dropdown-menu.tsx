@@ -17,7 +17,7 @@ export const DropdownMenuContent = React.forwardRef<
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        "card stack sc-enter z-[120] min-w-[196px] p-2 gap-1 backdrop-blur-lg shadow-2xl outline-none",
+        "card stack sc-dropdown-content z-[120] min-w-[208px] p-1.5 gap-0.5 outline-none",
         className,
       )}
       {...props}
@@ -32,7 +32,7 @@ export const DropdownMenuItem = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
-    className={cn("btn btn--ghost justify-start w-full outline-none cursor-pointer", className)}
+    className={cn("btn btn--ghost sc-dropdown-item", className)}
     {...props}
   />
 ));

@@ -1,5 +1,14 @@
 "use client";
 
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Compass,
+  Eye,
+  EyeOff,
+  GraduationCap,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -150,17 +159,23 @@ export function AuthSignInPanel({
           </button>
         </div>
       ) : (
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <h2 className="card__title" style={{ margin: 0, fontSize: "1.08rem" }}>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="card__title text-[1.08rem] font-semibold" style={{ margin: 0 }}>
             Reset password
           </h2>
-          <button type="button" className="sc-text-btn" onClick={() => switchMode("login")}>
-            Back to Login
+          <button
+            type="button"
+            className="sc-text-btn inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[0.84rem] font-semibold transition-opacity hover:opacity-80"
+            style={{ color: "var(--text)", whiteSpace: "nowrap", width: "fit-content" }}
+            onClick={() => switchMode("login")}
+          >
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Back to Login</span>
           </button>
         </div>
       )}
 
-      <form className="stack sc-step-enter sc-credentials-box" key={mode} onSubmit={handleSubmit}>
+      <form className="stack sc-step-enter sc-credentials-box gap-3.5" key={mode} onSubmit={handleSubmit}>
         {mode === "signup" && (
           <>
             <label className="sc-field">
@@ -179,23 +194,30 @@ export function AuthSignInPanel({
             </label>
             <div className="sc-field">
               <span className="sc-field__label">Account role (Student by default)</span>
-              <div className="row" style={{ gap: "0.45rem" }}>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {(
                   [
-                    { value: "student", label: "Student (Default)" },
-                    { value: "teacher", label: "Teacher" },
+                    { value: "student", label: "Student (Default)", icon: GraduationCap },
+                    { value: "teacher", label: "Teacher", icon: BookOpen },
                   ] as const
-                ).map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className={`btn ${signupRole === option.value ? "sc-btn-primary" : "btn--secondary"}`}
-                    style={{ flex: 1 }}
-                    onClick={() => setSignupRole(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
+                ).map((option) => {
+                  const Icon = option.icon;
+                  const active = signupRole === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={active}
+                      className={`btn inline-flex min-h-11 items-center justify-center gap-2 ${
+                        active ? "sc-btn-primary" : "btn--secondary"
+                      }`}
+                      onClick={() => setSignupRole(option.value)}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{option.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </>
@@ -215,12 +237,13 @@ export function AuthSignInPanel({
         </label>
 
         {mode !== "forgot" && (
-          <div className="stack" style={{ gap: "0.45rem" }}>
+          <div className="flex flex-col gap-1.5">
             <label className="sc-field">
               <span className="sc-field__label">Password</span>
               <div className="sc-password-wrap">
                 <input
                   className="input sc-input sc-input--lg"
+                  style={{ paddingRight: "5.25rem" }}
                   type={showPassword ? "text" : "password"}
                   required
                   minLength={mode === "signup" ? 8 : 1}
@@ -232,18 +255,29 @@ export function AuthSignInPanel({
                 />
                 <button
                   type="button"
-                  className="sc-password-toggle"
+                  className="sc-password-toggle inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-opacity hover:opacity-80"
+                  style={{ color: "var(--text)" }}
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
-                  {showPassword ? "Hide" : "Show"}
+                  {showPassword ? (
+                    <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{showPassword ? "Hide" : "Show"}</span>
                 </button>
               </div>
             </label>
 
             {mode === "login" && (
-              <div className="row" style={{ justifyContent: "flex-end" }}>
-                <button type="button" className="sc-text-btn" onClick={() => switchMode("forgot")}>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  className="sc-text-btn shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[0.83rem] font-semibold transition-opacity hover:opacity-80"
+                  style={{ color: "var(--text-muted)", whiteSpace: "nowrap", width: "fit-content" }}
+                  onClick={() => switchMode("forgot")}
+                >
                   Forgot password?
                 </button>
               </div>
@@ -252,32 +286,44 @@ export function AuthSignInPanel({
         )}
 
         {mode === "forgot" && (
-          <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
+          <p className="muted m-0 text-[0.86rem] leading-relaxed">
             We&apos;ll send an email with a <strong>Verify &amp; Reset Password</strong> button so
             you can reset your password in your browser.
           </p>
         )}
 
-        {error && <div className="sc-alert sc-alert--error">{error}</div>}
-        {notice && <div className="sc-alert sc-alert--success">{notice}</div>}
+        {error && (
+          <div className="sc-alert sc-alert--error" role="alert">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div className="sc-alert sc-alert--success" role="status">
+            {notice}
+          </div>
+        )}
 
         <button
           type="submit"
-          className="btn sc-btn-primary sc-btn-full sc-btn-lg"
+          aria-busy={submitting}
+          className="btn sc-btn-primary sc-btn-full sc-btn-lg inline-flex min-h-11 items-center justify-center gap-2"
           disabled={submitting}
         >
           {submitting ? <span className="sc-btn-spinner" aria-hidden="true" /> : null}
-          {submitting
-            ? mode === "forgot"
-              ? "Sending email..."
-              : mode === "signup"
-                ? "Creating account..."
-                : "Logging in..."
-            : mode === "forgot"
-              ? "Send verification email"
-              : mode === "signup"
-                ? "Create Account"
-                : "Login"}
+          <span>
+            {submitting
+              ? mode === "forgot"
+                ? "Sending email..."
+                : mode === "signup"
+                  ? "Creating account..."
+                  : "Logging in..."
+              : mode === "forgot"
+                ? "Send verification email"
+                : mode === "signup"
+                  ? "Create Account"
+                  : "Login"}
+          </span>
+          {!submitting ? <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" /> : null}
         </button>
       </form>
 
@@ -289,10 +335,11 @@ export function AuthSignInPanel({
 
       <button
         type="button"
-        className="btn btn--secondary sc-btn-full sc-explore-btn"
+        className="btn btn--secondary sc-btn-full sc-explore-btn inline-flex min-h-11 items-center justify-center gap-2"
         onClick={handleExploreWithoutSigningIn}
       >
-        Explore without signing in
+        <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>Explore without signing in</span>
       </button>
 
       <PublicLegalFooter compact currentPath="/signin" />

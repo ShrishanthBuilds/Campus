@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ChevronDown, Sparkles } from "lucide-react";
+import { Bell, ChevronDown, LogIn, LogOut, Settings, Sparkles, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -499,47 +499,52 @@ function AppShellInner({ children }: { children: ReactNode }) {
       {signOutOverlayNode}
 
       <main className="app-main sc-stage w-full">
-        <header className="sc-topbar sc-glass">
-          <div className="sc-topbar__title flex items-center gap-3">
+        <header
+          className="sc-topbar sc-glass mb-3 rounded-2xl border border-[var(--border)] sm:mb-4"
+          style={{ paddingInline: "0.9rem", paddingBlock: "0.55rem", gap: "0.5rem" }}
+        >
+          <div className="sc-topbar__title flex min-w-0 items-center gap-2 sm:gap-3">
             <Link
               href="/"
               title="CampusArc — AI-Powered Academic Collaboration"
-              className="inline-flex items-center gap-2 text-[1.02rem] font-bold text-inherit no-underline"
+              className="group inline-flex min-w-0 items-center gap-2 text-[1.02rem] font-bold tracking-[-0.015em] text-inherit no-underline transition-opacity duration-150 hover:opacity-90 hover:no-underline"
             >
               <Image
                 src="/images/campus-crest.png"
                 alt="CampusArc logo"
-                width={30}
-                height={30}
+                width={32}
+                height={32}
                 priority
-                className="shrink-0 rounded-lg object-cover"
+                className="shrink-0 rounded-lg object-cover ring-1 ring-[var(--border)] transition-transform duration-200 group-hover:scale-[1.04]"
               />
-              <span>CampusArc</span>
+              <span className="truncate">CampusArc</span>
             </Link>
             {user ? (
               isTeacherDisplay ? (
-                <span className="badge badge--ok">
+                <span className="badge badge--ok hidden shrink-0 items-center sm:inline-flex">
                   TEACHER
                   {renderVerifiedBlueTick()}
                 </span>
               ) : (
-                <span className="badge badge--ok">{user.role.toUpperCase()}</span>
+                <span className="badge badge--ok hidden shrink-0 sm:inline-flex">
+                  {user.role.toUpperCase()}
+                </span>
               )
             ) : null}
           </div>
-          <div className="sc-topbar__actions flex-col items-end gap-1.5">
+          <div className="sc-topbar__actions flex shrink-0 items-center gap-1.5 sm:gap-2">
             {user ? (
               <>
-                <div className="row relative items-center gap-2">
+                <div className="relative flex items-center gap-1.5 sm:gap-2">
                   {!user.id.startsWith("preview-") && (
                     <button
                       type="button"
                       aria-label="Open CampusArc AI"
                       title="CampusArc AI"
-                      className="btn btn--secondary inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1 text-xs"
+                      className="btn btn--secondary inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold sm:px-3"
                       onClick={() => openAiAssistant({ mode: "general" })}
                     >
-                      <Sparkles className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>AI</span>
                     </button>
                   )}
@@ -559,11 +564,11 @@ function AppShellInner({ children }: { children: ReactNode }) {
                       <button
                         type="button"
                         aria-label="Notifications"
-                        className="btn btn--secondary inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1 text-xs"
+                        className="btn btn--secondary inline-flex min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
                       >
-                        <Bell className="h-4 w-4" aria-hidden="true" />
+                        <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
                         {unreadCount > 0 ? (
-                          <span className="badge badge--ok min-h-[18px] rounded-full px-1.5 text-[0.7rem]">
+                          <span className="badge badge--ok min-h-[18px] rounded-full px-1.5 text-[0.7rem] font-bold">
                             {unreadCount}
                           </span>
                         ) : null}
@@ -574,8 +579,8 @@ function AppShellInner({ children }: { children: ReactNode }) {
                       aria-label="Notifications"
                       className="w-[min(360px,calc(100vw-1.5rem))] max-h-[420px] p-3 gap-2"
                     >
-                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--border)]">
-                        <strong className="text-sm">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+                        <strong className="text-sm font-semibold">
                           Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
                         </strong>
                         <span className="muted text-xs">Click to open</span>
@@ -583,28 +588,30 @@ function AppShellInner({ children }: { children: ReactNode }) {
 
                       <div className="stack gap-1.5 overflow-y-auto max-h-[330px] pr-0.5">
                         {notifLoading ? (
-                          <p className="muted m-0 text-xs">Loading notifications...</p>
+                          <p className="muted m-0 py-2 text-xs">Loading notifications...</p>
                         ) : recentNotifications.length === 0 ? (
-                          <p className="muted m-0 text-xs">No notifications right now.</p>
+                          <p className="muted m-0 py-2 text-xs">No notifications right now.</p>
                         ) : (
                           recentNotifications.map((n) => (
                             <button
                               key={n.id}
                               type="button"
-                              className={`list-item flex flex-col w-full text-left cursor-pointer px-2.5 py-2 gap-1 text-xs ${
+                              className={`list-item flex flex-col w-full text-left cursor-pointer px-3 py-2.5 gap-1 text-xs transition-transform duration-150 hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                                 n.readAt === null
-                                  ? "border-teal-500/45 bg-teal-500/10"
-                                  : "border-[var(--border)]"
+                                  ? "border-l-[3px] border-l-[var(--accent)] border-[var(--border-strong,var(--border))]"
+                                  : "border-[var(--border)] opacity-90"
                               }`}
                               onClick={() => void handleNotificationClick(n)}
                             >
-                              <div className="flex items-center justify-between gap-1.5 w-full">
-                                <strong className="text-xs truncate">{n.title}</strong>
+                              <div className="flex items-center justify-between gap-2 w-full">
+                                <strong className="text-xs font-semibold truncate">{n.title}</strong>
                                 {n.readAt === null ? (
                                   <span
                                     aria-label="Unread"
-                                    className="h-2 w-2 rounded-full bg-teal-500 shrink-0"
-                                  />
+                                    className="badge badge--ok min-h-[16px] shrink-0 rounded-full px-1.5 py-0 text-[0.62rem] font-bold"
+                                  >
+                                    New
+                                  </span>
                                 ) : null}
                               </div>
                               <div className="muted text-[0.74rem] leading-snug line-clamp-2">
@@ -631,7 +638,8 @@ function AppShellInner({ children }: { children: ReactNode }) {
                       <button
                         type="button"
                         aria-haspopup="menu"
-                        className="btn btn--secondary inline-flex min-h-9 items-center gap-2 rounded-full py-1 pl-1.5 pr-2.5"
+                        aria-label={`Account menu for ${user.name || user.email}`}
+                        className="btn btn--secondary inline-flex min-h-9 max-w-[160px] items-center gap-1.5 rounded-full py-1 pl-1.5 pr-2.5 sm:max-w-[220px] sm:gap-2"
                       >
                         {user.photoUrl ? (
                           <Image
@@ -641,47 +649,55 @@ function AppShellInner({ children }: { children: ReactNode }) {
                             height={26}
                             unoptimized
                             referrerPolicy="no-referrer"
-                            className="rounded-full object-cover border border-[var(--border)]"
+                            className="shrink-0 rounded-full object-cover border border-[var(--border)]"
                           />
                         ) : (
                           <span
                             aria-hidden="true"
-                            className="sc-avatar-fallback inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-xs font-bold"
+                            className="sc-avatar-fallback inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full text-xs font-bold"
                           >
                             {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
                           </span>
                         )}
-                        <span className="text-[0.84rem] font-semibold">
+                        <span className="hidden truncate text-[0.82rem] font-semibold sm:inline sm:text-[0.84rem]">
                           {user.name || user.email}
                         </span>
-                        <ChevronDown className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 shrink-0 opacity-85 transition-transform duration-200 ${
+                            profileMenuOpen ? "rotate-180" : ""
+                          }`}
+                          aria-hidden="true"
+                        />
                       </button>
                     </PopoverTrigger>
-                    <PopoverContent role="menu" className="w-[196px] p-2 gap-1">
+                    <PopoverContent role="menu" className="w-[208px] p-2 gap-1">
                       <Link
                         role="menuitem"
                         href="/profile"
-                        className="btn btn--ghost justify-start w-full"
+                        className="btn btn--ghost inline-flex w-full items-center justify-start gap-2.5 rounded-xl px-3 py-2 text-sm"
                         onClick={() => setProfileMenuOpen(false)}
                       >
-                        Profile
+                        <User className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+                        <span>Profile</span>
                       </Link>
                       <Link
                         role="menuitem"
                         href="/settings"
-                        className="btn btn--ghost justify-start w-full"
+                        className="btn btn--ghost inline-flex w-full items-center justify-start gap-2.5 rounded-xl px-3 py-2 text-sm"
                         onClick={() => setProfileMenuOpen(false)}
                       >
-                        Settings
+                        <Settings className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+                        <span>Settings</span>
                       </Link>
                       <hr className="my-1 border-0 border-t border-[var(--border)]" />
                       <button
                         type="button"
                         role="menuitem"
-                        className="btn btn--danger justify-start w-full"
+                        className="btn btn--danger inline-flex w-full items-center justify-start gap-2.5 rounded-xl px-3 py-2 text-sm"
                         onClick={(e) => void handleSignOut(e)}
                       >
-                        Sign Out
+                        <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Sign Out</span>
                       </button>
                     </PopoverContent>
                   </Popover>
@@ -690,9 +706,10 @@ function AppShellInner({ children }: { children: ReactNode }) {
             ) : (
               <Link
                 href="/signin"
-                className="btn sc-btn-primary min-h-9 px-4 py-1.5 text-[0.86rem]"
+                className="btn sc-btn-primary inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-4 py-1.5 text-[0.86rem] font-semibold"
               >
-                Sign In
+                <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Sign In</span>
               </Link>
             )}
           </div>

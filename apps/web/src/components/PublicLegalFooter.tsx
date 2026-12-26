@@ -21,29 +21,15 @@ export function PublicLegalFooter({
   return (
     <footer
       aria-label="CampusArc legal and navigation links"
-      className={className}
-      style={{
-        borderTop: "1px solid var(--border)",
-        paddingTop: compact ? "0.5rem" : "1rem",
-        marginTop: compact ? "0.25rem" : "1.5rem",
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "0.5rem 1rem",
-        fontSize: compact ? "0.75rem" : "0.84rem",
-        color: "var(--text-muted)",
-      }}
+      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[var(--border)] ${
+        compact ? "mt-1 pt-2.5 text-[0.76rem]" : "mt-6 pt-4 text-[0.84rem]"
+      } ${className}`.trim()}
+      style={{ color: "var(--text-muted)" }}
     >
-      <span style={{ opacity: 0.9 }}>CampusArc · Academic Collaboration</span>
+      <span className="font-medium opacity-90">CampusArc · Academic Collaboration</span>
       <nav
         aria-label="Legal navigation"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: compact ? "0.45rem 0.75rem" : "0.5rem 1rem",
-        }}
+        className={`flex flex-wrap items-center ${compact ? "gap-x-1 gap-y-1" : "gap-x-2 gap-y-1"}`}
       >
         {LEGAL_LINKS.map((item) => {
           const isCurrent = currentPath === item.href;
@@ -52,11 +38,10 @@ export function PublicLegalFooter({
               key={item.href}
               href={item.href}
               aria-current={isCurrent ? "page" : undefined}
-              style={{
-                color: isCurrent ? "var(--text)" : "var(--text-muted)",
-                fontWeight: isCurrent ? 600 : 500,
-                textDecoration: "none",
-              }}
+              className={`inline-flex min-h-7 items-center rounded-md px-2 py-0.5 no-underline transition-opacity duration-150 hover:underline hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                isCurrent ? "font-semibold opacity-100" : "font-medium opacity-85"
+              }`}
+              style={{ color: isCurrent ? "var(--text)" : "var(--text-muted)" }}
             >
               {item.label}
             </Link>

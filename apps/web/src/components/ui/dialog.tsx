@@ -26,7 +26,7 @@ export const DialogContent = React.forwardRef<
     <div className="sc-dialog-wrap">
       <DialogPrimitive.Content
         ref={ref}
-        className={cn("card stack sc-enter sc-dialog-content gap-3", className)}
+        className={cn("card stack sc-dialog-content gap-3.5 p-5 sm:p-6 outline-none", className)}
         {...props}
       >
         {children}

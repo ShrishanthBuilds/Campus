@@ -172,7 +172,14 @@ export function LiquidGlassBottomNav({
   useEffect(() => {
     const el = activeItemRef.current;
     if (el && typeof el.scrollIntoView === "function") {
-      el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        inline: "center",
+        block: "nearest",
+      });
     }
   }, [activeRouteIndex]);
 
@@ -187,6 +194,7 @@ export function LiquidGlassBottomNav({
         >
           {safeItems.map((tab, idx) => {
             const isActive = idx === activeRouteIndex;
+            const hasBadge = tab.badge !== undefined && tab.badge > 0;
             return (
               <Link
                 key={tab.href}
@@ -194,7 +202,10 @@ export function LiquidGlassBottomNav({
                 href={tab.href}
                 prefetch
                 aria-current={isActive ? "page" : undefined}
-                className={`sc-liquid-nav__item ${isActive ? "is-active" : ""}`}
+                aria-label={hasBadge ? `${tab.label} (${tab.badge} unread)` : undefined}
+                className={`sc-liquid-nav__item min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  isActive ? "is-active" : ""
+                }`}
                 onMouseEnter={() => router.prefetch(tab.href)}
                 onFocus={() => router.prefetch(tab.href)}
               >
@@ -202,8 +213,10 @@ export function LiquidGlassBottomNav({
                   <NavIcon href={tab.href} />
                 </span>
                 <span className="sc-liquid-nav__label">{tab.label}</span>
-                {tab.badge !== undefined && tab.badge > 0 ? (
-                  <span className="sc-liquid-nav__badge">{tab.badge}</span>
+                {hasBadge ? (
+                  <span className="sc-liquid-nav__badge" aria-hidden="true">
+                    {tab.badge}
+                  </span>
                 ) : null}
               </Link>
             );

@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Copy, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { prepareGoogleSignInSafe } from "../lib/api";
 
@@ -72,10 +73,13 @@ export function GoogleSignInButton({
   }
 
   return (
-    <div className="stack" style={{ gap: "0.45rem" }}>
+    <div className="flex flex-col gap-2">
       <button
         type="button"
-        className={`btn sc-google-btn ${fullWidth ? "sc-btn-full" : ""}`}
+        aria-busy={pending}
+        className={`btn sc-google-btn inline-flex min-h-11 items-center justify-center gap-2.5 text-[0.94rem] font-semibold ${
+          fullWidth ? "sc-btn-full" : ""
+        }`}
         style={style}
         disabled={pending}
         onClick={() => void handleClick()}
@@ -88,7 +92,7 @@ export function GoogleSignInButton({
             height="18"
             viewBox="0 0 24 24"
             aria-hidden="true"
-            style={{ flexShrink: 0 }}
+            className="shrink-0"
           >
             <path
               fill="#4285F4"
@@ -118,19 +122,26 @@ export function GoogleSignInButton({
       )}
 
       {googleUrl && (
-        <div
-          className="row"
-          style={{ justifyContent: "center", alignItems: "center", gap: "0.5rem" }}
-        >
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
-            className="btn btn--secondary sc-copy-link-btn"
+            className="btn btn--secondary sc-copy-link-btn inline-flex min-h-9 items-center gap-1.5"
             onClick={() => void handleCopyLink()}
           >
-            {copied ? "Copied Link!" : "Copy Link"}
+            {copied ? (
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{copied ? "Copied Link!" : "Copy Link"}</span>
           </button>
-          <a href={googleUrl} className="sc-text-btn">
-            Open in this browser
+          <a
+            href={googleUrl}
+            className="sc-text-btn inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold transition-opacity hover:opacity-80"
+            style={{ color: "var(--text)" }}
+          >
+            <span>Open in this browser</span>
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </a>
         </div>
       )}

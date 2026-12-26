@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight, CalendarClock, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { UserRole } from "@smartcampus/contracts";
@@ -192,58 +193,32 @@ export function RoleHeroBanner({
   const primaryTint = primarySlot ? getSubjectTint(primarySlot.subject) : null;
 
   return (
-    <section className="sc-role-hero sc-enter">
+    <section className="sc-role-hero sc-enter pb-24 sm:pb-28">
       <div className="sc-role-hero__content">
-        <h1 className="sc-role-hero__title">Welcome back, {cleanName || config.roleTitle}</h1>
-        <p
-          className="sc-role-hero__quote"
-          style={{
-            marginTop: "0.9rem",
-            marginBottom: "0.5rem",
-            fontSize: "0.9rem",
-            fontWeight: 400,
-            letterSpacing: "0.18em",
-            textTransform: "uppercase",
-            opacity: 0.84,
-            lineHeight: 1.6,
-            maxWidth: "40rem",
-            marginLeft: "auto",
-            marginRight: "auto",
-          }}
-        >
+        <span className="badge badge--ok inline-flex items-center gap-1.5 px-3 py-1 text-[0.72rem] font-semibold tracking-[0.04em] uppercase">
+          {config.roleTitle} Workspace
+        </span>
+        <h1 className="sc-role-hero__title tracking-[-0.025em]">
+          Welcome back, {cleanName || config.roleTitle}
+        </h1>
+        <p className="sc-role-hero__quote mx-auto mb-1 mt-1 max-w-[40rem] text-[0.82rem] font-normal uppercase leading-[1.65] tracking-[0.16em] opacity-85 sm:text-[0.9rem]">
           THE BEST WAY TO PREDICT THE FUTURE IS TO INVENT IT
         </p>
 
         {showClassCard && slotReady ? (
           <div
-            className="sc-role-hero__note-card"
+            className="sc-role-hero__note-card sc-enter sc-enter--d1 mt-1 w-full max-w-[500px] gap-2 p-4 text-left transition-transform duration-200 hover:-translate-y-0.5"
             aria-label="Real schedule next status"
-            style={{
-              width: "100%",
-              maxWidth: "460px",
-              padding: "0.65rem 0.9rem",
-              textAlign: "left",
-              marginTop: "0.25rem",
-              gap: "0.28rem",
-              ...(primaryTint ? { borderLeft: `4px solid ${primaryTint.border}` } : {}),
-            }}
+            style={primaryTint ? { borderLeft: `4px solid ${primaryTint.border}` } : undefined}
           >
-            <div
-              className="row"
-              style={{
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "0.5rem",
-              }}
-            >
-              <div className="row" style={{ alignItems: "center", gap: "0.45rem" }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className={`badge ${current || next ? "badge--ok" : "badge--pending"}`}
-                  style={{ fontSize: "0.68rem", letterSpacing: "0.03em", padding: "2px 8px" }}
+                  className={`badge ${current || next ? "badge--ok" : "badge--pending"} shrink-0 px-2.5 py-0.5 text-[0.68rem] font-semibold tracking-[0.03em]`}
                 >
                   {current ? "● LIVE" : next ? "UP NEXT" : "SCHEDULE"}
                 </span>
-                <span style={{ fontSize: "0.78rem", fontWeight: 600, opacity: 0.9 }}>
+                <span className="truncate text-[0.79rem] font-semibold opacity-90">
                   {current
                     ? `${current.timeLabel}${current.minutesRemaining ? ` · ${current.minutesRemaining}m left` : ""}`
                     : next
@@ -255,67 +230,89 @@ export function RoleHeroBanner({
                       : "No slots yet"}
                 </span>
               </div>
-              <Link href="/schedule" className="sc-text-btn" style={{ fontSize: "0.78rem" }}>
-                Schedule →
+              <Link
+                href="/schedule"
+                className="sc-text-btn inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.78rem] font-semibold transition-opacity hover:opacity-80"
+                style={{ color: "var(--text)" }}
+              >
+                <span>Schedule</span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </Link>
             </div>
 
             {primarySlot ? (
-              <div className="stack" style={{ gap: "0.18rem" }}>
-                <div
-                  className="row"
-                  style={{ justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}
-                >
-                  <strong style={{ fontSize: "0.94rem", lineHeight: 1.25 }}>
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="min-w-0 truncate text-[0.95rem] font-semibold leading-snug">
                     {primarySlot.subject}
                   </strong>
                   {primarySlot.room && (
-                    <span className="badge" style={{ fontSize: "0.66rem", padding: "1px 7px" }}>
+                    <span className="badge shrink-0 px-2 py-0.5 text-[0.66rem] font-semibold">
                       {primarySlot.room}
                     </span>
                   )}
                 </div>
-                <div
-                  className="muted"
-                  style={{
-                    fontSize: "0.77rem",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {primarySlot.detail}
-                </div>
+                <div className="muted truncate text-[0.79rem]">{primarySlot.detail}</div>
                 {current?.progressPercent !== undefined && (
                   <div
                     aria-label={`Lecture progress ${current.progressPercent}%`}
-                    style={{
-                      height: "4px",
-                      borderRadius: "999px",
-                      background: "var(--border)",
-                      overflow: "hidden",
-                      marginTop: "2px",
-                    }}
+                    className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--border)]"
                   >
                     <div
+                      className="h-full rounded-full transition-[width] duration-300 ease-out"
                       style={{
                         width: `${current.progressPercent}%`,
-                        height: "100%",
-                        background: primaryTint?.border ?? "#14b8a6",
-                        borderRadius: "999px",
-                        transition: "width 0.4s ease",
+                        background: primaryTint?.border ?? "var(--accent)",
                       }}
                     />
                   </div>
                 )}
               </div>
             ) : (
-              <div className="muted" style={{ fontSize: "0.78rem" }}>
+              <div className="muted text-[0.8rem]">
                 Open Schedule to Auto Arrange or add periods.
               </div>
             )}
           </div>
         ) : null}
+
+        <div className="sc-enter sc-enter--d2 mt-2 flex flex-wrap items-center justify-center gap-2.5">
+          {role === "admin" ? (
+            <>
+              <Link
+                href="/admin/users"
+                className="btn sc-btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-5 text-[0.9rem]"
+              >
+                <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Manage Users</span>
+              </Link>
+              <Link
+                href="/admin/whatsapp"
+                className="btn btn--secondary inline-flex min-h-11 items-center justify-center gap-2 px-5 text-[0.9rem]"
+              >
+                <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>WhatsApp Console</span>
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/classes"
+                className="btn sc-btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-5 text-[0.9rem]"
+              >
+                <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Open Classes</span>
+              </Link>
+              <Link
+                href="/schedule"
+                className="btn btn--secondary inline-flex min-h-11 items-center justify-center gap-2 px-5 text-[0.9rem]"
+              >
+                <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>View Schedule</span>
+              </Link>
+            </>
+          )}
+        </div>
       </div>
     </section>
   );
