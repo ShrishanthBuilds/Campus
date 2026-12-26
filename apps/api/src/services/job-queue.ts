@@ -88,6 +88,8 @@ export class JobQueueService {
       const boss = new PgBoss({
         connectionString: this.options.databaseUrl,
         schema: "pgboss",
+        max: 2,
+        superviseIntervalSeconds: 60,
       });
       boss.on("error", (err: Error) => {
         this.options.logger.error("pg-boss error", { reason: err.message });
@@ -98,6 +100,8 @@ export class JobQueueService {
           retryLimit: 3,
           retryDelay: 5,
           retryBackoff: true,
+          expireInSeconds: 600,
+          deleteAfterSeconds: 24 * 60 * 60,
         });
       }
       this.boss = boss;
@@ -153,6 +157,7 @@ export class JobQueueService {
       const prisma = this.options.prisma;
       await this.boss.work<FileIngestionJobPayload>(
         QUEUE_NAMES.FILE_INGESTION,
+        { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: 3 },
         async (jobs: Job<FileIngestionJobPayload>[]) => {
           for (const job of jobs) {
             const d = job.data;
@@ -217,6 +222,7 @@ export class JobQueueService {
       const pushAdapter = this.options.pushAdapter;
       await this.boss.work<NotificationsFanoutJobPayload>(
         QUEUE_NAMES.NOTIFICATIONS_FANOUT,
+        { localConcurrency: 1, batchSize: 2, pollingIntervalSeconds: 3 },
         async (jobs: Job<NotificationsFanoutJobPayload>[]) => {
           for (const job of jobs) {
             await dispatchNotificationToUsers(prisma, pushAdapter, job.data);
@@ -224,9 +230,13 @@ export class JobQueueService {
         },
       );
 
-      await this.boss.work(QUEUE_NAMES.REMINDERS_TICK, async () => {
-        await generateDueEventReminders(prisma, pushAdapter);
-      });
+      await this.boss.work(
+        QUEUE_NAMES.REMINDERS_TICK,
+        { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: 30 },
+        async () => {
+          await generateDueEventReminders(prisma, pushAdapter);
+        },
+      );
       await this.boss.schedule(QUEUE_NAMES.REMINDERS_TICK, "* * * * *", {});
     }
   }
@@ -238,7 +248,7 @@ export class JobQueueService {
     const queueNames = Object.values(QUEUE_NAMES);
     const queuesRaw: QueueResult[] = await this.boss.getQueues(queueNames).catch(() => []);
     const jobsPerQueue = await Promise.all(
-      queueNames.map((name) => this.boss!.findJobs(name).catch(() => [])),
+      queueNames.map((name) => this.boss!.findJobs(name, { limit: 50 }).catch(() => [])),
     );
     const recentJobs = jobsPerQueue
       .flat()

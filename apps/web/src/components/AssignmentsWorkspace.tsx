@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { ClipboardCheck, Inbox, Plus, Search, Sparkles } from "lucide-react";
+import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   AcademicCatalogPayload,
   AiAssistantDraftAssignment,
@@ -62,6 +63,10 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
   const [submitContent, setSubmitContent] = useState("");
   const [submitUrl, setSubmitUrl] = useState("");
   const [submitBusy, setSubmitBusy] = useState(false);
+
+  // Search / filter state
+  const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearch = useDeferredValue(searchQuery);
 
   // Teacher / CR submissions drawer
   const [reviewingTarget, setReviewingTarget] = useState<AssignmentDto | null>(null);
@@ -136,7 +141,87 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
     return () => window.removeEventListener("sc-workspace-refresh", onRefresh);
   }, []);
 
-  if (loading) return <LoadingScreen message="Loading assignments..." />;
+  const activeClassId = initialClassId || classId || classes[0]?.id || "";
+  const activeClass = useMemo(
+    () => classes.find((c) => c.id === activeClassId) ?? null,
+    [classes, activeClassId],
+  );
+
+  const baseAssignments = useMemo(
+    () => (initialClassId ? assignments.filter((a) => a.classId === initialClassId) : assignments),
+    [assignments, initialClassId],
+  );
+
+  const visibleAssignments = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    if (!q) return baseAssignments;
+    return baseAssignments.filter((item) => {
+      const hay = [
+        item.title,
+        item.description ?? "",
+        item.className ?? "",
+        item.subjectCode ?? "",
+        item.subjectName ?? "",
+        item.subjectLabel ?? "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [baseAssignments, deferredSearch]);
+
+  // Build available subjects from the class's schedule subjects + matching branch catalog subjects
+  const classSubjectOptions = useMemo<Array<{ value: string; label: string }>>(() => {
+    const options: Array<{ value: string; label: string }> = [];
+    const seenNames = new Set<string>();
+    const activeBranchId = activeClass?.branchId || branchId;
+
+    const matchingCatalog = subjects.filter(
+      (s) => !activeBranchId || s.branchId === activeBranchId,
+    );
+    const scheduleNames = new Set<string>(activeClass?.classSubjects ?? []);
+    if (activeClass?.timetableEntries) {
+      for (const entry of activeClass.timetableEntries) {
+        const clean = entry.subject.replace(/\((?:B\d+|Batch\s*\d+|Lab|Tutorial)\)/gi, "").trim();
+        if (clean && !/^(?:tea|lunch)?\s*break$/i.test(clean)) {
+          scheduleNames.add(clean);
+        }
+      }
+    }
+
+    for (const schedName of scheduleNames) {
+      const norm = schedName.toLowerCase();
+      if (seenNames.has(norm)) continue;
+      seenNames.add(norm);
+      const catalogMatch = matchingCatalog.find(
+        (s) => s.name.toLowerCase() === norm || s.code.toLowerCase() === norm,
+      );
+      if (catalogMatch) {
+        options.push({
+          value: `id:${catalogMatch.id}`,
+          label: `${catalogMatch.code} — ${catalogMatch.name}`,
+        });
+      } else {
+        options.push({
+          value: `label:${schedName}`,
+          label: schedName,
+        });
+      }
+    }
+
+    for (const s of matchingCatalog) {
+      const norm = s.name.toLowerCase();
+      if (seenNames.has(norm)) continue;
+      seenNames.add(norm);
+      options.push({
+        value: `id:${s.id}`,
+        label: `${s.code} — ${s.name}`,
+      });
+    }
+    return options;
+  }, [activeClass, branchId, subjects]);
+
+  if (loading) return <LoadingScreen message="Taking a breath — loading your assignments…" />;
 
   if (!user || user.id.startsWith("preview-")) {
     return (
@@ -188,62 +273,6 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
   const canCreate = user.role === "teacher" || user.role === "cr" || user.role === "admin";
   const canSubmit = user.role === "student" || user.role === "cr";
   const canGrade = user.role === "teacher" || user.role === "admin";
-  const activeClassId = initialClassId || classId || classes[0]?.id || "";
-  const activeClass = classes.find((c) => c.id === activeClassId) ?? null;
-  const visibleAssignments = initialClassId
-    ? assignments.filter((a) => a.classId === initialClassId)
-    : assignments;
-
-  // Build available subjects from the class's schedule subjects + matching branch catalog subjects
-  const classSubjectOptions: Array<{ value: string; label: string }> = (() => {
-    const options: Array<{ value: string; label: string }> = [];
-    const seenNames = new Set<string>();
-    const activeBranchId = activeClass?.branchId || branchId;
-
-    const matchingCatalog = subjects.filter(
-      (s) => !activeBranchId || s.branchId === activeBranchId,
-    );
-    const scheduleNames = new Set<string>(activeClass?.classSubjects ?? []);
-    if (activeClass?.timetableEntries) {
-      for (const entry of activeClass.timetableEntries) {
-        const clean = entry.subject.replace(/\((?:B\d+|Batch\s*\d+|Lab|Tutorial)\)/gi, "").trim();
-        if (clean && !/^(?:tea|lunch)?\s*break$/i.test(clean)) {
-          scheduleNames.add(clean);
-        }
-      }
-    }
-
-    for (const schedName of scheduleNames) {
-      const norm = schedName.toLowerCase();
-      if (seenNames.has(norm)) continue;
-      seenNames.add(norm);
-      const catalogMatch = matchingCatalog.find(
-        (s) => s.name.toLowerCase() === norm || s.code.toLowerCase() === norm,
-      );
-      if (catalogMatch) {
-        options.push({
-          value: `id:${catalogMatch.id}`,
-          label: `${catalogMatch.code} — ${catalogMatch.name}`,
-        });
-      } else {
-        options.push({
-          value: `label:${schedName}`,
-          label: schedName,
-        });
-      }
-    }
-
-    for (const s of matchingCatalog) {
-      const norm = s.name.toLowerCase();
-      if (seenNames.has(norm)) continue;
-      seenNames.add(norm);
-      options.push({
-        value: `id:${s.id}`,
-        label: `${s.code} — ${s.name}`,
-      });
-    }
-    return options;
-  })();
 
   function openGiveAssignmentModal() {
     setError(null);
@@ -469,40 +498,55 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
   return (
     <div className="stack">
       <section className="card stack sc-enter">
-        <div
-          className="row"
-          style={{
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "10px",
-          }}
-        >
+        <div className="row flex-wrap items-center justify-between gap-2.5">
           <div>
-            <h1 className="page-title" style={{ margin: 0 }}>
-              Assignments
-            </h1>
-            <p className="muted" style={{ margin: "0.25rem 0 0" }}>
+            <h1 className="page-title m-0">Assignments</h1>
+            <p className="muted m-0 mt-1 text-[0.88rem] leading-relaxed">
               {canCreate
-                ? "Give assignments for your class and track student completion."
-                : "View your class assignments, due dates, grades, and submit work directly."}
+                ? "Share assignments clearly and follow your class progress at a glance."
+                : "Stay on top of due dates, read feedback, and turn in your work calmly."}
             </p>
           </div>
-          <div className="row" style={{ alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            <span className="badge badge--ok">{visibleAssignments.length} active</span>
+          <div className="row flex-wrap items-center gap-2">
+            <span className="badge badge--ok">{baseAssignments.length} active</span>
             {canCreate && (
               <button
                 type="button"
-                className="btn sc-btn-primary"
+                className="btn sc-btn-primary inline-flex min-h-10 items-center justify-center gap-1.5"
                 onClick={openGiveAssignmentModal}
               >
-                Give Assignment
+                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Give Assignment</span>
               </button>
             )}
           </div>
         </div>
-        {error ? <div className="alert alert--error">{error}</div> : null}
-        {notice ? <div className="alert alert--ok">{notice}</div> : null}
+        {baseAssignments.length >= 2 && (
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="muted pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 opacity-70"
+            />
+            <input
+              type="search"
+              className="input sc-input min-h-10 w-full !pl-10"
+              aria-label="Search assignments"
+              placeholder="Filter by title, subject, or class…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+        )}
+        {error ? (
+          <div className="sc-alert sc-alert--error" role="alert">
+            {error}
+          </div>
+        ) : null}
+        {notice ? (
+          <div className="sc-alert sc-alert--success" role="status">
+            {notice}
+          </div>
+        ) : null}
       </section>
 
       {canCreate && showCreateModal && (
@@ -510,41 +554,23 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
           role="dialog"
           aria-modal="true"
           aria-label="Give Assignment"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 22, 0.82)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9000,
-            padding: "16px",
-          }}
+          className="sc-dialog-overlay fixed inset-0 z-[9000] flex items-center justify-center p-4"
         >
-          <section
-            className="card stack sc-enter"
-            style={{ width: "100%", maxWidth: "540px", maxHeight: "90vh", overflowY: "auto" }}
-          >
-            <div
-              className="row"
-              style={{
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "8px",
-              }}
-            >
-              <h2 className="card__title" style={{ margin: 0 }}>
-                Give Assignment
-              </h2>
-              <div className="row" style={{ gap: "8px", alignItems: "center" }}>
-                <button type="button" className="btn btn--secondary" onClick={handleOpenMakeWithAi}>
-                  Make an assignment via AI
+          <section className="card stack sc-enter max-h-[90vh] w-full max-w-[540px] overflow-y-auto">
+            <div className="row flex-wrap items-center justify-between gap-2">
+              <h2 className="card__title m-0">Give Assignment</h2>
+              <div className="row flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn--secondary inline-flex min-h-10 items-center justify-center gap-1.5"
+                  onClick={handleOpenMakeWithAi}
+                >
+                  <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Make an assignment via AI</span>
                 </button>
                 <button
                   type="button"
-                  className="btn btn--secondary"
+                  className="btn btn--secondary inline-flex min-h-10 items-center justify-center"
                   onClick={() => setShowCreateModal(false)}
                 >
                   Close
@@ -649,11 +675,37 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
       )}
 
       <section className="stack">
-        {visibleAssignments.length === 0 ? (
-          <div className="card">
-            <p className="muted" style={{ margin: 0 }}>
-              No assignments posted for your classes yet.
+        {baseAssignments.length === 0 ? (
+          <div className="card stack sc-enter items-center px-6 py-10 text-center">
+            <div
+              aria-hidden="true"
+              className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border-strong,var(--border))] bg-[var(--surface-muted)] text-[var(--text)]"
+            >
+              <ClipboardCheck className="h-7 w-7 opacity-85" />
+            </div>
+            <div className="stack gap-1">
+              <strong className="text-[1.02rem]">
+                {canCreate ? "Ready when you are" : "All caught up for now"}
+              </strong>
+              <p className="muted mx-auto m-0 max-w-[420px] text-[0.9rem] leading-relaxed">
+                {canCreate
+                  ? "No assignments posted for your classes yet. Create one manually or draft it with AI."
+                  : "No assignments posted for your classes yet — enjoy the breathing room."}
+              </p>
+            </div>
+          </div>
+        ) : visibleAssignments.length === 0 ? (
+          <div className="card stack sc-enter items-center px-6 py-8 text-center">
+            <p className="muted m-0 text-[0.92rem]">
+              No assignments match &ldquo;{searchQuery.trim()}&rdquo;.
             </p>
+            <button
+              type="button"
+              className="btn btn--secondary inline-flex min-h-10 items-center justify-center px-4"
+              onClick={() => setSearchQuery("")}
+            >
+              Clear filter
+            </button>
           </div>
         ) : (
           visibleAssignments.map((item) => (
@@ -781,21 +833,10 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
         <div
           role="dialog"
           aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 22, 0.82)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9000,
-            padding: "16px",
-          }}
+          className="sc-dialog-overlay fixed inset-0 z-[9000] flex items-center justify-center p-4"
         >
           <form
-            className="card stack sc-enter"
-            style={{ width: "100%", maxWidth: "480px" }}
+            className="card stack sc-enter w-full max-w-[480px]"
             onSubmit={(e) => void handleSubmitWork(e)}
           >
             <h3 className="card__title">Submit — {submittingTarget.title}</h3>
@@ -839,38 +880,26 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
         <div
           role="dialog"
           aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 22, 0.82)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9000,
-            padding: "16px",
-          }}
+          className="sc-dialog-overlay fixed inset-0 z-[9000] flex items-center justify-center p-4"
         >
-          <div
-            className="card stack sc-enter"
-            style={{ width: "100%", maxWidth: "620px", maxHeight: "82vh", overflowY: "auto" }}
-          >
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <h3 className="card__title" style={{ margin: 0 }}>
-                Submissions — {reviewingTarget.title}
-              </h3>
+          <div className="card stack sc-enter max-h-[82vh] w-full max-w-[620px] overflow-y-auto">
+            <div className="row flex-wrap items-center justify-between gap-2">
+              <h3 className="card__title m-0">Submissions — {reviewingTarget.title}</h3>
               <button
                 type="button"
-                className="btn btn--secondary"
+                className="btn btn--secondary inline-flex min-h-10 items-center justify-center"
                 onClick={() => setReviewingTarget(null)}
               >
                 Close
               </button>
             </div>
             {submissions.length === 0 ? (
-              <p className="muted" style={{ margin: 0 }}>
-                No student submissions yet.
-              </p>
+              <div className="list-item stack items-center py-8 text-center">
+                <Inbox aria-hidden="true" className="muted h-6 w-6 opacity-75" />
+                <p className="muted m-0 text-[0.9rem]">
+                  No student submissions just yet — they&apos;ll appear here as work comes in.
+                </p>
+              </div>
             ) : (
               submissions.map((sub) => {
                 const draft = gradeDrafts[sub.id] ?? { marks: "", feedback: "" };
@@ -983,10 +1012,10 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
               <img
                 src={`${apiBaseUrl()}/assignments/${previewAttachmentTarget.id}/attachment?mode=inline`}
                 alt={previewAttachmentTarget.attachmentName ?? "Assignment attachment"}
-                className="max-h-[62vh] w-full rounded-lg border border-[var(--border)] bg-black/25 object-contain"
+                className="max-h-[62vh] w-full rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] object-contain"
               />
             ) : previewAttachmentText !== null ? (
-              <pre className="max-h-[62vh] overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--border)] bg-slate-950/80 p-3.5 text-xs leading-relaxed text-slate-100">
+              <pre className="max-h-[62vh] overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-xs leading-relaxed text-[var(--text)]">
                 {previewAttachmentText}
               </pre>
             ) : previewAttachmentTarget.attachmentMimeType === "application/pdf" ? (

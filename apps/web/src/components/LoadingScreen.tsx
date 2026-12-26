@@ -1,7 +1,9 @@
 export function LoadingScreen({
-  message = "Preparing your Campus workspace…",
+  message = "Taking a breath — preparing your Campus workspace…",
+  subtitle = "Everything's saved safely.",
 }: {
   readonly message?: string;
+  readonly subtitle?: string;
 }) {
   return (
     <div className="sc-loading-stage sc-enter" role="status" aria-live="polite" aria-busy="true">
@@ -26,7 +28,7 @@ export function LoadingScreen({
               <span className="sc-loading-title">Campus</span>
               <span className="sc-load-badge">Syncing</span>
             </div>
-            <p className="sc-load-subtitle">{message}</p>
+            <p className="sc-load-subtitle whitespace-normal leading-snug">{message}</p>
           </div>
         </div>
 
@@ -48,6 +50,16 @@ export function LoadingScreen({
             <span className="sc-skeleton sc-skeleton--line" />
           </div>
         </div>
+
+        {subtitle ? (
+          <p className="muted relative z-[1] m-0 flex items-center justify-center gap-2 text-center text-[0.78rem]">
+            <span
+              aria-hidden="true"
+              className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500/80 motion-safe:animate-pulse"
+            />
+            <span>{subtitle}</span>
+          </p>
+        ) : null}
       </div>
     </div>
   );

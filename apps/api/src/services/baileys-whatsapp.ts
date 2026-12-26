@@ -26,6 +26,7 @@ const ACCOUNT_KEY = "primary";
 const QR_TTL_MS = 60_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_MESSAGES = 12;
+const MAX_RATE_BUCKETS = 1_000;
 const PROCESS_TIMEOUT_MS = 25_000;
 
 // Silent pino-compatible logger so Baileys never dumps auth keys or QR strings to stdout.
@@ -133,6 +134,21 @@ export class BaileysWhatsAppManager implements WhatsAppOutboundAdapter {
 
   private isRateLimited(senderKey: string): boolean {
     const now = Date.now();
+    if (this.rateBuckets.size >= MAX_RATE_BUCKETS) {
+      for (const [k, timestamps] of this.rateBuckets) {
+        const alive = timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+        if (alive.length === 0) {
+          this.rateBuckets.delete(k);
+        } else {
+          this.rateBuckets.set(k, alive);
+        }
+      }
+      while (this.rateBuckets.size >= MAX_RATE_BUCKETS) {
+        const oldestKey = this.rateBuckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.rateBuckets.delete(oldestKey);
+      }
+    }
     const recent = (this.rateBuckets.get(senderKey) ?? []).filter(
       (ts) => now - ts < RATE_LIMIT_WINDOW_MS,
     );
@@ -505,6 +521,7 @@ export class BaileysWhatsAppManager implements WhatsAppOutboundAdapter {
       return;
     }
 
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const result = await Promise.race([
         handleIncomingWhatsAppMessage(
@@ -522,12 +539,13 @@ export class BaileysWhatsAppManager implements WhatsAppOutboundAdapter {
             attachment,
           },
         ),
-        new Promise<never>((_, reject) =>
-          setTimeout(
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
             () => reject(new Error("WhatsApp message processing timed out")),
             PROCESS_TIMEOUT_MS,
-          ),
-        ),
+          );
+          timeoutId.unref();
+        }),
       ]);
 
       await this.recordMessageLog({
@@ -553,6 +571,10 @@ export class BaileysWhatsAppManager implements WhatsAppOutboundAdapter {
         status: "error",
         errorSummary: err instanceof Error ? err.message : "Unknown processing error",
       });
+    } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+      }
     }
   }
 

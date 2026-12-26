@@ -80,5 +80,9 @@ describe("motion algorithms", () => {
 
     expect(cache.invalidatePrefix("/events")).toBe(1);
     expect(cache.getStats().size).toBe(1);
+
+    // pruneExpired removes only stale entries without evicting fresh ones
+    cache.set("/old", "x", 10, 20);
+    expect(cache.pruneExpired(Date.now() + 100)).toBeGreaterThanOrEqual(1);
   });
 });

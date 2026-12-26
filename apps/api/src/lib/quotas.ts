@@ -15,8 +15,23 @@ export interface HiddenAiQuotaOutcome {
 }
 
 const memoryBuckets = new Map<string, { count: number; resetAtMs: number }>();
+const MAX_MEMORY_BUCKETS = 2_000;
 const ONE_DAY_SECONDS = 24 * 60 * 60;
 const ONE_DAY_MS = ONE_DAY_SECONDS * 1000;
+
+function pruneMemoryBuckets(nowMs: number): void {
+  if (memoryBuckets.size < MAX_MEMORY_BUCKETS) return;
+  for (const [k, entry] of memoryBuckets) {
+    if (entry.resetAtMs <= nowMs) {
+      memoryBuckets.delete(k);
+    }
+  }
+  while (memoryBuckets.size >= MAX_MEMORY_BUCKETS) {
+    const oldestKey = memoryBuckets.keys().next().value;
+    if (oldestKey === undefined) break;
+    memoryBuckets.delete(oldestKey);
+  }
+}
 
 export function resetMemoryQuotaBucketsForTest(): void {
   memoryBuckets.clear();
@@ -66,6 +81,7 @@ export async function enforceUserQuota(
   }
 
   const nowMs = now.getTime();
+  pruneMemoryBuckets(nowMs);
   const prev = memoryBuckets.get(windowKey);
   if (!prev || prev.resetAtMs <= nowMs) {
     memoryBuckets.set(windowKey, { count: 1, resetAtMs: nowMs + ONE_DAY_MS });
@@ -110,6 +126,7 @@ export async function trackHiddenAiChatQuota(
 
   if (count === null) {
     const nowMs = now.getTime();
+    pruneMemoryBuckets(nowMs);
     const prev = memoryBuckets.get(windowKey);
     if (!prev || prev.resetAtMs <= nowMs) {
       count = 1;

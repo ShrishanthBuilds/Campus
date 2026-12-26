@@ -122,23 +122,46 @@ export function createNotificationsRouter(options: NotificationsRouterOptions): 
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders?.();
-    res.write(`event: connected\ndata: ${JSON.stringify({ userId: principal.userId })}\n\n`);
-
-    const unsubscribe = sharedRealtimeBus.subscribeUser(principal.userId, (evt) => {
-      if (res.writableEnded) return;
-      res.write(`event: ${evt.event}\ndata: ${JSON.stringify(evt.payload)}\n\n`);
-    });
-    const keepalive = setInterval(() => {
-      if (!res.writableEnded) {
-        res.write(": keepalive\n\n");
+    let cleaned = false;
+    let keepalive: ReturnType<typeof setInterval> | null = null;
+    let unsubscribe: (() => void) | null = null;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (keepalive) {
+        clearInterval(keepalive);
+        keepalive = null;
       }
+      if (unsubscribe) {
+        unsubscribe();
+        unsubscribe = null;
+      }
+    };
+
+    const safeWrite = (chunk: string) => {
+      if (cleaned || res.writableEnded || res.destroyed) {
+        cleanup();
+        return;
+      }
+      try {
+        res.write(chunk);
+      } catch {
+        cleanup();
+      }
+    };
+
+    safeWrite(`event: connected\ndata: ${JSON.stringify({ userId: principal.userId })}\n\n`);
+
+    unsubscribe = sharedRealtimeBus.subscribeUser(principal.userId, (evt) => {
+      safeWrite(`event: ${evt.event}\ndata: ${JSON.stringify(evt.payload)}\n\n`);
+    });
+    keepalive = setInterval(() => {
+      safeWrite(": keepalive\n\n");
     }, 20_000);
     keepalive.unref();
 
-    req.on("close", () => {
-      clearInterval(keepalive);
-      unsubscribe();
-    });
+    req.on("close", cleanup);
+    res.on("close", cleanup);
   });
 
   router.post(

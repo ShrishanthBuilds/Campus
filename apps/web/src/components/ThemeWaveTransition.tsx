@@ -1,6 +1,6 @@
 "use client";
 
-import { shouldSkipHeavyEffects } from "../lib/flip";
+import { getTierProfile, isReducedMotion } from "../lib/perf-tier";
 
 export interface ThemeWaveDetail {
   readonly theme: "dark" | "light";
@@ -8,10 +8,12 @@ export interface ThemeWaveDetail {
   readonly y: number;
 }
 
+let activeThemeAnim: Animation | null = null;
+
 /**
- * Triggers an ultra-fast directional swipe-in View Transition (<= 200ms)
- * on high-tier devices; switches theme instantaneously on mid/low tiers and
- * when reduced motion is enabled.
+ * Triggers an ultra-fast directional swipe-in View Transition (190ms)
+ * on high-tier devices; switches theme instantaneously on low/mid tiers and
+ * when reduced motion is enabled with zero lag.
  */
 export function triggerThemeWaveTransition(
   nextTheme: "dark" | "light",
@@ -19,7 +21,9 @@ export function triggerThemeWaveTransition(
   _y: number,
   onApply: () => void,
 ): void {
-  if (typeof window === "undefined" || shouldSkipHeavyEffects()) {
+  if (typeof window === "undefined" || isReducedMotion() || !getTierProfile().allowWaves) {
+    activeThemeAnim?.cancel();
+    activeThemeAnim = null;
     onApply();
     return;
   }
@@ -37,6 +41,8 @@ export function triggerThemeWaveTransition(
     return;
   }
 
+  activeThemeAnim?.cancel();
+  activeThemeAnim = null;
   root.dataset.themeTransition = nextTheme;
 
   const transition = doc.startViewTransition(() => {
@@ -50,15 +56,19 @@ export function triggerThemeWaveTransition(
       const anim = root.animate(
         [{ clipPath: fromClip }, { clipPath: "inset(0 0 0 0)" }] as Keyframe[],
         {
-          duration: 1000,
+          duration: 190,
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           pseudoElement: "::view-transition-new(root)",
         },
       );
+      activeThemeAnim = anim;
 
-      anim.onfinish = () => {
+      const clear = () => {
+        if (activeThemeAnim === anim) activeThemeAnim = null;
         delete root.dataset.themeTransition;
       };
+      anim.onfinish = clear;
+      anim.oncancel = clear;
     })
     .catch(() => {
       delete root.dataset.themeTransition;

@@ -316,15 +316,26 @@ export class SwrLruCache<T = unknown> {
 
   invalidatePrefix(prefix: string): number {
     let removed = 0;
-    for (const key of Array.from(this.store.keys())) {
+    for (const key of this.store.keys()) {
       if (key.startsWith(prefix)) {
         this.store.delete(key);
         removed += 1;
       }
     }
-    for (const key of Array.from(this.inflight.keys())) {
+    for (const key of this.inflight.keys()) {
       if (key.startsWith(prefix)) {
         this.inflight.delete(key);
+      }
+    }
+    return removed;
+  }
+
+  pruneExpired(now = Date.now()): number {
+    let removed = 0;
+    for (const [key, entry] of this.store.entries()) {
+      if (now - entry.storedAt > entry.staleTtlMs) {
+        this.store.delete(key);
+        removed += 1;
       }
     }
     return removed;

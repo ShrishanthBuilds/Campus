@@ -16,20 +16,87 @@ export function isReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+export interface PerfTierProfile {
+  readonly tier: PerfTier;
+  readonly maxDots: number;
+  readonly maxDpr: number;
+  readonly fpsCap: number;
+  readonly allowGlass: boolean;
+  readonly allowWaves: boolean;
+  readonly allowHeavyEffects: boolean;
+  readonly queryStaleTimeMs: number;
+  readonly queryGcTimeMs: number;
+  readonly refetchOnWindowFocus: boolean;
+}
+
+const TIER_PROFILES: Record<PerfTier, PerfTierProfile> = {
+  low: {
+    tier: "low",
+    maxDots: 0,
+    maxDpr: 1,
+    fpsCap: 0,
+    allowGlass: false,
+    allowWaves: false,
+    allowHeavyEffects: false,
+    queryStaleTimeMs: 10_000,
+    queryGcTimeMs: 60_000,
+    refetchOnWindowFocus: false,
+  },
+  mid: {
+    tier: "mid",
+    maxDots: 90,
+    maxDpr: 1.5,
+    fpsCap: 30,
+    allowGlass: true,
+    allowWaves: false,
+    allowHeavyEffects: false,
+    queryStaleTimeMs: 30_000,
+    queryGcTimeMs: 3 * 60_000,
+    refetchOnWindowFocus: false,
+  },
+  high: {
+    tier: "high",
+    maxDots: 260,
+    maxDpr: 2,
+    fpsCap: 60,
+    allowGlass: true,
+    allowWaves: true,
+    allowHeavyEffects: true,
+    queryStaleTimeMs: 60_000,
+    queryGcTimeMs: 10 * 60_000,
+    refetchOnWindowFocus: false,
+  },
+};
+
 export function detectHardwareTier(): PerfTier {
   if (typeof window === "undefined") return "mid";
   const nav = navigator as Navigator & {
     deviceMemory?: number;
     connection?: { saveData?: boolean };
   };
-  const mem = nav.deviceMemory ?? 4;
-  const cores = nav.hardwareConcurrency ?? 4;
+  const mem =
+    typeof nav.deviceMemory === "number" && Number.isFinite(nav.deviceMemory) && nav.deviceMemory > 0
+      ? nav.deviceMemory
+      : 4;
+  const cores =
+    typeof nav.hardwareConcurrency === "number" &&
+    Number.isFinite(nav.hardwareConcurrency) &&
+    nav.hardwareConcurrency > 0
+      ? nav.hardwareConcurrency
+      : 4;
   const saveData = Boolean(nav.connection?.saveData);
   const reduce = isReducedMotion();
 
-  if (reduce || saveData || mem <= 0.5 || cores <= 1) return "low";
-  if (mem <= 2 || cores <= 3) return "mid";
-  return "high";
+  if (reduce || saveData || mem <= 1.5 || cores <= 2) return "low";
+  if (mem <= 4 || cores <= 4) return "mid";
+  if (mem >= 6 && cores > 4) return "high";
+  return "mid";
+}
+
+export const detectPerfTier = detectHardwareTier;
+
+export function getTierProfile(tier: PerfTier = getPerfTier()): PerfTierProfile {
+  return TIER_PROFILES[tier];
 }
 
 export function getPerfTier(): PerfTier {
@@ -37,7 +104,7 @@ export function getPerfTier(): PerfTier {
   if (isReducedMotion()) return "low";
   const raw = document.documentElement.dataset.perf;
   if (raw === "low" || raw === "mid" || raw === "high") return raw;
-  return detectHardwareTier();
+  return detectPerfTier();
 }
 
 export function getPerfPreference(): PerfPreference {

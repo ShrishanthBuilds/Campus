@@ -9,6 +9,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { BookOpen, LogIn, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   DOCUMENT_CATEGORIES,
@@ -321,15 +322,24 @@ export function NotesWorkspace({
 
   if (!user) {
     return (
-      <section className="card stack">
-        <p className="muted m-0">Sign in to view your class notes mind map.</p>
+      <section className="card stack sc-enter items-center px-6 py-9 text-center">
+        <div
+          aria-hidden="true"
+          className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-strong,var(--border))] bg-[var(--surface-muted)] text-[var(--text)]"
+        >
+          <BookOpen className="h-6 w-6 opacity-85" />
+        </div>
+        <p className="muted m-0 max-w-[380px] text-[0.92rem] leading-relaxed">
+          Sign in to open your class notes mind map and keep study materials neatly organized.
+        </p>
         <div>
           <button
             type="button"
-            className="btn sc-btn-primary"
+            className="btn sc-btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-5"
             onClick={() => router.push("/signin")}
           >
-            Sign In
+            <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Sign In</span>
           </button>
         </div>
       </section>
@@ -377,20 +387,29 @@ export function NotesWorkspace({
         {canUpload && (
           <button
             type="button"
-            className="btn sc-btn-primary shrink-0"
+            className="btn sc-btn-primary inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5"
             onClick={() => {
               setUploadOutcome(null);
               setError(null);
               setUploadOpen(true);
             }}
           >
-            Upload
+            <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Upload</span>
           </button>
         )}
       </div>
 
-      {error && <div className="sc-alert sc-alert--error">{error}</div>}
-      {notice && <div className="sc-alert sc-alert--success">{notice}</div>}
+      {error && (
+        <div className="sc-alert sc-alert--error" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="sc-alert sc-alert--success" role="status">
+          {notice}
+        </div>
+      )}
       {uploadOutcome && uploadOutcome.outcome !== "accepted" && (
         <div className="alert">
           {uploadOutcome.outcome}: {uploadOutcome.message}
@@ -398,11 +417,20 @@ export function NotesWorkspace({
       )}
 
       {!initialClassId && classes.length === 0 ? (
-        <section className="card stack items-center py-8 text-center">
-          <p className="muted m-0">Join or create a class to access class-scoped notes.</p>
+        <section className="card stack sc-enter items-center px-6 py-9 text-center">
+          <div
+            aria-hidden="true"
+            className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-strong,var(--border))] bg-[var(--surface-muted)] text-[var(--text)]"
+          >
+            <BookOpen className="h-6 w-6 opacity-85" />
+          </div>
+          <p className="muted m-0 max-w-[420px] text-[0.92rem] leading-relaxed">
+            Your notes space is ready — join or create a class to start collecting shared notes and
+            study guides.
+          </p>
           <button
             type="button"
-            className="btn sc-btn-primary"
+            className="btn sc-btn-primary inline-flex min-h-11 items-center justify-center px-5"
             onClick={() => router.push("/classes")}
           >
             Open Classes
@@ -441,7 +469,7 @@ export function NotesWorkspace({
               <div className="row shrink-0 items-center gap-1.5">
                 <button
                   type="button"
-                  className="btn btn--secondary !min-h-8 !px-2.5 !py-1 text-xs"
+                  className="btn btn--secondary !min-h-9 !px-3 !py-1 text-xs"
                   onClick={() => void handleDownload(viewerResource)}
                 >
                   Download
@@ -449,7 +477,7 @@ export function NotesWorkspace({
                 <button
                   type="button"
                   aria-label="Close"
-                  className="btn btn--secondary !min-h-8 !px-2.5 !py-1 text-xs"
+                  className="btn btn--secondary !min-h-9 !px-3 !py-1 text-xs"
                   onClick={() => {
                     setViewerResource(null);
                     setViewerSignedUrl(null);
@@ -470,10 +498,10 @@ export function NotesWorkspace({
               <img
                 src={viewerSignedUrl}
                 alt={viewerResource.generatedName ?? viewerResource.originalName}
-                className="max-h-[62vh] w-full rounded-lg border border-[var(--border)] bg-black/25 object-contain"
+                className="max-h-[62vh] w-full rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] object-contain"
               />
             ) : viewerTextContent !== null ? (
-              <pre className="max-h-[62vh] overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--border)] bg-slate-950/80 p-3.5 text-xs leading-relaxed text-slate-100">
+              <pre className="max-h-[62vh] overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-xs leading-relaxed text-[var(--text)]">
                 {viewerTextContent}
               </pre>
             ) : viewerResource.mimeType === "application/pdf" ||

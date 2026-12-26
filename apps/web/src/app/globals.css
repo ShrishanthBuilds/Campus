@@ -2127,3 +2127,74 @@ html {
     opacity: 0;
   }
 }
+
+/* Safe offscreen rendering containment utilities (do NOT apply to sticky/fixed/popover roots) */
+.sc-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
+.sc-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
+/* Low-RAM (<= 1.5GB) & mid-RAM (2–4GB) GPU-safe adaptive rules */
+html[data-perf="mid"] .sc-dialog-overlay,
+html[data-perf="mid"] .sc-popover-content,
+html[data-perf="mid"] .sc-dropdown-content,
+html[data-perf="mid"] .sc-loading-card,
+html[data-perf="mid"] .sc-topbar {
+  backdrop-filter: blur(8px) saturate(112%);
+  -webkit-backdrop-filter: blur(8px) saturate(112%);
+}
+
+html[data-perf="low"] .sc-dialog-overlay,
+html[data-perf="low"] .sc-popover-content,
+html[data-perf="low"] .sc-dropdown-content,
+html[data-perf="low"] .sc-loading-card,
+html[data-perf="low"] .sc-topbar,
+html[data-perf="low"] .sc-liquid-nav {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-perf="low"] .sc-topbar,
+html[data-perf="low"] .sc-liquid-nav {
+  background: var(--surface) !important;
+}
+
+html[data-perf="low"] .sc-dialog-overlay {
+  background: rgba(5, 8, 16, 0.84);
+}
+
+html[data-perf="low"] .sc-load-aurora {
+  display: none !important;
+}
+
+html[data-perf="low"] .sc-orbit-ring,
+html[data-perf="low"] .sc-load-beam,
+html[data-perf="low"] .sc-skeleton {
+  will-change: auto;
+}
+
+html[data-perf="low"] .btn::before,
+html[data-perf="low"] .sc-btn-primary::before,
+html[data-perf="low"] .sc-btn-wave {
+  display: none !important;
+}
+
+html[data-perf="low"] .sc-enter,
+html[data-perf="low"] .sc-step-enter,
+html[data-perf="low"] .sc-page-transition {
+  animation: scLowOpacityIn 140ms ease-out both;
+}
+
+@keyframes scLowOpacityIn {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -443,6 +443,7 @@ export function createAcademicRouter(options: AcademicRouterOptions): Router {
     "/academic/color-slots",
     requireCapability({ capability: "subjects.read", resolvePrincipal: resolve }),
     async (_req, res) => {
+      res.setHeader("Cache-Control", "private, max-age=300, stale-while-revalidate=600");
       const slots = await options.prisma.subjectColorSlot.findMany({
         orderBy: { slot: "asc" },
         select: { id: true, slot: true, name: true, hexColor: true },

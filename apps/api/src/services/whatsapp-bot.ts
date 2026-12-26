@@ -227,9 +227,28 @@ interface ConversationTurn {
 
 const conversationMemory = new Map<string, ConversationTurn[]>();
 const CONVERSATION_TTL_MS = 30 * 60_000;
+const MAX_CONVERSATION_USERS = 500;
+
+function pruneConversationMemory(now: number): void {
+  if (conversationMemory.size < MAX_CONVERSATION_USERS) return;
+  for (const [key, turns] of conversationMemory) {
+    const alive = turns.filter((t) => now - t.atMs < CONVERSATION_TTL_MS);
+    if (alive.length === 0) {
+      conversationMemory.delete(key);
+    } else if (alive.length !== turns.length) {
+      conversationMemory.set(key, alive);
+    }
+  }
+  while (conversationMemory.size >= MAX_CONVERSATION_USERS) {
+    const oldestKey = conversationMemory.keys().next().value;
+    if (oldestKey === undefined) break;
+    conversationMemory.delete(oldestKey);
+  }
+}
 
 function recordConversationTurn(userId: string, role: "user" | "assistant", text: string): void {
   const now = Date.now();
+  pruneConversationMemory(now);
   const prev = (conversationMemory.get(userId) ?? []).filter(
     (t) => now - t.atMs < CONVERSATION_TTL_MS,
   );
@@ -239,10 +258,13 @@ function recordConversationTurn(userId: string, role: "user" | "assistant", text
 
 function getConversationContext(userId: string): string {
   const now = Date.now();
-  const turns = (conversationMemory.get(userId) ?? []).filter(
-    (t) => now - t.atMs < CONVERSATION_TTL_MS,
-  );
-  if (turns.length === 0) return "";
+  const raw = conversationMemory.get(userId);
+  if (!raw) return "";
+  const turns = raw.filter((t) => now - t.atMs < CONVERSATION_TTL_MS);
+  if (turns.length === 0) {
+    conversationMemory.delete(userId);
+    return "";
+  }
   return turns.map((t) => `${t.role === "user" ? "User" : "Assistant"}: ${t.text}`).join("\n");
 }
 

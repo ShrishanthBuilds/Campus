@@ -66,6 +66,7 @@ export function createAdminRouter(options: AdminRouterOptions): Router {
               sessions: {
                 select: { createdAt: true },
                 orderBy: { createdAt: "desc" },
+                take: 1,
               },
               _count: {
                 select: {

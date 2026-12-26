@@ -288,32 +288,34 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           throw new NotFoundError("Branch not found");
         }
 
-        if (body.semesterId) {
-          const sem = await options.prisma.semester.findUnique({
-            where: { id: body.semesterId },
-            select: { branchId: true },
-          });
-          if (!sem || sem.branchId !== resolvedBranchId) {
-            throw new BadRequestError("Semester does not belong to the selected branch");
-          }
+        const [sem, sub, sec] = await Promise.all([
+          body.semesterId
+            ? options.prisma.semester.findUnique({
+                where: { id: body.semesterId },
+                select: { branchId: true },
+              })
+            : Promise.resolve(undefined),
+          body.subjectId
+            ? options.prisma.subject.findUnique({
+                where: { id: body.subjectId },
+                select: { branchId: true },
+              })
+            : Promise.resolve(undefined),
+          body.sectionId
+            ? options.prisma.section.findUnique({
+                where: { id: body.sectionId },
+                select: { branchId: true },
+              })
+            : Promise.resolve(undefined),
+        ]);
+        if (body.semesterId && (!sem || sem.branchId !== resolvedBranchId)) {
+          throw new BadRequestError("Semester does not belong to the selected branch");
         }
-        if (body.subjectId) {
-          const sub = await options.prisma.subject.findUnique({
-            where: { id: body.subjectId },
-            select: { branchId: true },
-          });
-          if (!sub || sub.branchId !== resolvedBranchId) {
-            throw new BadRequestError("Subject does not belong to the selected branch");
-          }
+        if (body.subjectId && (!sub || sub.branchId !== resolvedBranchId)) {
+          throw new BadRequestError("Subject does not belong to the selected branch");
         }
-        if (body.sectionId) {
-          const sec = await options.prisma.section.findUnique({
-            where: { id: body.sectionId },
-            select: { branchId: true },
-          });
-          if (!sec || sec.branchId !== resolvedBranchId) {
-            throw new BadRequestError("Section does not belong to the selected branch");
-          }
+        if (body.sectionId && (!sec || sec.branchId !== resolvedBranchId)) {
+          throw new BadRequestError("Section does not belong to the selected branch");
         }
 
         let resolvedClassId = body.classId ?? null;

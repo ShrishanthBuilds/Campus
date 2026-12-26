@@ -1,5 +1,6 @@
 "use client";
 
+import { HelpCircle, SlidersHorizontal, Sparkles, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRef } from "react";
 import type { UserRole } from "@smartcampus/contracts";
@@ -38,27 +39,42 @@ export function ScheduleHeaderControls({
       <div className="row flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="card__title m-0">{isTeacher ? "My Teaching Schedule" : "My Schedule"}</h1>
-          <p className="muted m-0 mt-0.5 text-[0.84rem]">
-            Personal weekly timetable combined from your joined classes.
+          <p className="muted m-0 mt-0.5 text-[0.86rem] leading-relaxed">
+            {isTeacher
+              ? "Your teaching week, calmly organized across all your classes."
+              : "Your week, calmly organized from all your joined classes."}
           </p>
         </div>
       </div>
 
       {aiThinkingLabel && (
         <div
-          className="list-item row items-center gap-2.5 border-teal-400/45 bg-teal-500/10"
+          className="list-item row sc-enter items-center gap-2.5 border-emerald-500/40 bg-emerald-500/10"
           role="status"
           aria-live="polite"
         >
-          <span className="sc-btn-spinner" aria-hidden="true" />
-          <strong>{aiThinkingLabel}</strong>
+          <span className="sc-btn-spinner shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <strong className="block text-[0.88rem]">{aiThinkingLabel}</strong>
+            <span className="muted text-[0.78rem]">
+              Taking a moment so nothing overlaps — your current schedule stays safe.
+            </span>
+          </div>
         </div>
       )}
-      {notice && <div className="sc-alert sc-alert--success">{notice}</div>}
-      {matchError && <div className="sc-alert sc-alert--error">{matchError}</div>}
+      {notice && (
+        <div className="sc-alert sc-alert--success" role="status">
+          {notice}
+        </div>
+      )}
+      {matchError && (
+        <div className="sc-alert sc-alert--error" role="alert">
+          {matchError}
+        </div>
+      )}
 
       {(canEdit || userRole === "student") && (
-        <div className="row flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-2">
+        <div className="row flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3">
           {canEdit ? (
             <div className="row flex-wrap items-center gap-2">
               <input
@@ -74,35 +90,41 @@ export function ScheduleHeaderControls({
               />
               <button
                 type="button"
-                className="btn btn--secondary"
+                className="btn btn--secondary inline-flex min-h-10 items-center justify-center gap-1.5"
                 disabled={Boolean(aiThinkingLabel)}
                 onClick={() => fileInputRef.current?.click()}
               >
-                Upload Schedule
+                <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Upload Schedule</span>
               </button>
               <span className="muted text-[0.82rem]">
                 {uploadedFileName
                   ? `Uploaded: ${uploadedFileName}`
-                  : "Upload file or click any cell below"}
+                  : "Upload a file or click any cell below"}
               </span>
             </div>
           ) : (
             <span className="muted text-[0.82rem]">
-              Compare your joined classes, pick lab batches, and resolve clashes.
+              Compare your joined classes, pick lab batches, and spot clashes easily.
             </span>
           )}
           {(isTeacher || userRole === "student" || userRole === "cr") && (
             <div className="row flex-wrap items-center gap-2">
               <button
                 type="button"
-                className="btn sc-btn-primary"
+                className="btn sc-btn-primary inline-flex min-h-10 items-center justify-center gap-1.5"
                 disabled={Boolean(aiThinkingLabel)}
                 onClick={onAutoArrange}
               >
-                {aiThinkingLabel ? "Analyzing & sorting…" : "Auto Arrange"}
+                <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{aiThinkingLabel ? "Analyzing & sorting…" : "Auto Arrange"}</span>
               </button>
-              <Link href="/profile#teaching" className="btn btn--secondary">
-                Customize
+              <Link
+                href="/profile#teaching"
+                className="btn btn--secondary inline-flex min-h-10 items-center justify-center gap-1.5"
+              >
+                <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Customize</span>
               </Link>
               <button
                 type="button"
@@ -110,9 +132,9 @@ export function ScheduleHeaderControls({
                 aria-expanded={showScheduleHelp}
                 title="How auto arrange works"
                 onClick={onToggleHelp}
-                className="btn btn--secondary inline-flex h-[34px] min-h-[34px] w-[34px] items-center justify-center rounded-full p-0 text-[0.9rem] font-bold"
+                className="btn btn--secondary inline-flex h-10 min-h-10 w-10 items-center justify-center rounded-full p-0"
               >
-                ?
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -121,7 +143,7 @@ export function ScheduleHeaderControls({
 
       {showScheduleHelp && (
         <div
-          className="list-item sc-enter border-sky-400/35 bg-sky-400/10 text-[0.84rem]"
+          className="list-item sc-enter border-[var(--border-strong,var(--border))] bg-[var(--surface-muted)] text-[0.85rem] leading-relaxed"
           role="note"
         >
           {isTeacher

@@ -1,21 +1,27 @@
 "use client";
 
 import { QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
+import { getTierProfile, onTierChange, type PerfTier } from "./perf-tier";
 
-export function createSmartCampusQueryClient(): QueryClient {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        staleTime: 15_000,
-        gcTime: 5 * 60_000,
-        refetchOnWindowFocus: false,
-        retry: 1,
-      },
-      mutations: {
-        retry: 0,
-      },
+function buildDefaultOptions(tier: PerfTier) {
+  const profile = getTierProfile(tier);
+  return {
+    queries: {
+      staleTime: profile.queryStaleTimeMs,
+      gcTime: profile.queryGcTimeMs,
+      refetchOnWindowFocus: profile.refetchOnWindowFocus,
+      retry: 1,
     },
+    mutations: {
+      retry: 0,
+    },
+  };
+}
+
+export function createSmartCampusQueryClient(tier?: PerfTier): QueryClient {
+  return new QueryClient({
+    defaultOptions: buildDefaultOptions(tier ?? (typeof document === "undefined" ? "mid" : getTierProfile().tier)),
   });
 }
 
@@ -52,6 +58,34 @@ export function EnsureQueryProvider({ children }: { readonly children: ReactNode
 }
 
 export function SmartCampusQueryProvider({ children }: { readonly children: ReactNode }) {
-  const [queryClient] = useState(() => createSmartCampusQueryClient());
+  const [queryClient] = useState(() => createSmartCampusQueryClient("mid"));
+
+  useEffect(() => {
+    const applyTier = (tier: PerfTier) => {
+      queryClient.setDefaultOptions(buildDefaultOptions(tier));
+      if (tier === "low") {
+        // Release unused cached pages immediately when running on low-RAM devices.
+        queryClient.removeQueries({ type: "inactive" });
+      }
+    };
+
+    applyTier(getTierProfile().tier);
+    const unsub = onTierChange(applyTier);
+
+    // Clear one-shot chunk-recovery guard after a stable mounted render.
+    const reloadTimer = window.setTimeout(() => {
+      try {
+        window.sessionStorage.removeItem("sc_chunk_reload_attempted");
+      } catch {
+        // Ignore storage access errors in restricted privacy modes
+      }
+    }, 1500);
+
+    return () => {
+      unsub();
+      window.clearTimeout(reloadTimer);
+    };
+  }, [queryClient]);
+
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }

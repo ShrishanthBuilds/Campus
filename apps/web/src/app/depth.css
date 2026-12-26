@@ -24,16 +24,24 @@ html[data-perf="high"] .sc-glass {
 }
 
 html[data-perf="mid"] .sc-surface-glass,
-html[data-perf="low"] .sc-surface-glass {
+html[data-perf="mid"] .sc-glass {
+  backdrop-filter: blur(8px) saturate(118%);
+  -webkit-backdrop-filter: blur(8px) saturate(118%);
+}
+
+html[data-perf="low"] .sc-surface-glass,
+html[data-perf="low"] .sc-glass,
+html[data-perf="low"] .sc-auth-card {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-html[data-perf="mid"] .sc-glass,
 html[data-perf="low"] .sc-glass {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   background: var(--surface) !important;
+}
+
+html[data-perf="low"] .sc-tilt::after {
+  display: none !important;
 }
 
 /* Low-tier 3D reset */

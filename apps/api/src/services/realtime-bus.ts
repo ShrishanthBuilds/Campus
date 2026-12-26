@@ -27,6 +27,12 @@ export class RealtimeBus {
     if (!databaseUrl || this.listenerClient) return;
     try {
       const client = new pg.Client({ connectionString: databaseUrl });
+      client.on("error", () => {
+        // Prevent transient Postgres connection resets from crashing the process
+        if (this.listenerClient === client) {
+          this.listenerClient = null;
+        }
+      });
       await client.connect();
       client.on("notification", (msg) => {
         if (msg.channel !== CHANNEL_NAME || !msg.payload) return;
@@ -42,9 +48,18 @@ export class RealtimeBus {
           // Ignore malformed LISTEN payloads
         }
       });
-      await client.query(`LISTEN ${CHANNEL_NAME}`);
+      try {
+        await client.query(`LISTEN ${CHANNEL_NAME}`);
+      } catch (err) {
+        await client.end().catch(() => {});
+        throw err;
+      }
       this.listenerClient = client;
-      this.notifyPool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
+      const pool = new pg.Pool({ connectionString: databaseUrl, max: 2, idleTimeoutMillis: 30_000 });
+      pool.on("error", () => {
+        // Swallow idle pool client errors so transient disconnects never crash the API
+      });
+      this.notifyPool = pool;
     } catch {
       // Fall back safely to single-instance EventEmitter if Postgres LISTEN is unavailable
       this.listenerClient = null;
@@ -74,7 +89,7 @@ export class RealtimeBus {
 
     if (this.notifyPool) {
       const raw = JSON.stringify({ origin: this.instanceId, topic, envelope });
-      if (raw.length < 7500) {
+      if (Buffer.byteLength(raw, "utf8") < 7500) {
         void this.notifyPool.query("SELECT pg_notify($1, $2)", [CHANNEL_NAME, raw]).catch(() => {});
       }
     }

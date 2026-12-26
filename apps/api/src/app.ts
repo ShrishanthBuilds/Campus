@@ -98,8 +98,10 @@ export function createApp(options: AppOptions): Express {
   app.use(requestLogger({ logger }));
 
   // Standards-compliant gzip/deflate/br negotiation with a 1KB threshold.
+  // Level 4 reduces CPU time on low-core 1GB RAM hosts while keeping strong ratio.
   app.use(
     compression({
+      level: 4,
       threshold: 1024,
       filter: (req, res) => {
         if (req.headers["x-no-compression"]) return false;
@@ -165,10 +167,12 @@ export function createApp(options: AppOptions): Express {
   app.use(createHealthRouter(options));
 
   app.get("/openapi.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).json(buildOpenApiDocument());
   });
 
   app.get("/docs", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).type("html").send(renderDocsHtml());
   });
 

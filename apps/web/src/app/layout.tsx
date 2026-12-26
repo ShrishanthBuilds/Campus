@@ -60,20 +60,24 @@ const PREPAINT_TIER_AND_THEME_SCRIPT = `
 (function () {
   try {
     var d = document.documentElement;
-    var mem = navigator.deviceMemory || 4;
-    var cores = navigator.hardwareConcurrency || 4;
+    var mem = (typeof navigator.deviceMemory === "number" && navigator.deviceMemory > 0) ? navigator.deviceMemory : 4;
+    var cores = (typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency > 0) ? navigator.hardwareConcurrency : 4;
     var conn = navigator.connection;
     var saveData = !!(conn && conn.saveData);
-    var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var tier = (reduce || saveData || mem <= 0.5 || cores <= 1) ? "low"
-             : (mem <= 2 || cores <= 3) ? "mid" : "high";
-    var saved = localStorage.getItem("sc_perf");
+    var reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var tier = (reduce || saveData || mem <= 1.5 || cores <= 2) ? "low"
+             : (mem <= 4 || cores <= 4) ? "mid"
+             : (mem >= 6 && cores > 4) ? "high" : "mid";
+    var saved = null;
+    try { saved = localStorage.getItem("sc_perf"); } catch (err) {}
     d.dataset.perf = reduce ? "low" : ((saved === "low" || saved === "mid" || saved === "high") ? saved : tier);
     d.dataset.motion = reduce ? "reduce" : "full";
-    var savedTheme = localStorage.getItem("sc_theme");
+    var savedTheme = null;
+    try { savedTheme = localStorage.getItem("sc_theme"); } catch (err) {}
     d.dataset.theme = savedTheme === "light" ? "light" : "dark";
   } catch (e) {
     document.documentElement.dataset.perf = "low";
+    document.documentElement.dataset.motion = "reduce";
     document.documentElement.dataset.theme = "dark";
   }
 })();
@@ -85,7 +89,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_TIER_AND_THEME_SCRIPT }} />
       </head>
-      <body className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}>
+      <body className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
         <SmartCampusQueryProvider>
           <AppShell>{children}</AppShell>
         </SmartCampusQueryProvider>

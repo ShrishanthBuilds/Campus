@@ -100,6 +100,7 @@ export class FcmPushNotificationAdapter implements PushNotificationAdapter {
         grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
         assertion,
       }),
+      signal: AbortSignal.timeout(8_000),
     });
     if (!tokenRes.ok) {
       throw new Error(`FCM OAuth token exchange failed (${tokenRes.status})`);
@@ -130,6 +131,7 @@ export class FcmPushNotificationAdapter implements PushNotificationAdapter {
             ...(message.data ? { data: message.data } : {}),
           },
         }),
+        signal: AbortSignal.timeout(8_000),
       });
       return { delivered: res.ok };
     } catch {

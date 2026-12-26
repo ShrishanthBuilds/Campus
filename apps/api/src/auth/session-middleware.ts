@@ -167,7 +167,17 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
 
       if (isReadOnly) {
         if (cache.size >= MAX_CACHE_ENTRIES) {
-          cache.clear();
+          const nowMs = Date.now();
+          for (const [token, entry] of cache) {
+            if (entry.cacheUntil <= nowMs) {
+              cache.delete(token);
+            }
+          }
+          while (cache.size >= MAX_CACHE_ENTRIES) {
+            const oldestKey = cache.keys().next().value;
+            if (oldestKey === undefined) break;
+            cache.delete(oldestKey);
+          }
         }
         cache.set(extracted.token, resolved);
       }

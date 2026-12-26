@@ -61,23 +61,14 @@ export function createHealthRouter(options: HealthRouterOptions): Router {
   });
 
   router.get("/health/ready", async (_req, res) => {
-    let dbOk = true;
-    if (options.checkDatabase) {
-      try {
-        dbOk = await options.checkDatabase();
-      } catch {
-        dbOk = false;
-      }
-    }
-
-    let aiOk = true;
-    if (options.checkAiService) {
-      try {
-        aiOk = await options.checkAiService();
-      } catch {
-        aiOk = false;
-      }
-    }
+    const [dbOk, aiOk] = await Promise.all([
+      options.checkDatabase
+        ? options.checkDatabase().catch(() => false)
+        : Promise.resolve(true),
+      options.checkAiService
+        ? options.checkAiService().catch(() => false)
+        : Promise.resolve(true),
+    ]);
 
     const ready = dbOk && aiOk;
     res.status(ready ? 200 : 503).json({

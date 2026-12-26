@@ -214,9 +214,21 @@ export function RoleHeroBanner({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className={`badge ${current || next ? "badge--ok" : "badge--pending"} shrink-0 px-2.5 py-0.5 text-[0.68rem] font-semibold tracking-[0.03em]`}
+                  className={`badge ${current || next ? "badge--ok" : "badge--pending"} inline-flex shrink-0 items-center gap-1.5 px-2.5 py-0.5 text-[0.68rem] font-semibold tracking-[0.03em]`}
                 >
-                  {current ? "● LIVE" : next ? "UP NEXT" : "SCHEDULE"}
+                  {current ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 motion-safe:animate-pulse"
+                      />
+                      <span>LIVE</span>
+                    </>
+                  ) : next ? (
+                    "UP NEXT"
+                  ) : (
+                    "SCHEDULE"
+                  )}
                 </span>
                 <span className="truncate text-[0.79rem] font-semibold opacity-90">
                   {current
@@ -269,8 +281,8 @@ export function RoleHeroBanner({
                 )}
               </div>
             ) : (
-              <div className="muted text-[0.8rem]">
-                Open Schedule to Auto Arrange or add periods.
+              <div className="muted text-[0.82rem] leading-relaxed">
+                Your schedule is clear for now — open Schedule to auto arrange or add periods.
               </div>
             )}
           </div>

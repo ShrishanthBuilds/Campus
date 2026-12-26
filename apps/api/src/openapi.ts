@@ -32,8 +32,13 @@ const fileUploadMetaSchema = z.object({
   async: z.enum(["true", "false"]).optional(),
 });
 
+let cachedOpenApiDocument: Record<string, unknown> | null = null;
+
 export function buildOpenApiDocument(): Record<string, unknown> {
-  return {
+  if (cachedOpenApiDocument !== null) {
+    return cachedOpenApiDocument;
+  }
+  cachedOpenApiDocument = {
     openapi: "3.1.0",
     info: {
       title: "SmartCampus AI API",
@@ -216,6 +221,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
       },
     },
   };
+  return cachedOpenApiDocument;
 }
 
 export function renderDocsHtml(): string {

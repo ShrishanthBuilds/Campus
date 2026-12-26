@@ -350,6 +350,10 @@ async function main(): Promise<void> {
     void sharedRealtimeBus.connectDatabase(process.env["DATABASE_URL"]);
     void jobQueue.start(process.env["WORKER_INLINE"] !== "false");
   });
+  // Keep-alive slightly above typical 60s reverse-proxy idle timeouts to avoid 502 races.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.requestTimeout = 120_000;
 
   // Also bind IPv6 loopback (::1) when listening on 127.0.0.1 so browsers that
   // resolve `localhost` to ::1 first connect immediately without timeout delays.
@@ -361,6 +365,11 @@ async function main(): Promise<void> {
           })
           .on("error", () => undefined)
       : null;
+  if (serverIpv6) {
+    serverIpv6.keepAliveTimeout = 65_000;
+    serverIpv6.headersTimeout = 66_000;
+    serverIpv6.requestTimeout = 120_000;
+  }
 
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
@@ -379,7 +388,9 @@ async function main(): Promise<void> {
     void jobQueue.stop();
     void sharedRealtimeBus.close();
     void baileysManager.shutdown();
+    serverIpv6?.closeIdleConnections?.();
     serverIpv6?.close();
+    server.closeIdleConnections?.();
 
     server.close((closeError) => {
       if (closeError) {

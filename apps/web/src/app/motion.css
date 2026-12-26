@@ -799,3 +799,50 @@ html[data-motion="reduce"] .sc-reveal {
     box-shadow 260ms ease,
     border-color 260ms ease;
 }
+
+/* Adaptive RAM/GPU perf-tier scaling */
+html[data-perf="mid"] .sc-liquid-nav,
+html[data-perf="mid"] .sc-role-hero__note-card {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+html[data-perf="low"] .sc-liquid-nav {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(15, 23, 28, 0.94);
+}
+
+html[data-perf="low"] .sc-role-hero__note-card,
+html[data-perf="low"] .sc-topbar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-perf="low"] .sc-global-cosmic-bg {
+  transform: none;
+  will-change: auto;
+}
+
+html[data-perf="low"] .sc-light-wire-lit {
+  filter: none;
+}
+
+html[data-perf="low"] .sc-chat-bubble {
+  animation: scLowFadeIn 140ms ease-out both;
+}
+
+html[data-perf="low"] .sc-typing-dots span,
+html[data-perf="low"] .sc-cell-apply-enter,
+html[data-perf="low"] .sidebar__badge {
+  animation: none !important;
+}
+
+@keyframes scLowFadeIn {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -400,6 +400,7 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
           moduleName: file.moduleName,
         },
         orderBy: { version: "desc" },
+        take: 50,
       });
 
       const hydrated = await hydrateResources(options.prisma, principal, versions);
