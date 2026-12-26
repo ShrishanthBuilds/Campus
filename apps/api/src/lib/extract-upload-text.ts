@@ -17,7 +17,11 @@ export async function extractUploadedScheduleText(options: {
     return options.buffer.toString("utf8");
   }
 
-  const aiBase = options.aiServiceUrl ?? process.env["AI_SERVICE_URL"] ?? "http://127.0.0.1:8000";
+  const aiBase = (
+    options.aiServiceUrl ??
+    process.env["AI_SERVICE_URL"] ??
+    "http://127.0.0.1:8010"
+  ).replace(/\/+$/, "");
   try {
     const aiHeaders: Record<string, string> = { "Content-Type": "application/json" };
     const aiToken = process.env["AI_INTERNAL_TOKEN"];

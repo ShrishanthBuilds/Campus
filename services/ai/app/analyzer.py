@@ -293,11 +293,18 @@ class OpenAiCompatibleAiProviderAdapter:
             body = await _post_completion(user_content)
         except httpx.HTTPStatusError as exc:
             # Retry without image_url when the configured OpenAI-compatible model is text-only.
-            if request.image_base64 is not None and exc.response.status_code in {400, 404, 415, 422}:
+            if request.image_base64 is not None and exc.response.status_code in {
+                400,
+                404,
+                415,
+                422,
+            }:
                 try:
                     body = await _post_completion(prompt)
                 except Exception as retry_exc:
-                    raise AiProviderError(f"{self._provider_type} API request failed") from retry_exc
+                    raise AiProviderError(
+                        f"{self._provider_type} API request failed"
+                    ) from retry_exc
             else:
                 raise AiProviderError(f"{self._provider_type} API request failed") from exc
         except Exception as exc:

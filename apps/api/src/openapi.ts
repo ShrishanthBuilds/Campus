@@ -62,7 +62,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         cookieAuth: {
           type: "apiKey",
           in: "cookie",
-          name: "sc_session",
+          name: "smartcampus_session",
         },
         bearerAuth: {
           type: "http",

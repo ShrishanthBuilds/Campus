@@ -393,7 +393,9 @@ def test_openai_compatible_image_falls_back_to_text_on_400(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
+
     import httpx
+
     from app.analyzer import OpenAiCompatibleAiProviderAdapter
     from app.schemas import AcademicContext
 
@@ -403,28 +405,28 @@ def test_openai_compatible_image_falls_back_to_text_on_400(
         def __init__(self, **_kwargs: object) -> None:
             pass
 
-        async def __aenter__(self) -> "_MockAsyncClient":
+        async def __aenter__(self) -> _MockAsyncClient:
             return self
 
         async def __aexit__(self, *_args: object) -> None:
             return None
 
-        async def post(self, url: str, headers: dict[str, str], json: dict[str, object]) -> httpx.Response:
+        async def post(
+            self, url: str, headers: dict[str, str], json: dict[str, object]
+        ) -> httpx.Response:
             seen_contents.append(json["messages"][0]["content"])  # type: ignore[index]
             req = httpx.Request("POST", url, headers=headers)
             if isinstance(json["messages"][0]["content"], list):  # type: ignore[index]
                 return httpx.Response(400, json={"error": "vision unsupported"}, request=req)
+            content = (
+                '{"is_academic_relevant":true,"classification":"notes",'
+                '"subject_id":null,"subject_resolved":false,'
+                '"module_name":"Module 1","generated_filename":"OS_Diagram.png",'
+                '"confidence":0.85,"summary":"OS kernel diagram","events":[]}'
+            )
             return httpx.Response(
                 200,
-                json={
-                    "choices": [
-                        {
-                            "message": {
-                                "content": '{"is_academic_relevant":true,"classification":"notes","subject_id":null,"subject_resolved":false,"module_name":"Module 1","generated_filename":"OS_Diagram.png","confidence":0.85,"summary":"OS kernel diagram","events":[]}'
-                            }
-                        }
-                    ]
-                },
+                json={"choices": [{"message": {"content": content}}]},
                 request=req,
             )
 
