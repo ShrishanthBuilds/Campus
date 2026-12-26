@@ -1,0 +1,35 @@
+name: Keep Render Services Warm
+
+on:
+  schedule:
+    # Ping every 12 minutes (Render free tier sleeps after 15 minutes idle).
+    # Note: Render gives 750 free web-service hours/month total per workspace.
+    # Keeping both AI + API awake 24/7 exceeds 750 hours (~1,440h/mo).
+    - cron: "*/12 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: keep-alive-render
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping AI service (/health)
+        run: |
+          echo "Pinging smartcampus-ai-2ksn..."
+          curl -fsS --max-time 65 --retry 2 --retry-delay 5 \
+            "https://smartcampus-ai-2ksn.onrender.com/health"
+          echo ""
+
+      - name: Ping Core API (/health/ready)
+        run: |
+          echo "Pinging smartcampus-api-2ksn..."
+          curl -fsS --max-time 65 --retry 2 --retry-delay 5 \
+            "https://smartcampus-api-2ksn.onrender.com/health/ready"
+          echo ""
