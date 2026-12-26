@@ -12,6 +12,29 @@ export interface ChatAttachmentDraft {
   readonly type: string;
 }
 
+function isSafeAttachmentUrl(raw: string | null | undefined, kind: "image" | "file"): boolean {
+  if (!raw) return false;
+  const val = raw.trim();
+  if (val.startsWith("/") && !val.startsWith("//")) return true;
+  if (kind === "image" && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val)) {
+    return true;
+  }
+  if (
+    kind === "file" &&
+    /^data:(application\/(pdf|msword|vnd\.openxmlformats-officedocument\.[a-z0-9.]+)|text\/plain|image\/(png|jpeg|jpg|webp|gif));base64,/i.test(
+      val,
+    )
+  ) {
+    return true;
+  }
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export function ClassChatPanel({
   selectedClass,
   currentUserId,
@@ -53,17 +76,27 @@ export function ClassChatPanel({
 
   async function handleAttachFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     if (file.size > 900 * 1024) {
       onError("Chat attachments must be 900 KB or smaller. Use Notes for large PDFs.");
       return;
     }
     const reader = new FileReader();
+    reader.onerror = () => {
+      onError("Could not read that file. Please try selecting it again.");
+    };
     reader.onload = () => {
+      const result = String(reader.result ?? "");
+      const kind = file.type.startsWith("image/") ? "image" : "file";
+      if (!isSafeAttachmentUrl(result, kind)) {
+        onError("That file type cannot be attached directly in chat. Try PNG, JPG, PDF, DOC, or TXT.");
+        return;
+      }
       setPendingAttachment({
         name: file.name,
-        url: String(reader.result),
-        type: file.type.startsWith("image/") ? "image" : "file",
+        url: result,
+        type: kind,
       });
       setShowComposerMenu(false);
     };
@@ -105,7 +138,7 @@ export function ClassChatPanel({
                 className={`max-w-[78%] border border-[var(--border)] px-3.5 py-2.5 ${
                   isMine
                     ? "self-end rounded-[14px_14px_4px_14px] bg-sky-500/20"
-                    : "self-start rounded-[14px_14px_14px_4px] bg-white/5"
+                    : "self-start rounded-[14px_14px_14px_4px] bg-[var(--surface-muted)]"
                 }`}
               >
                 <div className="row mb-1 items-center gap-1.5">
@@ -115,7 +148,8 @@ export function ClassChatPanel({
                   </span>
                 </div>
                 {msg.attachmentUrl ? (
-                  msg.attachmentType === "image" ? (
+                  msg.attachmentType === "image" &&
+                  isSafeAttachmentUrl(msg.attachmentUrl, "image") ? (
                     <Image
                       src={msg.attachmentUrl}
                       alt={msg.attachmentName ?? "Attachment"}
@@ -124,15 +158,16 @@ export function ClassChatPanel({
                       unoptimized
                       className="mb-1.5 block max-h-[180px] w-auto max-w-[240px] rounded-[10px]"
                     />
-                  ) : (
+                  ) : isSafeAttachmentUrl(msg.attachmentUrl, "file") ? (
                     <a
                       href={msg.attachmentUrl}
+                      rel="noopener noreferrer"
                       download={msg.attachmentName ?? "attachment"}
                       className="badge badge--ok mb-1.5 inline-block"
                     >
                       📎 {msg.attachmentName ?? "Download file"}
                     </a>
-                  )
+                  ) : null
                 ) : null}
                 <div className="whitespace-pre-wrap text-[0.92rem]">{msg.body}</div>
                 <div className="muted mt-1 text-right text-[0.7rem]">

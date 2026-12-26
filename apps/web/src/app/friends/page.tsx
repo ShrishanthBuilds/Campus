@@ -55,8 +55,10 @@ export default function FriendsAndGroupsPage() {
   }
 
   useEffect(() => {
+    let active = true;
     async function init() {
       const me = await fetchCurrentUser();
+      if (!active) return;
       if (!me.ok) {
         setUser(null);
         setLoading(false);
@@ -64,11 +66,17 @@ export default function FriendsAndGroupsPage() {
       }
       setUser(me.data.user);
       if (me.data.user.role === "student") {
-        await refresh();
+        const res = await fetchFriendsOverview();
+        if (!active) return;
+        if (res.ok) setData(res.data);
+        else setError(res.error.message);
       }
       setLoading(false);
     }
     void init();
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) return <LoadingScreen message="Loading student friends & groups..." />;

@@ -185,7 +185,9 @@ export function ClassSettingsModal({
         {canEditInfo && (
           <form className="stack" onSubmit={(e) => void handleSaveSettings(e)}>
             <div className="row items-center gap-3">
-              {logoUrl ? (
+              {/^(\/(?!\/)|https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(
+                logoUrl.trim(),
+              ) ? (
                 <img
                   src={logoUrl}
                   alt={name}

@@ -111,9 +111,10 @@ export class AiRouterService {
     const [providers, routes, logs] = await Promise.all([
       this.prisma.aiProviderConfig.findMany({
         orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
+        take: 100,
         include: {
-          keys: { orderBy: [{ priority: "asc" }, { createdAt: "asc" }] },
-          models: { orderBy: [{ isEnabled: "desc" }, { modelId: "asc" }] },
+          keys: { orderBy: [{ priority: "asc" }, { createdAt: "asc" }], take: 100 },
+          models: { orderBy: [{ isEnabled: "desc" }, { modelId: "asc" }], take: 500 },
         },
       }),
       this.prisma.aiTaskRoute.findMany(),
@@ -273,6 +274,7 @@ export class AiRouterService {
         { lastUsedAt: "asc" },
         { createdAt: "asc" },
       ],
+      take: 100,
     });
     const eligible = keys.filter(
       (k) =>
@@ -446,7 +448,8 @@ export class AiRouterService {
     } catch (err) {
       const latencyMs = Date.now() - started;
       const testedAt = this.now();
-      const message = err instanceof Error ? err.message : "Connection test failed";
+      const rawMessage = err instanceof Error ? err.message : "Connection test failed";
+      const message = redactAiSecrets(rawMessage);
       const isAuth = err instanceof AiDriverError && err.isAuthError;
       const isRate = err instanceof AiDriverError && err.isRateLimit;
 
@@ -514,6 +517,7 @@ export class AiRouterService {
       const activeProviders = await this.prisma.aiProviderConfig.findMany({
         where: { isActive: true, isVerified: true },
         orderBy: { createdAt: "asc" },
+        take: 50,
       });
       for (const p of activeProviders) {
         if (p.defaultModelId) {
@@ -585,419 +589,444 @@ export class AiRouterService {
       );
     }
 
+    const needsVision = Boolean(req.imageBase64 && req.imageMimeType);
+    const allowTextOnlyFallback = execOptions?.allowTextOnlyFallback === true;
+    const skippedForNoVision: number[] = [];
+    const runPasses: Array<{ readonly allowTextOnly: boolean; readonly indices: number[] }> = [
+      {
+        allowTextOnly: false,
+        indices: targets.map((_, idx) => idx),
+      },
+    ];
+
     let lastError: unknown;
     let attempts = 0;
 
-    for (let idx = 0; idx < targets.length; idx += 1) {
-      if (attempts >= maxAttempts) break;
-      const target = targets[idx]!;
-      const isFallback = idx > 0;
-      const provider = await this.prisma.aiProviderConfig.findUnique({
-        where: { id: target.providerId },
-        include: { models: { where: { isEnabled: true, isAvailable: true } } },
-      });
-      if (!provider || !provider.isActive || !provider.isVerified) continue;
-
-      const now = this.now();
-      if (provider.billingBlockedUntil && provider.billingBlockedUntil > now) {
-        this.logger.warn("ai.provider.skipped_billing_blocked", {
-          requestId,
-          providerId: provider.id,
-          providerType: provider.providerType,
-        });
-        continue;
-      }
-      if (provider.providerCooldownUntil && provider.providerCooldownUntil > now) {
-        this.logger.warn("ai.provider.skipped_cooldown", {
-          requestId,
-          providerId: provider.id,
-          providerType: provider.providerType,
-        });
-        continue;
-      }
-
-      const pt = provider.providerType as AiProviderType;
-      const driver = this.registry.get(pt);
-      const keys = await this.pickEligibleKeys(provider.id);
-      if (AI_PROVIDER_CATALOG[pt].requiresApiKey && keys.length === 0) {
-        continue;
-      }
-
-      const modelCapsById = new Map<string, AiCapabilities>();
-      for (const m of provider.models) {
-        modelCapsById.set(m.modelId, m.capabilities as unknown as AiCapabilities);
-      }
-      const getCaps = (id: string): AiCapabilities =>
-        modelCapsById.get(id) ?? AI_PROVIDER_CATALOG[pt].defaultCapabilities;
-
-      const rawCandidates = [target.modelId];
-      for (const m of provider.models) {
-        if (m.modelId === target.modelId) continue;
-        const capErr = validateCapabilitiesForTask(
-          taskType,
-          m.capabilities as unknown as AiCapabilities,
-        );
-        if (capErr === null) rawCandidates.push(m.modelId);
-      }
-
-      const needsVision = Boolean(req.imageBase64 && req.imageMimeType);
-      const allowTextOnlyFallback = execOptions?.allowTextOnlyFallback === true;
-      const visionCandidates = needsVision
-        ? rawCandidates.filter((id) => getCaps(id).vision)
-        : rawCandidates;
-      const candidateModels =
-        visionCandidates.length > 0
-          ? visionCandidates
-          : needsVision && !allowTextOnlyFallback
-            ? []
-            : rawCandidates;
-
-      if (candidateModels.length === 0) {
-        this.logger.warn("ai.provider.skipped_no_vision", {
-          requestId,
-          providerId: provider.id,
-          providerType: pt,
-          targetModelId: target.modelId,
-        });
-        continue;
-      }
-
-      let modelIndex = 0;
-      let providerAborted = false;
-      const keyLoop = keys.length > 0 ? keys : [null];
-
-      for (let keyIdx = 0; keyIdx < keyLoop.length && !providerAborted; keyIdx += 1) {
+    for (let passIdx = 0; passIdx < runPasses.length; passIdx += 1) {
+      const pass = runPasses[passIdx]!;
+      for (const idx of pass.indices) {
         if (attempts >= maxAttempts) break;
-        const key = keyLoop[keyIdx]!;
-        const currentModelId = candidateModels[modelIndex] ?? candidateModels[0] ?? target.modelId;
-        const currentSupportsVision = getCaps(currentModelId).vision;
-        const apiKey = key ? decryptAiSecret(key.encryptedSecret, this.masterKey) : "";
+        const target = targets[idx]!;
+        const isFallback = idx > 0 || pass.allowTextOnly;
+        const provider = await this.prisma.aiProviderConfig.findUnique({
+          where: { id: target.providerId },
+          include: { models: { where: { isEnabled: true, isAvailable: true }, take: 500 } },
+        });
+        if (!provider || !provider.isActive || !provider.isVerified) continue;
 
-        if (key) {
-          this.inFlightByKey.set(key.id, (this.inFlightByKey.get(key.id) ?? 0) + 1);
-          await this.prisma.aiProviderKey.update({
-            where: { id: key.id },
-            data: { lastUsedAt: this.now() },
+        const now = this.now();
+        if (provider.billingBlockedUntil && provider.billingBlockedUntil > now) {
+          this.logger.warn("ai.provider.skipped_billing_blocked", {
+            requestId,
+            providerId: provider.id,
+            providerType: provider.providerType,
           });
+          continue;
+        }
+        if (provider.providerCooldownUntil && provider.providerCooldownUntil > now) {
+          this.logger.warn("ai.provider.skipped_cooldown", {
+            requestId,
+            providerId: provider.id,
+            providerType: provider.providerType,
+          });
+          continue;
         }
 
-        this.logger.info("ai.key.selected", {
-          requestId,
-          providerId: provider.id,
-          providerType: pt,
-          keyId: key?.id ?? "local",
-          modelId: currentModelId,
-        });
+        const pt = provider.providerType as AiProviderType;
+        const driver = this.registry.get(pt);
+        const keys = await this.pickEligibleKeys(provider.id);
+        if (AI_PROVIDER_CATALOG[pt].requiresApiKey && keys.length === 0) {
+          continue;
+        }
 
-        let sameKeyRetriesRemaining = 1;
-        let disableJsonModeOnRetry = false;
-        while (attempts < maxAttempts) {
-          attempts += 1;
-          const started = Date.now();
+        const modelCapsById = new Map<string, AiCapabilities>();
+        for (const m of provider.models) {
+          modelCapsById.set(m.modelId, m.capabilities as unknown as AiCapabilities);
+        }
+        const getCaps = (id: string): AiCapabilities =>
+          modelCapsById.get(id) ?? AI_PROVIDER_CATALOG[pt].defaultCapabilities;
+
+        const rawCandidates = [target.modelId];
+        for (const m of provider.models) {
+          if (m.modelId === target.modelId) continue;
+          const capErr = validateCapabilitiesForTask(
+            taskType,
+            m.capabilities as unknown as AiCapabilities,
+          );
+          if (capErr === null) rawCandidates.push(m.modelId);
+        }
+
+        const visionCandidates = needsVision
+          ? rawCandidates.filter((id) => getCaps(id).vision)
+          : rawCandidates;
+        const candidateModels =
+          visionCandidates.length > 0
+            ? visionCandidates
+            : needsVision && !pass.allowTextOnly
+              ? []
+              : rawCandidates;
+
+        if (candidateModels.length === 0) {
+          if (needsVision && allowTextOnlyFallback && !pass.allowTextOnly) {
+            skippedForNoVision.push(idx);
+          }
+          this.logger.warn("ai.provider.skipped_no_vision", {
+            requestId,
+            providerId: provider.id,
+            providerType: pt,
+            targetModelId: target.modelId,
+          });
+          continue;
+        }
+
+        let modelIndex = 0;
+        let providerAborted = false;
+        const keyLoop = keys.length > 0 ? keys : [null];
+
+        for (let keyIdx = 0; keyIdx < keyLoop.length && !providerAborted; keyIdx += 1) {
+          if (attempts >= maxAttempts) break;
+          const key = keyLoop[keyIdx]!;
+          const currentModelId = candidateModels[modelIndex] ?? candidateModels[0] ?? target.modelId;
+          const currentSupportsVision = getCaps(currentModelId).vision;
+          const apiKey = key ? decryptAiSecret(key.encryptedSecret, this.masterKey) : "";
+
+          if (key) {
+            this.inFlightByKey.set(key.id, (this.inFlightByKey.get(key.id) ?? 0) + 1);
+          }
           try {
-            const payloadReq: Omit<AiCompletionRequest, "modelId"> =
-              needsVision && !currentSupportsVision
-                ? {
-                    ...(req.systemPrompt !== undefined ? { systemPrompt: req.systemPrompt } : {}),
-                    userPrompt: req.userPrompt,
-                    ...(disableJsonModeOnRetry
-                      ? { jsonMode: false }
-                      : req.jsonMode !== undefined
-                        ? { jsonMode: req.jsonMode }
-                        : {}),
-                    ...(req.maxTokens !== undefined ? { maxTokens: req.maxTokens } : {}),
-                    ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-                  }
-                : disableJsonModeOnRetry
-                  ? { ...req, jsonMode: false }
-                  : req;
-            execOptions?.onAiStart?.({ providerType: pt, modelId: currentModelId });
-            const result = await driver.complete(
-              {
-                providerType: pt,
-                apiKey,
-                baseUrl: provider.baseUrl,
-                organizationId: provider.organizationId,
-              },
-              { ...payloadReq, modelId: currentModelId },
-            );
-            const latencyMs = Date.now() - started;
-            const successAt = this.now();
             if (key) {
               await this.prisma.aiProviderKey.update({
                 where: { id: key.id },
-                data: {
-                  healthStatus: "healthy",
-                  failureCount: 0,
-                  lastUsedAt: successAt,
-                  lastSuccessAt: successAt,
-                  lastError: null,
-                  lastErrorCategory: null,
-                  rateLimitedUntil: null,
-                  cooldownUntil: null,
-                },
+                data: { lastUsedAt: this.now() },
               });
             }
-            await this.prisma.aiUsageLog.create({
-              data: {
-                providerId: provider.id,
-                providerType: pt,
-                modelId: currentModelId,
-                taskType,
-                keyId: key?.id ?? null,
-                success: true,
-                isFallback: isFallback || modelIndex > 0,
-                latencyMs,
-                inputTokens: result.inputTokens,
-                outputTokens: result.outputTokens,
-                requestId,
-              },
-            });
-            this.logger.info("ai.request.success", {
+
+            this.logger.info("ai.key.selected", {
               requestId,
               providerId: provider.id,
               providerType: pt,
               keyId: key?.id ?? "local",
               modelId: currentModelId,
-              latencyMs,
             });
+
+            let sameKeyRetriesRemaining = 1;
+            let disableJsonModeOnRetry = false;
+            while (attempts < maxAttempts) {
+              attempts += 1;
+              const started = Date.now();
+              try {
+                const payloadReq: Omit<AiCompletionRequest, "modelId"> =
+                  needsVision && !currentSupportsVision
+                    ? {
+                        ...(req.systemPrompt !== undefined ? { systemPrompt: req.systemPrompt } : {}),
+                        userPrompt: req.userPrompt,
+                        ...(disableJsonModeOnRetry
+                          ? { jsonMode: false }
+                          : req.jsonMode !== undefined
+                            ? { jsonMode: req.jsonMode }
+                            : {}),
+                        ...(req.maxTokens !== undefined ? { maxTokens: req.maxTokens } : {}),
+                        ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+                      }
+                    : disableJsonModeOnRetry
+                      ? { ...req, jsonMode: false }
+                      : req;
+                execOptions?.onAiStart?.({ providerType: pt, modelId: currentModelId });
+                const result = await driver.complete(
+                  {
+                    providerType: pt,
+                    apiKey,
+                    baseUrl: provider.baseUrl,
+                    organizationId: provider.organizationId,
+                  },
+                  { ...payloadReq, modelId: currentModelId },
+                );
+                const latencyMs = Date.now() - started;
+                const successAt = this.now();
+                if (key) {
+                  await this.prisma.aiProviderKey
+                    .update({
+                      where: { id: key.id },
+                      data: {
+                        healthStatus: "healthy",
+                        failureCount: 0,
+                        lastUsedAt: successAt,
+                        lastSuccessAt: successAt,
+                        lastError: null,
+                        lastErrorCategory: null,
+                        rateLimitedUntil: null,
+                        cooldownUntil: null,
+                      },
+                    })
+                    .catch(() => undefined);
+                }
+                await this.prisma.aiUsageLog
+                  .create({
+                    data: {
+                      providerId: provider.id,
+                      providerType: pt,
+                      modelId: currentModelId,
+                      taskType,
+                      keyId: key?.id ?? null,
+                      success: true,
+                      isFallback: isFallback || modelIndex > 0,
+                      latencyMs,
+                      inputTokens: result.inputTokens,
+                      outputTokens: result.outputTokens,
+                      requestId,
+                    },
+                  })
+                  .catch(() => undefined);
+                this.logger.info("ai.request.success", {
+                  requestId,
+                  providerId: provider.id,
+                  providerType: pt,
+                  keyId: key?.id ?? "local",
+                  modelId: currentModelId,
+                  latencyMs,
+                });
+                return { ...result, providerType: pt };
+              } catch (err) {
+                lastError = err;
+                const latencyMs = Date.now() - started;
+                const failAt = this.now();
+                const driverErr =
+                  err instanceof AiDriverError
+                    ? err
+                    : new AiDriverError(err instanceof Error ? err.message : "AI call failed", {
+                        statusCode: 500,
+                      });
+                const classified = driverErr.classified;
+
+                this.logger.warn("ai.key.failure_classified", {
+                  requestId,
+                  providerId: provider.id,
+                  providerType: pt,
+                  keyId: key?.id ?? "local",
+                  modelId: currentModelId,
+                  category: classified.category,
+                  statusCode: driverErr.statusCode,
+                });
+
+                await this.prisma.aiUsageLog
+                  .create({
+                    data: {
+                      providerId: provider.id,
+                      providerType: pt,
+                      modelId: currentModelId,
+                      taskType,
+                      keyId: key?.id ?? null,
+                      success: false,
+                      isFallback: isFallback || modelIndex > 0,
+                      isRateLimit:
+                        classified.category === "KEY_RATE_LIMITED" ||
+                        classified.category === "KEY_QUOTA_EXCEEDED",
+                      latencyMs,
+                      errorCode: classified.providerErrorCode,
+                      errorCategory: classified.category,
+                      requestId,
+                    },
+                  })
+                  .catch(() => undefined);
+
+                // Non-rotatable client/request/safety errors fail immediately unless recoverable (e.g. json_validate_failed or image mismatch)
+                if (
+                  classified.category === "REQUEST_INVALID" ||
+                  classified.category === "CONTEXT_LIMIT" ||
+                  classified.category === "SAFETY_REJECTION"
+                ) {
+                  if (
+                    classified.category === "REQUEST_INVALID" &&
+                    classified.providerErrorCode === "json_validate_failed" &&
+                    req.jsonMode &&
+                    !disableJsonModeOnRetry &&
+                    attempts < maxAttempts
+                  ) {
+                    disableJsonModeOnRetry = true;
+                    continue;
+                  }
+                  if (
+                    classified.category === "REQUEST_INVALID" &&
+                    needsVision &&
+                    idx + 1 < targets.length
+                  ) {
+                    providerAborted = true;
+                    break;
+                  }
+                  throw driverErr;
+                }
+
+                // Provider-level billing block (402): do not test remaining keys on same billing account
+                if (classified.providerBillingBlock) {
+                  const until = new Date(failAt.getTime() + (classified.retryAfterMs ?? 900_000));
+                  await this.prisma.aiProviderConfig.update({
+                    where: { id: provider.id },
+                    data: {
+                      billingBlockedUntil: until,
+                      lastTestError: classified.safeMessage.slice(0, 250),
+                    },
+                  });
+                  if (key) {
+                    await this.prisma.aiProviderKey.update({
+                      where: { id: key.id },
+                      data: {
+                        healthStatus: "billing_blocked",
+                        lastFailureAt: failAt,
+                        lastError: classified.safeMessage.slice(0, 250),
+                        lastErrorCategory: classified.category,
+                      },
+                    });
+                  }
+                  await this.notifyAdminsOfAiAlert(
+                    `AI Provider Billing Blocked (${provider.displayName})`,
+                    classified.safeMessage,
+                  );
+                  providerAborted = true;
+                  break;
+                }
+
+                // Provider-wide outage (503): set provider-level cooldown and fall back to next provider
+                if (classified.providerCooldown) {
+                  const until = new Date(failAt.getTime() + (classified.retryAfterMs ?? 30_000));
+                  await this.prisma.aiProviderConfig.update({
+                    where: { id: provider.id },
+                    data: {
+                      providerCooldownUntil: until,
+                      lastTestError: classified.safeMessage.slice(0, 250),
+                    },
+                  });
+                  this.logger.warn("ai.cooldown.started", {
+                    requestId,
+                    scope: "provider",
+                    providerId: provider.id,
+                    until: until.toISOString(),
+                  });
+                  providerAborted = true;
+                  break;
+                }
+
+                // Model not found (404 / permission): try next compatible model on same provider before rotating providers
+                if (classified.fallbackModel) {
+                  if (modelIndex + 1 < candidateModels.length) {
+                    modelIndex += 1;
+                    this.logger.info("ai.model.fallback", {
+                      requestId,
+                      providerId: provider.id,
+                      nextModelId: candidateModels[modelIndex],
+                    });
+                    keyIdx -= 1; // re-evaluate with same key on compatible fallback model
+                  } else {
+                    providerAborted = true;
+                  }
+                  break;
+                }
+
+                // Update key health/cooldown state
+                if (key) {
+                  const nextFailures = key.failureCount + 1;
+                  const isRateLimit =
+                    classified.category === "KEY_RATE_LIMITED" ||
+                    classified.category === "KEY_QUOTA_EXCEEDED";
+                  const rateLimitUntil = isRateLimit
+                    ? new Date(failAt.getTime() + (classified.retryAfterMs ?? 60_000))
+                    : null;
+                  const circuitBreakUntil =
+                    !classified.markKeyInvalid &&
+                    !isRateLimit &&
+                    nextFailures >= CIRCUIT_BREAKER_THRESHOLD
+                      ? new Date(failAt.getTime() + CIRCUIT_BREAKER_COOLDOWN_MS)
+                      : null;
+                  const nextStatus: AiKeyHealthStatus = classified.markKeyInvalid
+                    ? "invalid"
+                    : isRateLimit
+                      ? "rate_limited"
+                      : circuitBreakUntil
+                        ? "cooldown"
+                        : "error";
+
+                  await this.prisma.aiProviderKey.update({
+                    where: { id: key.id },
+                    data: {
+                      healthStatus: nextStatus,
+                      failureCount: nextFailures,
+                      lastFailureAt: failAt,
+                      lastError: classified.safeMessage.slice(0, 250),
+                      lastErrorCategory: classified.category,
+                      ...(rateLimitUntil ? { rateLimitedUntil: rateLimitUntil } : {}),
+                      ...(circuitBreakUntil ? { cooldownUntil: circuitBreakUntil } : {}),
+                    },
+                  });
+
+                  if (classified.notifyAdmin) {
+                    await this.notifyAdminsOfAiAlert(
+                      `Invalid AI API Key (${provider.displayName} — ${key.label})`,
+                      `Key ${key.maskedKey} failed with ${classified.category}: ${classified.safeMessage}`,
+                    );
+                  }
+                  if (rateLimitUntil || circuitBreakUntil) {
+                    this.logger.warn("ai.cooldown.started", {
+                      requestId,
+                      scope: "key",
+                      providerId: provider.id,
+                      keyId: key.id,
+                      category: classified.category,
+                    });
+                  }
+                }
+
+                // Bounded transient retry on same key (respecting timeout ambiguity policy)
+                const canRetrySameKey =
+                  classified.retrySameKey &&
+                  sameKeyRetriesRemaining > 0 &&
+                  (!classified.isTimeoutAmbiguous || allowTimeoutRetry) &&
+                  attempts < maxAttempts;
+
+                if (canRetrySameKey) {
+                  sameKeyRetriesRemaining -= 1;
+                  const jitter = Math.floor(Math.random() * Math.max(1, baseBackoffMs / 2));
+                  const delayMs = baseBackoffMs + jitter;
+                  if (delayMs > 0) await this.sleep(delayMs);
+                  continue;
+                }
+
+                if (classified.rotateKey && keyIdx + 1 < keyLoop.length) {
+                  this.logger.info("ai.key.rotation", {
+                    requestId,
+                    providerId: provider.id,
+                    failedKeyId: key?.id ?? "local",
+                    category: classified.category,
+                  });
+                }
+                break;
+              }
+            }
+          } finally {
             if (key) {
               this.inFlightByKey.set(
                 key.id,
                 Math.max(0, (this.inFlightByKey.get(key.id) ?? 1) - 1),
               );
             }
-            return { ...result, providerType: pt };
-          } catch (err) {
-            lastError = err;
-            const latencyMs = Date.now() - started;
-            const failAt = this.now();
-            const driverErr =
-              err instanceof AiDriverError
-                ? err
-                : new AiDriverError(err instanceof Error ? err.message : "AI call failed", {
-                    statusCode: 500,
-                  });
-            const classified = driverErr.classified;
-
-            this.logger.warn("ai.key.failure_classified", {
-              requestId,
-              providerId: provider.id,
-              providerType: pt,
-              keyId: key?.id ?? "local",
-              modelId: currentModelId,
-              category: classified.category,
-              statusCode: driverErr.statusCode,
-            });
-
-            await this.prisma.aiUsageLog.create({
-              data: {
-                providerId: provider.id,
-                providerType: pt,
-                modelId: currentModelId,
-                taskType,
-                keyId: key?.id ?? null,
-                success: false,
-                isFallback: isFallback || modelIndex > 0,
-                isRateLimit:
-                  classified.category === "KEY_RATE_LIMITED" ||
-                  classified.category === "KEY_QUOTA_EXCEEDED",
-                latencyMs,
-                errorCode: classified.providerErrorCode,
-                errorCategory: classified.category,
-                requestId,
-              },
-            });
-
-            // Non-rotatable client/request/safety errors fail immediately unless recoverable (e.g. json_validate_failed or image mismatch)
-            if (
-              classified.category === "REQUEST_INVALID" ||
-              classified.category === "CONTEXT_LIMIT" ||
-              classified.category === "SAFETY_REJECTION"
-            ) {
-              if (
-                classified.category === "REQUEST_INVALID" &&
-                classified.providerErrorCode === "json_validate_failed" &&
-                req.jsonMode &&
-                !disableJsonModeOnRetry &&
-                attempts < maxAttempts
-              ) {
-                disableJsonModeOnRetry = true;
-                continue;
-              }
-              if (key) {
-                this.inFlightByKey.set(
-                  key.id,
-                  Math.max(0, (this.inFlightByKey.get(key.id) ?? 1) - 1),
-                );
-              }
-              if (
-                classified.category === "REQUEST_INVALID" &&
-                needsVision &&
-                idx + 1 < targets.length
-              ) {
-                providerAborted = true;
-                break;
-              }
-              throw driverErr;
-            }
-
-            // Provider-level billing block (402): do not test remaining keys on same billing account
-            if (classified.providerBillingBlock) {
-              const until = new Date(failAt.getTime() + (classified.retryAfterMs ?? 900_000));
-              await this.prisma.aiProviderConfig.update({
-                where: { id: provider.id },
-                data: {
-                  billingBlockedUntil: until,
-                  lastTestError: classified.safeMessage.slice(0, 250),
-                },
-              });
-              if (key) {
-                await this.prisma.aiProviderKey.update({
-                  where: { id: key.id },
-                  data: {
-                    healthStatus: "billing_blocked",
-                    lastFailureAt: failAt,
-                    lastError: classified.safeMessage.slice(0, 250),
-                    lastErrorCategory: classified.category,
-                  },
-                });
-              }
-              await this.notifyAdminsOfAiAlert(
-                `AI Provider Billing Blocked (${provider.displayName})`,
-                classified.safeMessage,
-              );
-              providerAborted = true;
-              break;
-            }
-
-            // Provider-wide outage (503): set provider-level cooldown and fall back to next provider
-            if (classified.providerCooldown) {
-              const until = new Date(failAt.getTime() + (classified.retryAfterMs ?? 30_000));
-              await this.prisma.aiProviderConfig.update({
-                where: { id: provider.id },
-                data: {
-                  providerCooldownUntil: until,
-                  lastTestError: classified.safeMessage.slice(0, 250),
-                },
-              });
-              this.logger.warn("ai.cooldown.started", {
-                requestId,
-                scope: "provider",
-                providerId: provider.id,
-                until: until.toISOString(),
-              });
-              providerAborted = true;
-              break;
-            }
-
-            // Model not found (404 / permission): try next compatible model on same provider before rotating providers
-            if (classified.fallbackModel) {
-              if (modelIndex + 1 < candidateModels.length) {
-                modelIndex += 1;
-                this.logger.info("ai.model.fallback", {
-                  requestId,
-                  providerId: provider.id,
-                  nextModelId: candidateModels[modelIndex],
-                });
-                keyIdx -= 1; // re-evaluate with same key on compatible fallback model
-              } else {
-                providerAborted = true;
-              }
-              break;
-            }
-
-            // Update key health/cooldown state
-            if (key) {
-              const nextFailures = key.failureCount + 1;
-              const isRateLimit =
-                classified.category === "KEY_RATE_LIMITED" ||
-                classified.category === "KEY_QUOTA_EXCEEDED";
-              const rateLimitUntil = isRateLimit
-                ? new Date(failAt.getTime() + (classified.retryAfterMs ?? 60_000))
-                : null;
-              const circuitBreakUntil =
-                !classified.markKeyInvalid &&
-                !isRateLimit &&
-                nextFailures >= CIRCUIT_BREAKER_THRESHOLD
-                  ? new Date(failAt.getTime() + CIRCUIT_BREAKER_COOLDOWN_MS)
-                  : null;
-              const nextStatus: AiKeyHealthStatus = classified.markKeyInvalid
-                ? "invalid"
-                : isRateLimit
-                  ? "rate_limited"
-                  : circuitBreakUntil
-                    ? "cooldown"
-                    : "error";
-
-              await this.prisma.aiProviderKey.update({
-                where: { id: key.id },
-                data: {
-                  healthStatus: nextStatus,
-                  failureCount: nextFailures,
-                  lastFailureAt: failAt,
-                  lastError: classified.safeMessage.slice(0, 250),
-                  lastErrorCategory: classified.category,
-                  ...(rateLimitUntil ? { rateLimitedUntil: rateLimitUntil } : {}),
-                  ...(circuitBreakUntil ? { cooldownUntil: circuitBreakUntil } : {}),
-                },
-              });
-
-              if (classified.notifyAdmin) {
-                await this.notifyAdminsOfAiAlert(
-                  `Invalid AI API Key (${provider.displayName} — ${key.label})`,
-                  `Key ${key.maskedKey} failed with ${classified.category}: ${classified.safeMessage}`,
-                );
-              }
-              if (rateLimitUntil || circuitBreakUntil) {
-                this.logger.warn("ai.cooldown.started", {
-                  requestId,
-                  scope: "key",
-                  providerId: provider.id,
-                  keyId: key.id,
-                  category: classified.category,
-                });
-              }
-            }
-
-            // Bounded transient retry on same key (respecting timeout ambiguity policy)
-            const canRetrySameKey =
-              classified.retrySameKey &&
-              sameKeyRetriesRemaining > 0 &&
-              (!classified.isTimeoutAmbiguous || allowTimeoutRetry) &&
-              attempts < maxAttempts;
-
-            if (canRetrySameKey) {
-              sameKeyRetriesRemaining -= 1;
-              const jitter = Math.floor(Math.random() * Math.max(1, baseBackoffMs / 2));
-              const delayMs = baseBackoffMs + jitter;
-              if (delayMs > 0) await this.sleep(delayMs);
-              continue;
-            }
-
-            if (classified.rotateKey && keyIdx + 1 < keyLoop.length) {
-              this.logger.info("ai.key.rotation", {
-                requestId,
-                providerId: provider.id,
-                failedKeyId: key?.id ?? "local",
-                category: classified.category,
-              });
-            }
-            break;
           }
         }
 
-        if (key) {
-          this.inFlightByKey.set(key.id, Math.max(0, (this.inFlightByKey.get(key.id) ?? 1) - 1));
+        if (idx + 1 < targets.length) {
+          this.logger.info("ai.provider.fallback", {
+            requestId,
+            failedProviderId: provider.id,
+            nextTargetProviderId: targets[idx + 1]!.providerId,
+          });
         }
       }
 
-      if (idx + 1 < targets.length) {
-        this.logger.info("ai.provider.fallback", {
-          requestId,
-          failedProviderId: provider.id,
-          nextTargetProviderId: targets[idx + 1]!.providerId,
-        });
+      if (
+        passIdx === 0 &&
+        needsVision &&
+        allowTextOnlyFallback &&
+        skippedForNoVision.length > 0 &&
+        attempts < maxAttempts
+      ) {
+        runPasses.push({ allowTextOnly: true, indices: skippedForNoVision });
       }
     }
 

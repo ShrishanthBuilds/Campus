@@ -43,6 +43,12 @@ export class WhatsAppCloudOtpDeliveryAdapter implements OtpDeliveryAdapter {
     this.accessToken = config.accessToken;
     this.phoneNumberId = config.phoneNumberId;
     this.apiVersion = config.apiVersion ?? "v26.0";
+    if (!/^v\d+\.\d+$/.test(this.apiVersion)) {
+      throw new OtpDeliveryError("not_configured", "Invalid WhatsApp API version format");
+    }
+    if (!/^\d{5,30}$/.test(this.phoneNumberId)) {
+      throw new OtpDeliveryError("not_configured", "Invalid WhatsApp phone number ID format");
+    }
   }
 
   async sendOtp(params: SendOtpParams): Promise<void> {
@@ -50,9 +56,10 @@ export class WhatsAppCloudOtpDeliveryAdapter implements OtpDeliveryAdapter {
       throw new OtpDeliveryError("not_configured", "SMS delivery provider is not configured");
     }
 
-    const endpoint = `https://graph.facebook.com/${this.apiVersion}/${this.phoneNumberId}/messages`;
+    const endpoint = `https://graph.facebook.com/${encodeURIComponent(this.apiVersion)}/${encodeURIComponent(this.phoneNumberId)}/messages`;
     const response = await fetch(endpoint, {
       method: "POST",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${this.accessToken}`,
         "Content-Type": "application/json",

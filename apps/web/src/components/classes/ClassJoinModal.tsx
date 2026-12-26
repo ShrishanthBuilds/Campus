@@ -30,17 +30,34 @@ export function ClassJoinModal({
   const [hint, setHint] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const startTimerRef = useRef<number | null>(null);
+  const scanTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   function stopCamera() {
+    if (startTimerRef.current !== null) {
+      window.clearTimeout(startTimerRef.current);
+      startTimerRef.current = null;
+    }
+    if (scanTimerRef.current !== null) {
+      window.clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
     if (streamRef.current) {
       for (const t of streamRef.current.getTracks()) t.stop();
       streamRef.current = null;
     }
-    setScanningCamera(false);
+    if (mountedRef.current) {
+      setScanningCamera(false);
+    }
   }
 
   useEffect(() => {
-    return () => stopCamera();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopCamera();
+    };
   }, []);
 
   async function submitCode(raw: string) {
@@ -84,9 +101,14 @@ export function ClassJoinModal({
     }
     try {
       const bitmap = await createImageBitmap(file);
-      const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-      const results = await detector.detect(bitmap);
-      const decoded = results[0]?.rawValue?.trim();
+      let decoded: string | undefined;
+      try {
+        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        const results = await detector.detect(bitmap);
+        decoded = results[0]?.rawValue?.trim();
+      } finally {
+        bitmap.close?.();
+      }
       if (!decoded) {
         setError("No QR code found in the selected image.");
         return;
@@ -116,32 +138,41 @@ export function ClassJoinModal({
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
       });
+      if (!mountedRef.current) {
+        for (const t of stream.getTracks()) t.stop();
+        return;
+      }
       streamRef.current = stream;
       setScanningCamera(true);
-      window.setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play();
+      startTimerRef.current = window.setTimeout(() => {
+        startTimerRef.current = null;
+        if (videoRef.current && streamRef.current) {
+          videoRef.current.srcObject = streamRef.current;
+          void videoRef.current.play().catch(() => undefined);
         }
       }, 60);
 
       const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-      const timer = window.setInterval(async () => {
-        if (!videoRef.current || !streamRef.current) {
-          window.clearInterval(timer);
+      let detecting = false;
+      scanTimerRef.current = window.setInterval(async () => {
+        if (!videoRef.current || !streamRef.current || !mountedRef.current) {
+          stopCamera();
           return;
         }
+        if (detecting) return;
+        detecting = true;
         try {
           const hits = await detector.detect(videoRef.current);
           const raw = hits[0]?.rawValue?.trim();
-          if (raw) {
-            window.clearInterval(timer);
+          if (raw && mountedRef.current) {
             setCodeInput(raw);
             stopCamera();
             await submitCode(raw);
           }
         } catch {
           // Wait for next frame
+        } finally {
+          detecting = false;
         }
       }, 450);
     } catch {

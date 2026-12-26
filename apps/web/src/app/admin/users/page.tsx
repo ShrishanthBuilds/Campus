@@ -159,6 +159,15 @@ export default function AdminUsersPage() {
     void loadAdminData();
   }, []);
 
+  useEffect(() => {
+    if (!deptUser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDeptUser(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [deptUser]);
+
   const collegeById = useMemo(
     () => new Map((catalog?.colleges ?? []).map((c) => [c.id, c])),
     [catalog],
@@ -555,6 +564,10 @@ export default function AdminUsersPage() {
         <div
           role="dialog"
           aria-modal="true"
+          aria-label={`Assign department for ${deptUser.name}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDeptUser(null);
+          }}
           style={{
             position: "fixed",
             inset: 0,

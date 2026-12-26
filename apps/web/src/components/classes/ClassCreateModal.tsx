@@ -149,7 +149,9 @@ export function ClassCreateModal({
 
         <form className="stack" onSubmit={(e) => void handleSubmit(e)}>
           <div className="row items-center gap-3.5">
-            {logoUrl ? (
+            {/^(\/(?!\/)|https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(
+              logoUrl.trim(),
+            ) ? (
               <img
                 src={logoUrl}
                 alt="Class logo preview"

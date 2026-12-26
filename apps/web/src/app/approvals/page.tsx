@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AuthenticatedUser,
   PendingStudentVerificationItem,
@@ -30,10 +30,13 @@ export default function ApprovalsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadQueues() {
+  const mountedRef = useRef(true);
+
+  const loadQueues = useCallback(async () => {
     setLoading(true);
     setError(null);
     const me = await fetchCurrentUser();
+    if (!mountedRef.current) return;
     if (!me.ok) {
       setUser(null);
       setLoading(false);
@@ -44,6 +47,7 @@ export default function ApprovalsPage() {
     const role = me.data.user.role;
     if (role === "teacher" || role === "admin") {
       const stuRes = await fetchPendingStudentVerifications();
+      if (!mountedRef.current) return;
       if (stuRes.ok) setStudents(stuRes.data.items);
     }
     if (role === "admin") {
@@ -51,18 +55,23 @@ export default function ApprovalsPage() {
         fetchPendingTeacherApprovals(),
         fetchStudentVerificationDirectory(),
       ]);
+      if (!mountedRef.current) return;
       if (teaRes.ok) setTeachers(teaRes.data.items);
       if (dirRes.ok) setDirectoryStudents(dirRes.data.items);
     }
     setLoading(false);
-  }
+  }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void loadQueues();
     const onRoleSync = () => void loadQueues();
     window.addEventListener("sc-role-synced", onRoleSync);
-    return () => window.removeEventListener("sc-role-synced", onRoleSync);
-  }, []);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener("sc-role-synced", onRoleSync);
+    };
+  }, [loadQueues]);
 
   async function handleVerifyStudent(enrollmentId: string) {
     setError(null);
@@ -145,48 +154,50 @@ export default function ApprovalsPage() {
         {students.length === 0 ? (
           <p className="muted">No pending student verification requests.</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>Roll Number</th>
-                <th>Class</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {students.map((s) => (
-                <tr key={s.enrollmentId}>
-                  <td>
-                    <div>{s.studentName}</div>
-                    <div className="muted">{s.studentEmail}</div>
-                  </td>
-                  <td>{s.rollNumber ?? "—"}</td>
-                  <td>
-                    {s.branchName} · {s.semesterName} · {s.sectionName}
-                  </td>
-                  <td>
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => handleVerifyStudent(s.enrollmentId)}
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--danger"
-                        onClick={() => handleRejectStudent(s.enrollmentId)}
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </td>
+          <div className="w-full overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Roll Number</th>
+                  <th>Class</th>
+                  <th>Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {students.map((s) => (
+                  <tr key={s.enrollmentId}>
+                    <td>
+                      <div>{s.studentName}</div>
+                      <div className="muted">{s.studentEmail}</div>
+                    </td>
+                    <td>{s.rollNumber ?? "—"}</td>
+                    <td>
+                      {s.branchName} · {s.semesterName} · {s.sectionName}
+                    </td>
+                    <td>
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => handleVerifyStudent(s.enrollmentId)}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--danger"
+                          onClick={() => handleRejectStudent(s.enrollmentId)}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
@@ -201,62 +212,66 @@ export default function ApprovalsPage() {
           {directoryStudents.length === 0 ? (
             <p className="muted">All active students in your scope are verified.</p>
           ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Student</th>
-                  <th>Roll Number</th>
-                  <th>Branch / Class</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {directoryStudents.map((s) => (
-                  <tr key={s.studentId}>
-                    <td>
-                      <div>{s.studentName}</div>
-                      <div className="muted">{s.studentEmail}</div>
-                    </td>
-                    <td>{s.rollNumber ?? "—"}</td>
-                    <td>
-                      {s.branchName ?? "Unassigned"}
-                      {s.semesterName ? ` · ${s.semesterName}` : ""}
-                      {s.sectionName ? ` · ${s.sectionName}` : ""}
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          s.verificationStatus === "rejected" ? "badge--rejected" : "badge--pending"
-                        }`}
-                      >
-                        {s.verificationStatus}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="row">
-                        <button
-                          type="button"
-                          className="btn sc-btn-primary"
-                          onClick={() => handleVerifyStudentAccount(s.studentId)}
+            <div className="w-full overflow-x-auto">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Roll Number</th>
+                    <th>Branch / Class</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {directoryStudents.map((s) => (
+                    <tr key={s.studentId}>
+                      <td>
+                        <div>{s.studentName}</div>
+                        <div className="muted">{s.studentEmail}</div>
+                      </td>
+                      <td>{s.rollNumber ?? "—"}</td>
+                      <td>
+                        {s.branchName ?? "Unassigned"}
+                        {s.semesterName ? ` · ${s.semesterName}` : ""}
+                        {s.sectionName ? ` · ${s.sectionName}` : ""}
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            s.verificationStatus === "rejected"
+                              ? "badge--rejected"
+                              : "badge--pending"
+                          }`}
                         >
-                          Verify Student
-                        </button>
-                        {s.enrollmentId && s.verificationStatus !== "rejected" ? (
+                          {s.verificationStatus}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="row">
                           <button
                             type="button"
-                            className="btn btn--danger"
-                            onClick={() => handleRejectStudent(s.enrollmentId!)}
+                            className="btn sc-btn-primary"
+                            onClick={() => handleVerifyStudentAccount(s.studentId)}
                           >
-                            Reject
+                            Verify Student
                           </button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                          {s.enrollmentId && s.verificationStatus !== "rejected" ? (
+                            <button
+                              type="button"
+                              className="btn btn--danger"
+                              onClick={() => handleRejectStudent(s.enrollmentId!)}
+                            >
+                              Reject
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       )}
@@ -267,44 +282,46 @@ export default function ApprovalsPage() {
           {teachers.length === 0 ? (
             <p className="muted">No pending teacher requests in your scope.</p>
           ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Teacher</th>
-                  <th>Branch</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {teachers.map((t) => (
-                  <tr key={t.approvalId}>
-                    <td>
-                      <div>{t.teacherName}</div>
-                      <div className="muted">{t.teacherEmail}</div>
-                    </td>
-                    <td>{t.branchName}</td>
-                    <td>
-                      <div className="row">
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => handleApproveTeacher(t.approvalId)}
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn--danger"
-                          onClick={() => handleRejectTeacher(t.approvalId)}
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    </td>
+            <div className="w-full overflow-x-auto">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Teacher</th>
+                    <th>Branch</th>
+                    <th>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {teachers.map((t) => (
+                    <tr key={t.approvalId}>
+                      <td>
+                        <div>{t.teacherName}</div>
+                        <div className="muted">{t.teacherEmail}</div>
+                      </td>
+                      <td>{t.branchName}</td>
+                      <td>
+                        <div className="row">
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => handleApproveTeacher(t.approvalId)}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--danger"
+                            onClick={() => handleRejectTeacher(t.approvalId)}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       )}

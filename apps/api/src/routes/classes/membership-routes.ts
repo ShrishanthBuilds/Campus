@@ -174,8 +174,8 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
         });
 
         if (!cls.teacherId) {
-          await tx.classRoom.update({
-            where: { id: cls.id },
+          await tx.classRoom.updateMany({
+            where: { id: cls.id, teacherId: null },
             data: { teacherId: principal.userId },
           });
         }
@@ -397,6 +397,7 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
         }
       }
 
+      let demotedCr = false;
       await options.prisma.$transaction(async (tx) => {
         await tx.classMembership.delete({ where: { id: membership.id } });
         if (membership.class.crId === principal.userId) {
@@ -413,11 +414,16 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
                   where: { id: principal.userId },
                   data: { roleId: studentRole.id },
                 });
+                demotedCr = true;
               }
             }
           }
         }
       });
+
+      if (demotedCr) {
+        invalidateSessionCacheForUser(principal.userId);
+      }
 
       res.status(200).json(success({ leftClassId: params.classId }));
     },

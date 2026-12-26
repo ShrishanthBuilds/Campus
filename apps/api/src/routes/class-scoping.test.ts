@@ -593,6 +593,7 @@ describe("Backend class scoping, CR controls, join logs, notes privacy, teacher 
           return { id: "n-1" };
         },
       },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     } as unknown as PrismaClient;
 
     const app = buildApp(teacherPrincipal, prisma);

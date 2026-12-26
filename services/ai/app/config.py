@@ -26,13 +26,13 @@ class Settings(BaseSettings):
     ai_service_port: int = Field(default=8000)
     log_level: str = Field(default="info")
     node_env: str = Field(default="development")
-    ai_internal_token: str | None = Field(default=None)
+    ai_internal_token: str | None = Field(default=None, repr=False)
     ai_max_payload_bytes: int = Field(default=26_214_400)
 
     # Provider details. No provider is wired up in Phase 1B.
     ai_provider: str | None = Field(default=None)
     ai_model: str | None = Field(default=None)
-    ai_api_key: str | None = Field(default=None)
+    ai_api_key: str | None = Field(default=None, repr=False)
     ocr_engine: str | None = Field(default=None)
     default_gemini_model: str = Field(default="gemini-2.5-flash")
     default_anthropic_model: str = Field(default="claude-3-5-sonnet-latest")

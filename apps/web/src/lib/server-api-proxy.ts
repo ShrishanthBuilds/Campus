@@ -56,6 +56,9 @@ function pushUniqueUrl(
   if (!normalized) return;
   try {
     const parsed = new URL(normalized);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return;
+    }
     if (!isLocalIncoming && incomingHost && isLoopbackHostname(parsed.hostname)) {
       // Ignore localhost fallback baked into production bundles when serving remote traffic.
       return;
@@ -181,13 +184,28 @@ function copyUpstreamHeaders(upstream: Response): Headers {
   const copyNames = [
     "content-type",
     "content-disposition",
-    "location",
     "x-request-id",
   ];
   for (const name of copyNames) {
     const val = upstream.headers.get(name);
     if (val) {
       resHeaders.set(name, val);
+    }
+  }
+  const location = upstream.headers.get("location");
+  if (location) {
+    const trimmed = location.trim();
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+      resHeaders.set("location", trimmed);
+    } else {
+      try {
+        const parsedLoc = new URL(trimmed);
+        if (parsedLoc.protocol === "http:" || parsedLoc.protocol === "https:") {
+          resHeaders.set("location", trimmed);
+        }
+      } catch {
+        // Drop invalid or dangerous Location schemes.
+      }
     }
   }
   resHeaders.set("Cache-Control", upstream.headers.get("cache-control") ?? "no-store");
@@ -337,7 +355,19 @@ export async function proxyApiRequest(
         continue;
       }
       if (isTransientGateway && canRetryBody) {
-        await new Promise((r) => setTimeout(r, 1500));
+        if (request.signal.aborted) break;
+        await new Promise<void>((resolve) => {
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            request.signal.removeEventListener("abort", onAbort);
+            resolve();
+          }, 1500);
+          request.signal.addEventListener("abort", onAbort, { once: true });
+        });
+        if (request.signal.aborted) break;
         upstream = await attemptFetch(baseUrl);
       }
 

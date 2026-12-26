@@ -143,12 +143,12 @@ export function AiAssistantModal({
         {warningLevel !== "none" && warningMessage && (
           <div
             role="status"
-            className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+            className={`rounded-lg border px-3 py-2 text-xs font-medium text-[var(--text)] ${
               warningLevel === "100"
-                ? "border-rose-500/60 bg-rose-500/15 text-rose-200"
+                ? "border-rose-500/60 bg-rose-500/15"
                 : warningLevel === "90"
-                  ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
-                  : "border-sky-400/50 bg-sky-500/10 text-sky-200"
+                  ? "border-amber-500/60 bg-amber-500/15"
+                  : "border-sky-400/50 bg-sky-500/10"
             }`}
           >
             {warningMessage}

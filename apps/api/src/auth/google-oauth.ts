@@ -1,5 +1,12 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
+
+function timingSafeEqualString(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 export interface PkcePair {
   readonly codeVerifier: string;
@@ -157,7 +164,10 @@ export class GoogleOAuthProviderAdapter implements OAuthProviderAdapter {
       throw new OAuthProviderError("invalid_token", "Google ID token issuer is not valid");
     }
 
-    if (expectedNonce !== undefined && payload.nonce !== expectedNonce) {
+    if (
+      expectedNonce !== undefined &&
+      (typeof payload.nonce !== "string" || !timingSafeEqualString(payload.nonce, expectedNonce))
+    ) {
       throw new OAuthProviderError("invalid_token", "Google ID token nonce mismatch");
     }
 
@@ -165,12 +175,17 @@ export class GoogleOAuthProviderAdapter implements OAuthProviderAdapter {
       throw new OAuthProviderError("unverified_email", "Google email address is not verified");
     }
 
+    const safePhotoUrl =
+      typeof payload.picture === "string" && payload.picture.startsWith("https://")
+        ? payload.picture
+        : null;
+
     return {
       googleId: payload.sub,
       email: payload.email.toLowerCase(),
       emailVerified: true,
       name: payload.name ?? payload.email,
-      photoUrl: payload.picture ?? null,
+      photoUrl: safePhotoUrl,
     };
   }
 }

@@ -107,6 +107,18 @@ describe("requireCsrfForCookieAuth", () => {
       });
       assert.equal(badOrigin.status, 403);
 
+      const spoofedReferer = await fetch(`http://127.0.0.1:${port}/mutate`, {
+        method: "POST",
+        headers: { Origin: "null", Referer: "http://localhost:3000/dashboard" },
+      });
+      assert.equal(spoofedReferer.status, 403);
+
+      const badOriginGoodReferer = await fetch(`http://127.0.0.1:${port}/mutate`, {
+        method: "POST",
+        headers: { Origin: "https://evil.example", Referer: "http://localhost:3000/dashboard" },
+      });
+      assert.equal(badOriginGoodReferer.status, 403);
+
       const goodOrigin = await fetch(`http://127.0.0.1:${port}/mutate`, {
         method: "POST",
         headers: { Origin: "http://localhost:3000" },

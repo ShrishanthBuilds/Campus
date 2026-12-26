@@ -3,14 +3,28 @@ import { z } from "zod";
 import { success, type ClassMessageDto, type UserRole } from "@smartcampus/contracts";
 import { type AuthenticatedRequest } from "../../authz/authorize.js";
 import { requireAuth } from "../../auth/session-middleware.js";
-import { ForbiddenError, NotFoundError } from "../../lib/errors.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { validate, validated } from "../../lib/validation.js";
 import { sharedRealtimeBus } from "../../services/realtime-bus.js";
-import { classParamSchema, isClassTeacher, type ClassesRouteContext } from "./shared.js";
+import {
+  classParamSchema,
+  isClassTeacher,
+  isSafeAttachmentUrl,
+  type ClassesRouteContext,
+} from "./shared.js";
 
 const sendMessageBodySchema = z.object({
   body: z.string().trim().min(1).max(2000),
-  attachmentUrl: z.string().trim().max(1_500_000).nullable().optional(),
+  attachmentUrl: z
+    .string()
+    .trim()
+    .max(1_500_000)
+    .refine(
+      isSafeAttachmentUrl,
+      "Attachment URL must be an http(s) URL, relative path, or safe image/PDF data URL.",
+    )
+    .nullable()
+    .optional(),
   attachmentName: z.string().trim().max(240).nullable().optional(),
   attachmentType: z.string().trim().max(60).nullable().optional(),
   linkedResourceId: z.string().uuid().nullable().optional(),
@@ -59,21 +73,23 @@ export function registerClassMessageRoutes(router: Router, ctx: ClassesRouteCont
         principal.role,
       );
 
-      const rows = await options.prisma.classMessage.findMany({
-        where: { classId: cls.id },
-        orderBy: { createdAt: "asc" },
-        take: 250,
-        include: {
-          sender: {
-            select: {
-              id: true,
-              name: true,
-              photoUrl: true,
-              role: { select: { name: true } },
+      const rows = (
+        await options.prisma.classMessage.findMany({
+          where: { classId: cls.id },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 250,
+          include: {
+            sender: {
+              select: {
+                id: true,
+                name: true,
+                photoUrl: true,
+                role: { select: { name: true } },
+              },
             },
           },
-        },
-      });
+        })
+      ).reverse();
 
       const messages: ClassMessageDto[] = rows.map((m) => ({
         id: m.id,
@@ -148,6 +164,16 @@ export function registerClassMessageRoutes(router: Router, ctx: ClassesRouteCont
           throw new ForbiddenError(
             "Only teachers and the Class CR can attach resources in this class.",
           );
+        }
+      }
+
+      if (body.linkedResourceId) {
+        const linkedFile = await options.prisma.file.findUnique({
+          where: { id: body.linkedResourceId },
+          select: { id: true, classId: true, status: true },
+        });
+        if (!linkedFile || linkedFile.status !== "accepted" || linkedFile.classId !== cls.id) {
+          throw new BadRequestError("Linked resource does not belong to this class.");
         }
       }
 
@@ -252,7 +278,9 @@ export function registerClassMessageRoutes(router: Router, ctx: ClassesRouteCont
       keepalive.unref();
 
       req.on("close", cleanup);
+      req.on("error", cleanup);
       res.on("close", cleanup);
+      res.on("error", cleanup);
     },
   );
 }

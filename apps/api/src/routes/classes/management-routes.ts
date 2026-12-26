@@ -118,6 +118,18 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
 
       let resolvedBranchId = body.branchId ?? null;
       let resolvedSemesterId = body.semesterId ?? null;
+      if (resolvedSemesterId) {
+        const sem = await options.prisma.semester.findUnique({
+          where: { id: resolvedSemesterId },
+          select: { id: true, branchId: true },
+        });
+        if (!sem || (resolvedBranchId && sem.branchId !== resolvedBranchId)) {
+          throw new BadRequestError("Selected semester does not belong to the chosen branch");
+        }
+        if (!resolvedBranchId) {
+          resolvedBranchId = sem.branchId;
+        }
+      }
       if (!resolvedSemesterId && body.semesterNumber) {
         const resolved = await resolveSemesterForBranch(
           body.collegeId,
@@ -315,6 +327,25 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
         teacherAuthorized && body.branchId !== undefined ? body.branchId : undefined;
       let updatedSemesterId: string | null | undefined =
         teacherAuthorized && body.semesterId !== undefined ? body.semesterId : undefined;
+      if (teacherAuthorized && updatedBranchId) {
+        const branch = await options.prisma.branch.findUnique({
+          where: { id: updatedBranchId },
+          select: { id: true, collegeId: true },
+        });
+        if (!branch || branch.collegeId !== cls.collegeId) {
+          throw new BadRequestError("Selected branch does not belong to the class's college");
+        }
+      }
+      if (teacherAuthorized && updatedSemesterId) {
+        const sem = await options.prisma.semester.findUnique({
+          where: { id: updatedSemesterId },
+          select: { id: true, branchId: true },
+        });
+        const effectiveBranchId = updatedBranchId !== undefined ? updatedBranchId : cls.branchId;
+        if (!sem || (effectiveBranchId && sem.branchId !== effectiveBranchId)) {
+          throw new BadRequestError("Selected semester does not belong to the class's branch");
+        }
+      }
       if (teacherAuthorized && body.semesterNumber !== undefined) {
         if (body.semesterNumber === null) {
           updatedSemesterId = null;
@@ -537,7 +568,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           data: {
             timetableJson: entries as unknown as object,
             timetableTimings: timings as unknown as object,
-            timetableSourceName: uploaded.originalname,
+            timetableSourceName: uploaded.originalname.slice(0, 180),
             timetableUpdatedAt: now,
           },
         });
@@ -762,6 +793,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           memberships: {
             where: { status: { in: ["active", "approved"] } },
             select: { studentId: true },
+            take: 2000,
           },
         },
       });

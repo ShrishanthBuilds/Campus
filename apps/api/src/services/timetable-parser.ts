@@ -140,6 +140,7 @@ function extractGlobalRoom(lines: readonly string[]): string | null {
 }
 
 function parseCoordinateLine(line: string): OcrToken[] {
+  if (line.length > 4000) return [];
   const tokens: OcrToken[] = [];
   COORD_TOKEN_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -250,7 +251,7 @@ function detectTimeColumnsFromCoordLines(tokenLines: readonly OcrToken[][]): {
     if (!start.med && !end.med && endMins <= startMins && endMins < 12 * 60) {
       endMins += 12 * 60;
     }
-    if (endMins <= startMins) continue;
+    if (endMins <= startMins || endMins > 24 * 60) continue;
 
     const slot = `${formatMinutes(startMins)}-${formatMinutes(endMins)}`;
     const dur = endMins - startMins;
@@ -594,9 +595,17 @@ function parsePipeOrTabTable(lines: readonly string[]): ParsedClassTimetableEntr
     const times = cells.map((c) => {
       const m = FULL_TIME_RANGE_RE.exec(c);
       if (!m) return null;
-      const start = to24hMinutes(Number(m[1]), Number(m[2]), m[3]);
-      let end = to24hMinutes(Number(m[4]), Number(m[5]), m[6]);
+      const sh = Number(m[1]);
+      const sm = Number(m[2]);
+      const eh = Number(m[4]);
+      const em = Number(m[5]);
+      if (sh < 0 || sh > 23 || eh < 0 || eh > 23 || sm < 0 || sm > 59 || em < 0 || em > 59) {
+        return null;
+      }
+      const start = to24hMinutes(sh, sm, m[3]);
+      let end = to24hMinutes(eh, em, m[6]);
       if (!m[3] && !m[6] && end <= start && end < 12 * 60) end += 12 * 60;
+      if (end <= start || end > 24 * 60) return null;
       return `${formatMinutes(start)}-${formatMinutes(end)}`;
     });
     if (times.filter(Boolean).length >= 2) {
@@ -640,7 +649,8 @@ export function parseStructuredTimetableText(text: string): ParsedClassTimetable
     .replace(/\r/g, "\n")
     .split("\n")
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, 2000);
   if (rawLines.length === 0) return [];
 
   // 1. Coordinate-tagged RapidOCR grid table
@@ -665,24 +675,35 @@ export function parseStructuredTimetableText(text: string): ParsedClassTimetable
   const lines = normalized
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l.length > 3);
+    .filter((l) => l.length > 3 && l.length <= 1000)
+    .slice(0, 2000);
 
   const dayRegex =
     /\b(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i;
+  const seenFallback = new Set<string>();
 
   for (const line of lines) {
     const dayMatch = line.match(dayRegex);
     const timeMatch = FULL_TIME_RANGE_RE.exec(line);
     if (!dayMatch || !timeMatch) continue;
 
+    const sh = Number(timeMatch[1]);
+    const sm = Number(timeMatch[2]);
+    const eh = Number(timeMatch[4]);
+    const em = Number(timeMatch[5]);
+    if (sh < 0 || sh > 23 || eh < 0 || eh > 23 || sm < 0 || sm > 59 || em < 0 || em > 59) {
+      continue;
+    }
+
     const rawDay = dayMatch[1]!.toLowerCase();
     const fullDay =
       DAY_NAMES.find((d) => d.toLowerCase().startsWith(rawDay.slice(0, 3))) ?? "Monday";
-    const startMins = to24hMinutes(Number(timeMatch[1]), Number(timeMatch[2]), timeMatch[3]);
-    let endMins = to24hMinutes(Number(timeMatch[4]), Number(timeMatch[5]), timeMatch[6]);
+    const startMins = to24hMinutes(sh, sm, timeMatch[3]);
+    let endMins = to24hMinutes(eh, em, timeMatch[6]);
     if (!timeMatch[3] && !timeMatch[6] && endMins <= startMins && endMins < 12 * 60) {
       endMins += 12 * 60;
     }
+    if (endMins <= startMins || endMins > 24 * 60) continue;
     const timeSlot = `${formatMinutes(startMins)}-${formatMinutes(endMins)}`;
 
     const remainder = line
@@ -698,6 +719,9 @@ export function parseStructuredTimetableText(text: string): ParsedClassTimetable
       .filter(Boolean);
     const subject = cleanScheduleTextFragment(parts[0] ?? remainder);
     if (!subject || /^\d{1,2}[:.]\d{2}\s*(?:AM|PM)?$/i.test(subject)) continue;
+    const dedupeKey = `${fullDay}|${timeSlot}|${subject.toLowerCase()}`;
+    if (seenFallback.has(dedupeKey)) continue;
+    seenFallback.add(dedupeKey);
     const room = parts.find((p) => /^(?:room|lt|lh|lab|r)[-:\s]*\w+|\d{3}$/i.test(p)) ?? null;
     const teacherName = parts.find((p) => p !== parts[0] && p !== room && p.length > 2) ?? null;
 

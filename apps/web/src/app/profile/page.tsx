@@ -236,6 +236,17 @@ export default function ProfilePage() {
     void loadProfile();
   }, []);
 
+  useEffect(() => {
+    if (!activeClassPicker && !showJoinClassPrompt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (activeClassPicker) setActiveClassPicker(null);
+      else if (showJoinClassPrompt) setShowJoinClassPrompt(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeClassPicker, showJoinClassPrompt]);
+
   const dedupedUniversities = useMemo(() => {
     const seen = new Set<string>();
     return (catalog?.universities ?? []).filter((u) => {
@@ -722,7 +733,10 @@ export default function ProfilePage() {
 
         <form className="stack" onSubmit={(e) => void handleSave(e)}>
           <div className="row" style={{ alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-            {photoUrl ? (
+            {photoUrl &&
+            /^(\/(?!\/)|https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(
+              photoUrl.trim(),
+            ) ? (
               <img
                 src={photoUrl}
                 alt={name || detail.user.name}

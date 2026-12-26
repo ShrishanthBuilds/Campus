@@ -222,6 +222,7 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           semesterId: q.semesterId,
           subjectId: q.subjectId,
           sectionId: q.sectionId,
+          classId: q.classId,
           includeExpired: true,
           includeUnpublished: true,
           limit: q.limit ?? 100,
@@ -373,38 +374,43 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
             ? "pending_approval"
             : "published");
 
-        const created = await options.prisma.event.create({
-          data: {
-            title: body.title,
-            description: body.description ?? null,
-            type: body.type,
-            status: requestedStatus,
-            branchId: resolvedBranchId,
-            semesterId: body.semesterId ?? null,
-            subjectId: body.subjectId ?? null,
-            sectionId: body.sectionId ?? null,
-            classId: resolvedClassId,
-            location: body.location ?? null,
-            organizer: body.organizer ?? null,
-            startsAt,
-            endsAt,
-            expiresAt,
-            createdById: principal.userId,
-            approvedById: requestedStatus === "published" ? principal.userId : null,
-            approvedAt: requestedStatus === "published" ? nowFn() : null,
-          },
-          select: EVENT_FULL_SELECT,
-        });
+        const now = nowFn();
+        const created = await options.prisma.$transaction(async (tx) => {
+          const event = await tx.event.create({
+            data: {
+              title: body.title,
+              description: body.description ?? null,
+              type: body.type,
+              status: requestedStatus,
+              branchId: resolvedBranchId,
+              semesterId: body.semesterId ?? null,
+              subjectId: body.subjectId ?? null,
+              sectionId: body.sectionId ?? null,
+              classId: resolvedClassId,
+              location: body.location ?? null,
+              organizer: body.organizer ?? null,
+              startsAt,
+              endsAt,
+              expiresAt,
+              createdById: principal.userId,
+              approvedById: requestedStatus === "published" ? principal.userId : null,
+              approvedAt: requestedStatus === "published" ? now : null,
+            },
+            select: EVENT_FULL_SELECT,
+          });
 
-        await options.prisma.auditLog.create({
-          data: {
-            actorId: principal.userId,
-            action: "create",
-            entityType: "event",
-            entityId: created.id,
-            metadata: { title: created.title, type: created.type, status: created.status },
-            ipAddress: req.ip ?? null,
-          },
+          await tx.auditLog.create({
+            data: {
+              actorId: principal.userId,
+              action: "create",
+              entityType: "event",
+              entityId: event.id,
+              metadata: { title: event.title, type: event.type, status: event.status },
+              ipAddress: req.ip ?? null,
+            },
+          });
+
+          return event;
         });
 
         if (created.status === "published") {
@@ -487,6 +493,36 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           );
         }
 
+        const [sem, sub, sec] = await Promise.all([
+          body.semesterId
+            ? options.prisma.semester.findUnique({
+                where: { id: body.semesterId },
+                select: { branchId: true },
+              })
+            : Promise.resolve(undefined),
+          body.subjectId
+            ? options.prisma.subject.findUnique({
+                where: { id: body.subjectId },
+                select: { branchId: true },
+              })
+            : Promise.resolve(undefined),
+          body.sectionId
+            ? options.prisma.section.findUnique({
+                where: { id: body.sectionId },
+                select: { branchId: true },
+              })
+            : Promise.resolve(undefined),
+        ]);
+        if (body.semesterId && (!sem || sem.branchId !== existing.branchId)) {
+          throw new BadRequestError("Semester does not belong to the event's branch");
+        }
+        if (body.subjectId && (!sub || sub.branchId !== existing.branchId)) {
+          throw new BadRequestError("Subject does not belong to the event's branch");
+        }
+        if (body.sectionId && (!sec || sec.branchId !== existing.branchId)) {
+          throw new BadRequestError("Section does not belong to the event's branch");
+        }
+
         const nextStartsAt = body.startsAt ? new Date(body.startsAt) : existing.startsAt;
         const nextEndsAt =
           body.endsAt === undefined
@@ -498,46 +534,53 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           throw new BadRequestError("endsAt must be after startsAt");
         }
 
-        const updated = await options.prisma.event.update({
-          where: { id: params.id },
-          data: {
-            ...(body.title === undefined ? {} : { title: body.title }),
-            ...(body.description === undefined ? {} : { description: body.description }),
-            ...(body.type === undefined ? {} : { type: body.type }),
-            ...(body.status === undefined ? {} : { status: body.status }),
-            ...(body.semesterId === undefined ? {} : { semesterId: body.semesterId }),
-            ...(body.subjectId === undefined ? {} : { subjectId: body.subjectId }),
-            ...(body.sectionId === undefined ? {} : { sectionId: body.sectionId }),
-            ...(body.location === undefined ? {} : { location: body.location }),
-            ...(body.organizer === undefined ? {} : { organizer: body.organizer }),
-            ...(body.isPostponed === undefined ? {} : { isPostponed: body.isPostponed }),
-            ...(body.startsAt === undefined ? {} : { startsAt: nextStartsAt }),
-            ...(body.endsAt === undefined ? {} : { endsAt: nextEndsAt }),
-            ...(body.expiresAt === undefined
-              ? {}
-              : { expiresAt: body.expiresAt === null ? null : new Date(body.expiresAt) }),
-          },
-          select: EVENT_FULL_SELECT,
-        });
-
-        await options.prisma.auditLog.create({
-          data: {
-            actorId: principal.userId,
-            action: "update",
-            entityType: "event",
-            entityId: updated.id,
-            metadata: {
-              status: updated.status,
-              isPostponed: updated.isPostponed,
+        const updated = await options.prisma.$transaction(async (tx) => {
+          const event = await tx.event.update({
+            where: { id: params.id },
+            data: {
+              ...(body.title === undefined ? {} : { title: body.title }),
+              ...(body.description === undefined ? {} : { description: body.description }),
+              ...(body.type === undefined ? {} : { type: body.type }),
+              ...(body.status === undefined ? {} : { status: body.status }),
+              ...(body.semesterId === undefined ? {} : { semesterId: body.semesterId }),
+              ...(body.subjectId === undefined ? {} : { subjectId: body.subjectId }),
+              ...(body.sectionId === undefined ? {} : { sectionId: body.sectionId }),
+              ...(body.location === undefined ? {} : { location: body.location }),
+              ...(body.organizer === undefined ? {} : { organizer: body.organizer }),
+              ...(body.isPostponed === undefined ? {} : { isPostponed: body.isPostponed }),
+              ...(body.startsAt === undefined ? {} : { startsAt: nextStartsAt }),
+              ...(body.endsAt === undefined ? {} : { endsAt: nextEndsAt }),
+              ...(body.expiresAt === undefined
+                ? {}
+                : { expiresAt: body.expiresAt === null ? null : new Date(body.expiresAt) }),
             },
-            ipAddress: req.ip ?? null,
-          },
+            select: EVENT_FULL_SELECT,
+          });
+
+          await tx.auditLog.create({
+            data: {
+              actorId: principal.userId,
+              action: "update",
+              entityType: "event",
+              entityId: event.id,
+              metadata: {
+                status: event.status,
+                isPostponed: event.isPostponed,
+              },
+              ipAddress: req.ip ?? null,
+            },
+          });
+
+          return event;
         });
 
-        if (
+        const shouldNotify =
           updated.status === "published" &&
-          (body.isPostponed || body.startsAt !== undefined || body.status === "published")
-        ) {
+          ((body.isPostponed === true && !existing.isPostponed) ||
+            (body.startsAt !== undefined &&
+              nextStartsAt.getTime() !== existing.startsAt.getTime()) ||
+            (body.status === "published" && existing.status !== "published"));
+        if (shouldNotify) {
           const studentIds = await resolveTargetStudentIds(options.prisma, {
             branchId: updated.branchId,
             semesterId: updated.semesterId,
@@ -587,35 +630,57 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
         }
         assertCanAccess(principal, "events.write", { branchId: existing.branchId });
 
-        const updated = await options.prisma.event.update({
-          where: { id: params.id },
-          data: {
-            status: "published",
-            approvedById: principal.userId,
-            approvedAt: nowFn(),
-          },
-          select: EVENT_FULL_SELECT,
+        const now = nowFn();
+        const updated = await options.prisma.$transaction(async (tx) => {
+          const event = await tx.event.update({
+            where: { id: params.id },
+            data: {
+              status: "published",
+              approvedById: principal.userId,
+              approvedAt: now,
+            },
+            select: EVENT_FULL_SELECT,
+          });
+
+          await tx.auditLog.create({
+            data: {
+              actorId: principal.userId,
+              action: "promote",
+              entityType: "event",
+              entityId: event.id,
+              metadata: {
+                eventAction: "approve",
+                previousStatus: existing.status,
+                status: "published",
+              },
+              ipAddress: req.ip ?? null,
+            },
+          });
+
+          return event;
         });
 
-        const studentIds = await resolveTargetStudentIds(options.prisma, {
-          branchId: updated.branchId,
-          semesterId: updated.semesterId,
-          sectionId: updated.sectionId,
-          classId: updated.classId,
-        });
-        await dispatchNotificationToUsers(options.prisma, pushAdapter, {
-          userIds: studentIds,
-          type: "event_update",
-          title: updated.title,
-          body: `Scheduled for ${updated.startsAt.toISOString()}`,
-          branchId: updated.branchId,
-          semesterId: updated.semesterId,
-          sectionId: updated.sectionId,
-          classId: updated.classId,
-          eventId: updated.id,
-        });
+        if (existing.status !== "published") {
+          const studentIds = await resolveTargetStudentIds(options.prisma, {
+            branchId: updated.branchId,
+            semesterId: updated.semesterId,
+            sectionId: updated.sectionId,
+            classId: updated.classId,
+          });
+          await dispatchNotificationToUsers(options.prisma, pushAdapter, {
+            userIds: studentIds,
+            type: "event_update",
+            title: updated.title,
+            body: `Scheduled for ${updated.startsAt.toISOString()}`,
+            branchId: updated.branchId,
+            semesterId: updated.semesterId,
+            sectionId: updated.sectionId,
+            classId: updated.classId,
+            eventId: updated.id,
+          });
+        }
 
-        res.status(200).json(success({ event: toEventDto(updated, nowFn()) }));
+        res.status(200).json(success({ event: toEventDto(updated, now) }));
       } catch (err) {
         next(err);
       }
@@ -645,16 +710,18 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           ownerId: existing.createdById,
         });
 
-        await options.prisma.event.delete({ where: { id: params.id } });
-        await options.prisma.auditLog.create({
-          data: {
-            actorId: principal.userId,
-            action: "delete",
-            entityType: "event",
-            entityId: params.id,
-            metadata: { title: existing.title },
-            ipAddress: req.ip ?? null,
-          },
+        await options.prisma.$transaction(async (tx) => {
+          await tx.event.delete({ where: { id: params.id } });
+          await tx.auditLog.create({
+            data: {
+              actorId: principal.userId,
+              action: "delete",
+              entityType: "event",
+              entityId: params.id,
+              metadata: { title: existing.title },
+              ipAddress: req.ip ?? null,
+            },
+          });
         });
         res.status(200).json(success({ deleted: true, id: params.id }));
       } catch (err) {

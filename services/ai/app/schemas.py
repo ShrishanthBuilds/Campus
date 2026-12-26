@@ -35,36 +35,36 @@ class HealthPayload(BaseModel):
 class SubjectCatalogItem(BaseModel):
     """A subject in the caller's authorized academic catalog."""
 
-    id: str
-    code: str
-    name: str
+    id: str = Field(max_length=256)
+    code: str = Field(max_length=128)
+    name: str = Field(max_length=256)
 
 
 class AcademicContext(BaseModel):
     """Registered user's academic context used to guide classification."""
 
-    college_name: str | None = None
-    branch_name: str | None = None
-    semester_name: str | None = None
-    subjects: list[SubjectCatalogItem] = Field(default_factory=list)
+    college_name: str | None = Field(default=None, max_length=256)
+    branch_name: str | None = Field(default=None, max_length=256)
+    semester_name: str | None = Field(default=None, max_length=256)
+    subjects: list[SubjectCatalogItem] = Field(default_factory=list, max_length=500)
 
 
 class RuntimeProviderConfig(BaseModel):
     """Runtime AI provider configuration resolved by the backend Admin AI Router."""
 
-    provider_type: str
-    api_key: str = ""
-    base_url: str | None = None
-    organization_id: str | None = None
-    model_id: str
+    provider_type: str = Field(max_length=64)
+    api_key: str = Field(default="", repr=False, max_length=512)
+    base_url: str | None = Field(default=None, max_length=512)
+    organization_id: str | None = Field(default=None, max_length=128)
+    model_id: str = Field(max_length=200)
 
 
 class AnalyzeDocumentRequest(BaseModel):
     """Payload sent by ``apps/api`` to analyze a quarantined upload."""
 
-    filename: str
+    filename: str = Field(max_length=512)
     kind: UploadKind
-    mime_type: str
+    mime_type: str = Field(max_length=255)
     content_base64: str
     context: AcademicContext = Field(default_factory=AcademicContext)
     initial_pdf_pages: int = Field(default=3, ge=1, le=10)

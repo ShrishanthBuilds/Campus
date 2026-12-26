@@ -21,9 +21,17 @@ function escapeHtml(input: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function sanitizeSafeHttpUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Password reset URL must use http or https protocol");
+  }
+  return parsed.toString();
+}
+
 function buildResetEmailHtml(params: SendPasswordResetEmailParams): string {
   const safeName = escapeHtml(params.name);
-  const safeUrl = escapeHtml(params.resetUrl);
+  const safeUrl = escapeHtml(sanitizeSafeHttpUrl(params.resetUrl));
   return `<!doctype html>
 <html>
   <body style="margin:0;padding:24px;background:#f8f9fa;font-family:'Segoe UI',Roboto,Arial,sans-serif;color:#202124;">
@@ -85,9 +93,16 @@ export class SmtpEmailDeliveryAdapter implements EmailDeliveryAdapter {
 
 export class ConsoleFallbackEmailDeliveryAdapter implements EmailDeliveryAdapter {
   async sendPasswordResetEmail(params: SendPasswordResetEmailParams): Promise<void> {
+    if (process.env["NODE_ENV"] === "production") {
+      // Never leak live password reset tokens or recipient emails into production logs.
+      console.warn(
+        "[SmartCampus Mail Fallback] Password reset email skipped: SMTP is not configured in production.",
+      );
+      return;
+    }
     // SMTP is not configured in local development; log the verification URL cleanly to the server console.
     console.info(
-      `[SmartCampus Mail Fallback] Password reset requested for ${params.to}. Verification URL (expires in ${params.expiresInMinutes}m): ${params.resetUrl}`,
+      `[SmartCampus Mail Fallback] Password reset requested (expires in ${params.expiresInMinutes}m): ${sanitizeSafeHttpUrl(params.resetUrl)}`,
     );
   }
 }

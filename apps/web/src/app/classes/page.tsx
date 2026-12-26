@@ -163,9 +163,12 @@ function ClassesWorkspaceContent() {
   useEffect(() => {
     setSseConnected(false);
     if (!selectedClass || typeof EventSource === "undefined") return;
-    const streamUrl = `${apiBaseUrl()}/classes/${encodeURIComponent(selectedClass.id)}/stream`;
-    const es = new EventSource(streamUrl, { withCredentials: true });
+    let es: EventSource | null = null;
+    const classId = selectedClass.id;
+    const streamUrl = `${apiBaseUrl()}/classes/${encodeURIComponent(classId)}/stream`;
+
     const onConnected = () => setSseConnected(true);
+    const onError = () => setSseConnected(false);
     const onClassMessage = (evt: MessageEvent) => {
       setSseConnected(true);
       try {
@@ -173,7 +176,7 @@ function ClassesWorkspaceContent() {
         const incoming = parsed.message;
         if (!incoming) return;
         queryClient.setQueryData(
-          queryKeys.classMessages(selectedClass.id),
+          queryKeys.classMessages(classId),
           (old: { messages: ClassMessageDto[]; canSendMessages: boolean } | undefined) => {
             if (!old) return { messages: [incoming], canSendMessages: true };
             if (old.messages.some((m) => m.id === incoming.id)) return old;
@@ -185,23 +188,77 @@ function ClassesWorkspaceContent() {
       }
     };
     const onFileStatus = () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.classNotes(selectedClass.id) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.classNotes(classId) });
     };
-    es.addEventListener("connected", onConnected);
-    es.addEventListener("class.message", onClassMessage);
-    es.addEventListener("file.status", onFileStatus);
-    return () => {
+
+    const closeStream = () => {
+      if (!es) return;
       es.removeEventListener("connected", onConnected);
       es.removeEventListener("class.message", onClassMessage);
       es.removeEventListener("file.status", onFileStatus);
+      es.onerror = null;
       es.close();
+      es = null;
+      setSseConnected(false);
+    };
+
+    const openStream = () => {
+      if (es || (typeof document !== "undefined" && document.hidden)) return;
+      es = new EventSource(streamUrl, { withCredentials: true });
+      es.addEventListener("connected", onConnected);
+      es.addEventListener("class.message", onClassMessage);
+      es.addEventListener("file.status", onFileStatus);
+      es.onerror = onError;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        closeStream();
+      } else {
+        openStream();
+        void queryClient.invalidateQueries({ queryKey: queryKeys.classMessages(classId) });
+      }
+    };
+
+    openStream();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      closeStream();
     };
   }, [selectedClass, queryClient]);
+
+  useEffect(() => {
+    const anyModalOpen =
+      subjectsModalOpen ||
+      renameModalOpen ||
+      schedulePopupOpen ||
+      assignmentsPopupOpen ||
+      notesPopupOpen;
+    if (!anyModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (subjectsModalOpen) setSubjectsModalOpen(false);
+      else if (renameModalOpen) setRenameModalOpen(false);
+      else if (schedulePopupOpen) setSchedulePopupOpen(false);
+      else if (assignmentsPopupOpen) setAssignmentsPopupOpen(false);
+      else if (notesPopupOpen) setNotesPopupOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    subjectsModalOpen,
+    renameModalOpen,
+    schedulePopupOpen,
+    assignmentsPopupOpen,
+    notesPopupOpen,
+  ]);
 
   const messagesQuery = useQuery({
     queryKey: queryKeys.classMessages(selectedClass?.id ?? ""),
     enabled: Boolean(selectedClass),
-    refetchInterval: sseConnected ? false : 800,
+    refetchInterval: sseConnected ? false : 4000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       const res = await fetchClassMessages(selectedClass!.id);
       if (!res.ok) return { messages: [] as ClassMessageDto[], canSendMessages: true };

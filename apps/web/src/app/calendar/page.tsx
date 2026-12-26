@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AuthenticatedUser, EventDto } from "@smartcampus/contracts";
 import { fetchCalendarEvents, fetchCurrentUser } from "../../lib/api";
 import { DEMO_EVENTS } from "../../lib/demo-data";
@@ -35,7 +35,14 @@ export default function CalendarPage() {
     };
   }, []);
 
-  const sortedDates = Object.keys(byDate).sort();
+  const sortedDates = useMemo(() => Object.keys(byDate).sort(), [byDate]);
+  const todayLocalKey = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }, []);
 
   return (
     <div className="stack">
@@ -79,7 +86,7 @@ export default function CalendarPage() {
         </section>
       ) : (
         sortedDates.map((dateKey) => {
-          const isToday = new Date().toISOString().slice(0, 10) === dateKey;
+          const isToday = todayLocalKey === dateKey;
           return (
             <section
               key={dateKey}

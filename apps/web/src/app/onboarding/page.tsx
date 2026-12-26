@@ -376,7 +376,10 @@ export default function OnboardingPage() {
       <section className="card sc-enter">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
           <div className="row" style={{ alignItems: "center" }}>
-            {user.photoUrl ? (
+            {user.photoUrl &&
+            /^(\/(?!\/)|https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(
+              user.photoUrl.trim(),
+            ) ? (
               <img
                 className="avatar"
                 src={user.photoUrl}

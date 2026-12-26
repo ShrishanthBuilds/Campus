@@ -1,9 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ClassQrPayload } from "@smartcampus/contracts";
 import { fetchClassQr } from "../../lib/api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
+
+function isSafeQrImageSrc(raw: string | null | undefined): raw is string {
+  if (!raw) return false;
+  const val = raw.trim();
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val)) return true;
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
 
 export function ClassInviteQrModal({
   classId,
@@ -20,6 +32,7 @@ export function ClassInviteQrModal({
   const [showStudentQr, setShowStudentQr] = useState(true);
   const [showTeacherQr, setShowTeacherQr] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -31,14 +44,24 @@ export function ClassInviteQrModal({
     });
     return () => {
       active = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
     };
   }, [classId]);
 
   function copyLink(path: string, label: string) {
     const full = typeof window !== "undefined" ? `${window.location.origin}${path}` : path;
-    void navigator.clipboard?.writeText(full);
+    void navigator.clipboard?.writeText(full).catch(() => undefined);
     setCopiedMsg(`${label} link copied!`);
-    window.setTimeout(() => setCopiedMsg(null), 2200);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedMsg(null);
+    }, 2200);
   }
 
   return (
@@ -89,7 +112,7 @@ export function ClassInviteQrModal({
                   {showStudentQr ? "Hide QR Code" : "Show QR Code"}
                 </button>
               </div>
-              {showStudentQr && (
+              {showStudentQr && isSafeQrImageSrc(qrData.studentQrDataUrl) && (
                 <div className="pt-1.5 text-center">
                   <img
                     src={qrData.studentQrDataUrl}
@@ -127,7 +150,7 @@ export function ClassInviteQrModal({
                     {showTeacherQr ? "Hide QR Code" : "Show QR Code"}
                   </button>
                 </div>
-                {showTeacherQr && (
+                {showTeacherQr && isSafeQrImageSrc(qrData.teacherQrDataUrl) && (
                   <div className="pt-1.5 text-center">
                     <img
                       src={qrData.teacherQrDataUrl}

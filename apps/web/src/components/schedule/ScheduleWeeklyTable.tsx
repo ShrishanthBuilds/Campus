@@ -207,7 +207,7 @@ export function ScheduleWeeklyTable({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") startInlineTimingEdit(slot.id);
                     }}
-                    className="inline-block cursor-pointer rounded px-1.5 py-0.5 transition hover:bg-white/10"
+                    className="inline-block cursor-pointer rounded px-1.5 py-0.5 transition hover:bg-[var(--surface-muted)]"
                   >
                     {slot.label}
                   </span>
@@ -222,7 +222,7 @@ export function ScheduleWeeklyTable({
                     padding: "0.4rem 0.5rem",
                     borderBottom: "1px solid var(--border)",
                     textAlign: "center",
-                    color: "#5eead4",
+                    color: "var(--accent)",
                     fontWeight: 600,
                   }}
                 >

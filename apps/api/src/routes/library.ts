@@ -47,10 +47,12 @@ const listResourcesQuerySchema = z.object({
   bookmarked: z.enum(["true", "false"]).optional(),
 });
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function parseKeysetCursor(raw: string | undefined): { createdAt: Date; id: string } | null {
   if (!raw) return null;
   const parts = raw.split("|");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  if (parts.length !== 2 || !parts[0] || !parts[1] || !UUID_RE.test(parts[1])) return null;
   const d = new Date(parts[0]);
   if (Number.isNaN(d.getTime())) return null;
   return { createdAt: d, id: parts[1] };
@@ -200,6 +202,7 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
                 isActive: true,
               },
               select: { id: true },
+              take: 200,
             });
             effectiveSemesterIds = activeSemesters.map((s) => s.id);
           }
@@ -216,6 +219,7 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
                 collegeId: { in: [...principal.collegeIds] },
               },
               select: { id: true },
+              take: 200,
             });
             clauses.push({ branchId: { in: collegeBranches.map((b) => b.id) } });
           }
@@ -239,12 +243,16 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
       if (query.q !== undefined && query.q !== "") {
         const matchingSubjects = await options.prisma.subject.findMany({
           where: {
+            ...(principal.role !== "admin" && principal.branchIds.length > 0
+              ? { branchId: { in: [...principal.branchIds] } }
+              : {}),
             OR: [
               { name: { contains: query.q, mode: "insensitive" } },
               { code: { contains: query.q, mode: "insensitive" } },
             ],
           },
           select: { id: true },
+          take: 200,
         });
         const matchedSubjectIds = matchingSubjects.map((s) => s.id);
 
@@ -282,9 +290,14 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
       const last = pageFiles[pageFiles.length - 1];
       const nextCursor = hasMore && last ? `${last.createdAt.toISOString()}|${last.id}` : null;
 
-      const etag = `"${createHash("sha1")
-        .update(resources.map((r) => `${r.id}:${r.version}:${r.isBookmarked}`).join("|"))
-        .digest("hex")}"`;
+      const etagPayload = [
+        nextCursor ?? "",
+        ...resources.map(
+          (r) =>
+            `${r.id}:${r.version}:${r.isBookmarked ? 1 : 0}:${r.generatedName}:${r.moduleName ?? ""}:${r.category}:${r.subjectId ?? ""}`,
+        ),
+      ].join("|");
+      const etag = `"${createHash("sha1").update(etagPayload).digest("hex")}"`;
       res.setHeader("ETag", etag);
       if (req.headers["if-none-match"] === etag) {
         res.status(304).end();
@@ -357,9 +370,9 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
       ]);
 
       const [relevant, recent, bookmarked] = await Promise.all([
-        hydrateResources(options.prisma, principal, relevantRows),
-        hydrateResources(options.prisma, principal, recentRows),
-        hydrateResources(options.prisma, principal, bookmarkedRows),
+        hydrateResources(options.prisma, principal, relevantRows, classScope),
+        hydrateResources(options.prisma, principal, recentRows, classScope),
+        hydrateResources(options.prisma, principal, bookmarkedRows, classScope),
       ]);
 
       const payload: RelevantResourcesPayload = { relevant, recent, bookmarked };
@@ -446,6 +459,15 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         const subject = await options.prisma.subject.findUnique({ where: { id: body.subjectId } });
         if (subject === null || (file.branchId !== null && subject.branchId !== file.branchId)) {
           throw new BadRequestError("Target subject does not belong to the resource's branch");
+        }
+      }
+      if (body.semesterId !== undefined && body.semesterId !== null) {
+        const semester = await options.prisma.semester.findUnique({
+          where: { id: body.semesterId },
+          select: { id: true, branchId: true },
+        });
+        if (semester === null || (file.branchId !== null && semester.branchId !== file.branchId)) {
+          throw new BadRequestError("Target semester does not belong to the resource's branch");
         }
       }
 
@@ -566,6 +588,20 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         throw new ForbiddenError("Only teachers, CRs, or admins can delete resources.");
       }
 
+      await options.prisma.$transaction(async (tx) => {
+        await tx.file.delete({ where: { id: file.id } });
+        await tx.auditLog.create({
+          data: {
+            actorId: principal.userId,
+            action: "delete",
+            entityType: "library_resource",
+            entityId: file.id,
+            ipAddress: req.ip ?? null,
+            metadata: { originalName: file.originalName },
+          },
+        });
+      });
+
       if (options.storage) {
         if (file.permanentKey) {
           try {
@@ -582,20 +618,6 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
           }
         }
       }
-
-      await options.prisma.$transaction(async (tx) => {
-        await tx.file.delete({ where: { id: file.id } });
-        await tx.auditLog.create({
-          data: {
-            actorId: principal.userId,
-            action: "delete",
-            entityType: "library_resource",
-            entityId: file.id,
-            ipAddress: req.ip ?? null,
-            metadata: { originalName: file.originalName },
-          },
-        });
-      });
 
       res.status(200).json(success({ deleted: true, id: file.id }));
     },

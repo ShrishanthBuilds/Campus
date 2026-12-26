@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { assertCanAccess, scopeFilterFor } from "@smartcampus/auth";
 import { DOCUMENT_CATEGORIES, success } from "@smartcampus/contracts";
 import {
+  PrincipalResolutionError,
   resolvePrincipal,
   scopeWhere,
   type Prisma,
@@ -57,11 +59,34 @@ const reviewDecisionSchema = z.object({
   reason: z.string().trim().min(1).max(500).optional(),
 });
 
+const DANGEROUS_ACTIVE_MIME_TYPES = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "image/svg+xml",
+  "text/xml",
+  "application/xml",
+  "application/javascript",
+  "text/javascript",
+]);
+
+function encodeContentDisposition(disposition: "inline" | "attachment", filename: string): string {
+  const sanitized = filename.replace(/[\x00-\x1f\x7f"\\/\r\n]+/g, "_").trim() || "download";
+  const asciiFallback = sanitized.replace(/[^\x20-\x7e]+/g, "_");
+  const utf8Encoded = encodeURIComponent(sanitized);
+  return `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`;
+}
+
 export function createFilesRouter(options: FilesRouterOptions): Router {
   const router = Router();
   const csrf = requireCsrfForCookieAuth(options.webOrigin);
   const webOriginOrigin = new URL(options.webOrigin).origin;
-  const signingSecret = options.signingSecret ?? "smartcampus-dev-file-signing-secret";
+  let signingSecret = options.signingSecret?.trim();
+  if (!signingSecret) {
+    if (process.env["NODE_ENV"] === "production") {
+      throw new Error("FilesRouter requires an explicit signingSecret in production");
+    }
+    signingSecret = randomBytes(32).toString("base64url");
+  }
   const resolve = (userId: string) => resolvePrincipal(options.prisma, userId);
 
   const upload = multer({
@@ -280,6 +305,18 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
         }),
       ];
 
+      if (principal.role !== "admin") {
+        const classScope = await resolveNotesClassScope(options.prisma, principal);
+        clauses.push({
+          OR: [
+            { classId: null },
+            ...(classScope.allowedClassIds.size > 0
+              ? [{ classId: { in: [...classScope.allowedClassIds] } }]
+              : []),
+          ],
+        });
+      }
+
       if (query.subjectId !== undefined) clauses.push({ subjectId: query.subjectId });
       if (query.semesterId !== undefined) clauses.push({ semesterId: query.semesterId });
       if (query.category !== undefined) clauses.push({ category: query.category });
@@ -310,12 +347,25 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
       const principal = (req as AuthenticatedRequest).principal!;
       const scope = scopeFilterFor(principal, "ai.queue.read");
 
+      const reviewClauses: Prisma.FileWhereInput[] = [
+        { status: "needs_review" },
+        scopeWhere<Prisma.FileWhereInput>(scope, { branch: "branchId" }),
+      ];
+      if (principal.role !== "admin") {
+        const classScope = await resolveNotesClassScope(options.prisma, principal);
+        reviewClauses.push({
+          OR: [
+            { classId: null },
+            ...(classScope.allowedClassIds.size > 0
+              ? [{ classId: { in: [...classScope.allowedClassIds] } }]
+              : []),
+          ],
+        });
+      }
+
       const files = await options.prisma.file.findMany({
         where: {
-          AND: [
-            { status: "needs_review" },
-            scopeWhere<Prisma.FileWhereInput>(scope, { branch: "branchId" }),
-          ],
+          AND: reviewClauses,
         },
         orderBy: { createdAt: "asc" },
         take: 100,
@@ -406,31 +456,51 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
     const modeQ =
       req.query?.["mode"] === "attachment" ? ("attachment" as const) : ("inline" as const);
 
-    const file = await options.prisma.file.findUnique({ where: { id: params.id } });
-    if (file === null || file.status !== "accepted" || file.permanentKey === null) {
-      throw new NotFoundError("File not found");
+    const hasCompleteSignedParams = Boolean(expQ && sigQ && uidQ);
+    if (!hasCompleteSignedParams && !authReq.principal) {
+      throw new ForbiddenError("Authentication is required");
     }
 
-    if (expQ && sigQ && uidQ) {
+    if (hasCompleteSignedParams) {
       const validSig = verifySignedFileToken({
-        fileId: file.id,
-        userId: uidQ,
-        exp: expQ,
-        sig: sigQ,
+        fileId: params.id,
+        userId: uidQ!,
+        exp: expQ!,
+        sig: sigQ!,
         disposition: modeQ,
         secret: signingSecret,
       });
       if (!validSig) {
         throw new ForbiddenError("Signed download link is invalid or expired.");
       }
-      const signedPrincipal = await resolve(uidQ);
+    }
+
+    const file = await options.prisma.file.findUnique({ where: { id: params.id } });
+    if (file === null || file.status !== "accepted" || file.permanentKey === null) {
+      throw new NotFoundError("File not found");
+    }
+
+    if (hasCompleteSignedParams) {
+      let signedPrincipal;
+      try {
+        signedPrincipal = await resolve(uidQ!);
+      } catch (err) {
+        if (err instanceof PrincipalResolutionError) {
+          throw new ForbiddenError("Signed download link is no longer valid.");
+        }
+        throw err;
+      }
       const signedScope = await resolveNotesClassScope(options.prisma, signedPrincipal);
       assertFileVisibleInClassScope(signedPrincipal, file, signedScope);
-    } else {
-      const principal = authReq.principal;
-      if (!principal) {
-        throw new ForbiddenError("Authentication is required");
+      if (file.classId === null) {
+        assertCanAccess(signedPrincipal, "notes.read", {
+          branchId: file.branchId,
+          subjectId: file.subjectId,
+          ownerId: file.uploadedById,
+        });
       }
+    } else {
+      const principal = authReq.principal!;
       const classScope = await resolveNotesClassScope(options.prisma, principal);
       assertFileVisibleInClassScope(principal, file, classScope);
       if (file.classId === null) {
@@ -443,27 +513,44 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
     }
 
     const stream = await options.storage.adapter.read("permanent", file.permanentKey);
-    const displayName = (file.generatedName ?? file.originalName).replace(/["\r\n]/g, "_");
+    const displayName = file.generatedName ?? file.originalName;
+    const normalizedMime = file.mimeType.toLowerCase().split(";", 1)[0]?.trim() ?? "";
+    const isDangerousActiveMime = DANGEROUS_ACTIVE_MIME_TYPES.has(normalizedMime);
     const isInlineSafe =
       modeQ !== "attachment" &&
-      (file.mimeType === "application/pdf" ||
-        file.mimeType === "image/png" ||
-        file.mimeType === "image/jpeg" ||
-        file.mimeType === "image/webp" ||
-        file.mimeType === "text/plain");
+      !isDangerousActiveMime &&
+      (normalizedMime === "application/pdf" ||
+        normalizedMime === "image/png" ||
+        normalizedMime === "image/jpeg" ||
+        normalizedMime === "image/webp" ||
+        normalizedMime === "text/plain");
     res.removeHeader("X-Frame-Options");
-    res.setHeader("Content-Type", file.mimeType);
+    res.setHeader("Content-Type", isDangerousActiveMime ? "application/octet-stream" : file.mimeType);
     res.setHeader(
       "Content-Disposition",
-      `${isInlineSafe ? "inline" : "attachment"}; filename="${displayName}"`,
+      encodeContentDisposition(isInlineSafe ? "inline" : "attachment", displayName),
     );
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cross-Origin-Resource-Policy", "same-site");
     res.setHeader("Cache-Control", "private, no-store, max-age=0");
     res.setHeader(
       "Content-Security-Policy",
-      `sandbox; default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self' ${webOriginOrigin}`,
+      isInlineSafe
+        ? normalizedMime === "application/pdf"
+          ? `sandbox; default-src 'none'; object-src 'self'; frame-ancestors 'self' ${webOriginOrigin}`
+          : `sandbox; default-src 'none'; object-src 'none'; frame-ancestors 'self' ${webOriginOrigin}`
+        : "sandbox; default-src 'none'; frame-ancestors 'none'",
     );
+    stream.on("error", () => {
+      if (!res.headersSent) {
+        res.status(500).end();
+      } else {
+        res.end();
+      }
+    });
+    res.on("close", () => {
+      if (!stream.destroyed) stream.destroy();
+    });
     stream.pipe(res);
   });
 

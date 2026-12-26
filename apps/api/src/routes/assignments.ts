@@ -71,7 +71,20 @@ const createAssignmentSchema = z.object({
 const submitAssignmentSchema = z
   .object({
     content: z.string().trim().max(8000).optional(),
-    attachmentUrl: z.string().trim().url().max(1000).optional(),
+    attachmentUrl: z
+      .string()
+      .trim()
+      .url()
+      .max(1000)
+      .refine((value) => {
+        try {
+          const proto = new URL(value).protocol;
+          return proto === "https:" || proto === "http:";
+        } catch {
+          return false;
+        }
+      }, "Attachment URL must use http:// or https://.")
+      .optional(),
     fileId: z.string().uuid().optional(),
   })
   .refine(
@@ -461,21 +474,27 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         );
 
         const oldKey = existing.attachmentKey;
-        const updated = await options.prisma.assignment.update({
-          where: { id: existing.id },
-          data: {
-            attachmentKey: storageKey,
-            attachmentName: uploaded.originalname.slice(0, 180),
-            attachmentMimeType: mimeType,
-            attachmentSizeBytes: uploaded.buffer.byteLength,
-          },
-          include: {
-            class: { select: { name: true } },
-            subject: { select: { name: true, code: true } },
-            createdBy: { select: { name: true, role: { select: { name: true } } } },
-            _count: { select: { submissions: true } },
-          },
-        });
+        let updated;
+        try {
+          updated = await options.prisma.assignment.update({
+            where: { id: existing.id },
+            data: {
+              attachmentKey: storageKey,
+              attachmentName: uploaded.originalname.slice(0, 180),
+              attachmentMimeType: mimeType,
+              attachmentSizeBytes: uploaded.buffer.byteLength,
+            },
+            include: {
+              class: { select: { name: true } },
+              subject: { select: { name: true, code: true } },
+              createdBy: { select: { name: true, role: { select: { name: true } } } },
+              _count: { select: { submissions: true } },
+            },
+          });
+        } catch (updateErr) {
+          await options.storage.adapter.delete("permanent", storageKey).catch(() => undefined);
+          throw updateErr;
+        }
 
         if (oldKey && oldKey !== storageKey) {
           await options.storage.adapter.delete("permanent", oldKey).catch(() => undefined);
@@ -576,6 +595,18 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         } else {
           res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
         }
+        stream.on("error", (streamErr) => {
+          if (!res.headersSent) {
+            next(streamErr);
+          } else {
+            res.destroy(streamErr);
+          }
+        });
+        res.on("close", () => {
+          if (!stream.destroyed) {
+            stream.destroy?.();
+          }
+        });
         stream.pipe(res);
       } catch (err) {
         next(err);
@@ -608,13 +639,13 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           throw new ForbiddenError("You are not authorized to delete this assignment.");
         }
 
+        await options.prisma.assignment.delete({ where: { id: existing.id } });
+
         if (options.storage && existing.attachmentKey) {
           await options.storage.adapter
             .delete("permanent", existing.attachmentKey)
             .catch(() => undefined);
         }
-
-        await options.prisma.assignment.delete({ where: { id: existing.id } });
         res.status(200).json(success({ deleted: true, id: existing.id }));
       } catch (err) {
         next(err);
@@ -647,6 +678,11 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           if (!studentClasses.includes(assignment.classId)) {
             throw new ForbiddenError("You can only submit assignments for classes you belong to.");
           }
+        } else if (
+          !principal.branchIds.includes(assignment.branchId) &&
+          !(assignment.sectionId && principal.sectionIds.includes(assignment.sectionId))
+        ) {
+          throw new ForbiddenError("You are not authorized to submit this assignment.");
         }
 
         const now = nowFn();
@@ -713,7 +749,8 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
 
         const submissions = await options.prisma.assignmentSubmission.findMany({
           where: { assignmentId: assignment.id },
-          orderBy: { submittedAt: "desc" },
+          orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+          take: 500,
           include: {
             student: { select: { name: true, email: true } },
           },
@@ -745,6 +782,18 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
 
         const assignment = await options.prisma.assignment.findUnique({ where: { id: params.id } });
         if (!assignment) throw new NotFoundError("Assignment not found");
+
+        const canGrade =
+          principal.role === "admin" ||
+          assignment.createdById === principal.userId ||
+          principal.branchIds.includes(assignment.branchId) ||
+          (assignment.classId !== null &&
+            (await getTeacherClassIds(options.prisma, principal.userId)).includes(
+              assignment.classId,
+            ));
+        if (!canGrade) {
+          throw new ForbiddenError("Not authorized to grade submissions for this assignment.");
+        }
         if (body.marks > assignment.maxMarks) {
           throw new BadRequestError(`Marks cannot exceed maximum (${assignment.maxMarks}).`);
         }

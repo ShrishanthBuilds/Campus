@@ -41,7 +41,13 @@ export default function AdminWhatsAppPage() {
   }, []);
 
   useEffect(() => {
-    void loadStatus();
+    let active = true;
+    void loadStatus().catch(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
   }, [loadStatus]);
 
   const waStatus = wa?.status;
@@ -52,12 +58,23 @@ export default function AdminWhatsAppPage() {
     if (waStatus !== "connecting" && waStatus !== "qr_ready" && waStatus !== "reconnecting") {
       return;
     }
-    const timer = window.setInterval(() => {
+    let active = true;
+    const poll = () => {
+      if (!active || (typeof document !== "undefined" && document.hidden)) return;
       void fetchAdminWhatsAppStatus().then((res) => {
-        if (res.ok) setWa(res.data);
+        if (active && res.ok) setWa(res.data);
       });
-    }, 3000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(poll, 3000);
+    const onVisibility = () => {
+      if (!document.hidden) poll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [meRole, waStatus]);
 
   async function runAction(
@@ -165,7 +182,8 @@ export default function AdminWhatsAppPage() {
           <h2 className="card__title" style={{ margin: 0 }}>
             QR Pairing &amp; Session Status
           </h2>
-          {wa?.qrDataUrl ? (
+          {wa?.qrDataUrl &&
+          /^(https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(wa.qrDataUrl.trim()) ? (
             <div className="stack" style={{ alignItems: "center", textAlign: "center" }}>
               <img
                 src={wa.qrDataUrl}
@@ -216,42 +234,44 @@ export default function AdminWhatsAppPage() {
             No WhatsApp messages processed yet.
           </p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Chat</th>
-                <th>Sender</th>
-                <th>Action</th>
-                <th>Status</th>
-                <th>Error</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(wa?.recentLogs ?? []).map((log) => (
-                <tr key={log.id}>
-                  <td className="muted" style={{ fontSize: "0.8rem" }}>
-                    {new Date(log.createdAt).toLocaleString()}
-                  </td>
-                  <td>{log.chatType}</td>
-                  <td>
-                    <code>{log.senderMasked}</code>
-                  </td>
-                  <td>{log.action}</td>
-                  <td>
-                    <span
-                      className={`badge ${log.status === "ok" ? "badge--ok" : log.status === "error" ? "badge--danger" : "badge--pending"}`}
-                    >
-                      {log.status}
-                    </span>
-                  </td>
-                  <td className="muted" style={{ fontSize: "0.8rem" }}>
-                    {log.errorSummary ?? "—"}
-                  </td>
+          <div className="w-full overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Chat</th>
+                  <th>Sender</th>
+                  <th>Action</th>
+                  <th>Status</th>
+                  <th>Error</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {(wa?.recentLogs ?? []).map((log) => (
+                  <tr key={log.id}>
+                    <td className="muted" style={{ fontSize: "0.8rem" }}>
+                      {new Date(log.createdAt).toLocaleString()}
+                    </td>
+                    <td>{log.chatType}</td>
+                    <td>
+                      <code>{log.senderMasked}</code>
+                    </td>
+                    <td>{log.action}</td>
+                    <td>
+                      <span
+                        className={`badge ${log.status === "ok" ? "badge--ok" : log.status === "error" ? "badge--danger" : "badge--pending"}`}
+                      >
+                        {log.status}
+                      </span>
+                    </td>
+                    <td className="muted" style={{ fontSize: "0.8rem" }}>
+                      {log.errorSummary ?? "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

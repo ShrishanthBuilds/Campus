@@ -2,6 +2,19 @@
 
 import Image from "next/image";
 
+function isSafeImageSrc(raw: string | null | undefined): raw is string {
+  if (!raw) return false;
+  const val = raw.trim();
+  if (val.startsWith("/") && !val.startsWith("//")) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val)) return true;
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export function ClassAvatar({
   name,
   logoUrl,
@@ -11,7 +24,7 @@ export function ClassAvatar({
   readonly logoUrl: string | null;
   readonly size?: number;
 }) {
-  if (logoUrl) {
+  if (isSafeImageSrc(logoUrl)) {
     return (
       <Image
         src={logoUrl}

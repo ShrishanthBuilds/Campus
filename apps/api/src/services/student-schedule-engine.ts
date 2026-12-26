@@ -114,10 +114,17 @@ function parseMinutesRange(
     return h * 60 + min;
   };
   if (!m) return null;
-  const s = to24(Number(m[1]), Number(m[2]), m[3]);
-  let e = to24(Number(m[4]), Number(m[5]), m[6]);
+  const h1 = Number(m[1]);
+  const m1 = Number(m[2]);
+  const h2 = Number(m[4]);
+  const m2 = Number(m[5]);
+  if (h1 < 0 || h1 > 23 || h2 < 0 || h2 > 23 || m1 < 0 || m1 > 59 || m2 < 0 || m2 > 59) {
+    return null;
+  }
+  const s = to24(h1, m1, m[3]);
+  let e = to24(h2, m2, m[6]);
   if (!m[3] && !m[6] && e <= s && e < 12 * 60) e += 12 * 60;
-  if (e <= s) return null;
+  if (e <= s || e > 24 * 60) return null;
   const fmt = (t: number) =>
     `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
   return { timeSlot: `${fmt(s)}-${fmt(e)}`, startMin: s, endMin: e };
@@ -148,6 +155,7 @@ export function expandClassEntriesToSlots(classes: StudentAutoArrangeInput["clas
   batchesByClass: Map<string, { className: string; batches: Set<string> }>;
 } {
   const slots: NormalizedScheduleSlot[] = [];
+  const seenKeys = new Set<string>();
   const batchesByClass = new Map<string, { className: string; batches: Set<string> }>();
 
   for (const cls of classes) {
@@ -181,9 +189,12 @@ export function expandClassEntriesToSlots(classes: StudentAutoArrangeInput["clas
         const groupId = `${cls.classId}|${day}|${parsedTime.timeSlot}`;
         parts.forEach((part, idx) => {
           const batch = batchMatches[idx]!;
+          const slotId = `${groupId}|${batch}`;
+          if (seenKeys.has(slotId)) return;
+          seenKeys.add(slotId);
           bucket!.batches.add(batch);
           slots.push({
-            id: `${groupId}|${batch}`,
+            id: slotId,
             classId: cls.classId,
             className: cls.className,
             subject: part,
@@ -202,6 +213,9 @@ export function expandClassEntriesToSlots(classes: StudentAutoArrangeInput["clas
         const singleBatchMatch = /\(([A-Z]\d+)\)/i.exec(rawSubject);
         const batch = singleBatchMatch ? singleBatchMatch[1]!.toUpperCase() : null;
         if (batch) bucket.batches.add(batch);
+        const slotId = `${cls.classId}|${day}|${parsedTime.timeSlot}|${rawSubject.toLowerCase()}`;
+        if (seenKeys.has(slotId)) continue;
+        seenKeys.add(slotId);
         slots.push({
           id: `${cls.classId}|${day}|${parsedTime.timeSlot}|${rawSubject}`,
           classId: cls.classId,
@@ -232,18 +246,28 @@ export function sweepLineConflicts(slots: readonly NormalizedScheduleSlot[]): Co
   for (const day of SCHEDULE_WEEK_DAYS) {
     const daySlots = slots
       .filter((s) => s.day === day)
-      .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+      .sort(
+        (a, b) =>
+          a.startMin - b.startMin ||
+          a.endMin - b.endMin ||
+          a.subject.localeCompare(b.subject) ||
+          a.id.localeCompare(b.id),
+      );
     if (daySlots.length < 2) continue;
 
-    let activeMax: NormalizedScheduleSlot = daySlots[0]!;
+    const active: NormalizedScheduleSlot[] = [daySlots[0]!];
     for (let i = 1; i < daySlots.length; i += 1) {
       const cur = daySlots[i]!;
-      if (cur.startMin < activeMax.endMin) {
-        conflicts.push({ day, a: activeMax, b: cur });
+      let writeIdx = 0;
+      for (let j = 0; j < active.length; j += 1) {
+        const prev = active[j]!;
+        if (prev.endMin > cur.startMin) {
+          conflicts.push({ day, a: prev, b: cur });
+          active[writeIdx++] = prev;
+        }
       }
-      if (cur.endMin > activeMax.endMin) {
-        activeMax = cur;
-      }
+      active.length = writeIdx;
+      active.push(cur);
     }
   }
   return conflicts;
@@ -282,8 +306,12 @@ function solveChoiceGroupsCsp(
 
   const assigned = new Map<string, NormalizedScheduleSlot>();
   const unresolvedGroups: string[] = [];
+  const MAX_BACKTRACK_STEPS = 5000;
+  let steps = 0;
 
   function backtrack(): boolean {
+    steps += 1;
+    if (steps > MAX_BACKTRACK_STEPS) return false;
     const unassigned = variables.filter((v) => !assigned.has(v.groupId));
     if (unassigned.length === 0) return true;
 
@@ -375,6 +403,7 @@ function weaveStudyBlocksForGaps(options: {
   const STUDY_DAY_END = 18 * 60 + 30;
   const BLOCK_MINS = 45;
   const BUFFER_MINS = 10;
+  if (!Number.isFinite(dailyCapMins) || dailyCapMins < BLOCK_MINS) return [];
   let taskCursor = 0;
 
   for (const day of SCHEDULE_WEEK_DAYS) {
@@ -446,7 +475,10 @@ export function computeCanonicalPlanHash(entries: readonly StudentArrangedSlotDt
       (a, b) =>
         a.day.localeCompare(b.day) ||
         a.timeSlot.localeCompare(b.timeSlot) ||
-        a.subject.localeCompare(b.subject),
+        a.subject.localeCompare(b.subject) ||
+        a.classLabel.localeCompare(b.classLabel) ||
+        a.kind.localeCompare(b.kind) ||
+        (a.batch ?? "").localeCompare(b.batch ?? ""),
     );
   return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
 }
@@ -505,7 +537,10 @@ export function arrangeStudentSchedule(input: StudentAutoArrangeInput): {
       SCHEDULE_WEEK_DAYS.indexOf(a.day as (typeof SCHEDULE_WEEK_DAYS)[number]) -
         SCHEDULE_WEEK_DAYS.indexOf(b.day as (typeof SCHEDULE_WEEK_DAYS)[number]) ||
       a.startMin - b.startMin ||
-      a.classId.localeCompare(b.classId),
+      a.endMin - b.endMin ||
+      a.classId.localeCompare(b.classId) ||
+      a.subject.localeCompare(b.subject) ||
+      a.id.localeCompare(b.id),
   );
   const acceptedAcademic: NormalizedScheduleSlot[] = [];
   const hardConflicts: string[] = [...cspResult.unresolvedGroups];
@@ -533,7 +568,10 @@ export function arrangeStudentSchedule(input: StudentAutoArrangeInput): {
     (a, b) =>
       SCHEDULE_WEEK_DAYS.indexOf(a.day as (typeof SCHEDULE_WEEK_DAYS)[number]) -
         SCHEDULE_WEEK_DAYS.indexOf(b.day as (typeof SCHEDULE_WEEK_DAYS)[number]) ||
-      a.startMin - b.startMin,
+      a.startMin - b.startMin ||
+      a.endMin - b.endMin ||
+      a.subject.localeCompare(b.subject) ||
+      (a.classId ?? "").localeCompare(b.classId ?? ""),
   );
 
   const entries: StudentArrangedSlotDto[] = finalSlots.map((s) => ({

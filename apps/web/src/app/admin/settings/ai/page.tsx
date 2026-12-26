@@ -655,71 +655,73 @@ export default function AdminAiSettingsPage() {
             </form>
           </div>
 
-          <table className="table" style={{ marginTop: "0.75rem" }}>
-            <thead>
-              <tr>
-                <th>Model ID</th>
-                <th>Capabilities</th>
-                <th>Context</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredModels.map((m) => (
-                <tr key={m.id}>
-                  <td>
-                    <code>{m.modelId}</code>
-                  </td>
-                  <td style={{ fontSize: "0.8rem" }}>
-                    {[
-                      m.capabilities.jsonOutput && "JSON",
-                      m.capabilities.vision && "Vision",
-                      m.capabilities.toolCalling && "Tools",
-                      m.capabilities.streaming && "Stream",
-                      m.capabilities.embeddings && "Embed",
-                    ]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </td>
-                  <td>{m.contextWindow ? m.contextWindow.toLocaleString() : "—"}</td>
-                  <td>{m.isEnabled ? "Enabled" : "Disabled"}</td>
-                  <td className="row">
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      onClick={async () => {
-                        await updateAiProvider(selectedProvider.id, { defaultModelId: m.modelId });
-                        await loadOverview();
-                      }}
-                    >
-                      Set Default
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      onClick={async () => {
-                        await toggleAiModel(selectedProvider.id, m.id, !m.isEnabled);
-                        await loadOverview();
-                      }}
-                    >
-                      {m.isEnabled ? "Disable" : "Enable"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      onClick={async () => {
-                        await removeAiModel(selectedProvider.id, m.id);
-                        await loadOverview();
-                      }}
-                    >
-                      Remove
-                    </button>
-                  </td>
+          <div className="w-full overflow-x-auto" style={{ marginTop: "0.75rem" }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Model ID</th>
+                  <th>Capabilities</th>
+                  <th>Context</th>
+                  <th>Status</th>
+                  <th>Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filteredModels.map((m) => (
+                  <tr key={m.id}>
+                    <td>
+                      <code>{m.modelId}</code>
+                    </td>
+                    <td style={{ fontSize: "0.8rem" }}>
+                      {[
+                        m.capabilities.jsonOutput && "JSON",
+                        m.capabilities.vision && "Vision",
+                        m.capabilities.toolCalling && "Tools",
+                        m.capabilities.streaming && "Stream",
+                        m.capabilities.embeddings && "Embed",
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </td>
+                    <td>{m.contextWindow ? m.contextWindow.toLocaleString() : "—"}</td>
+                    <td>{m.isEnabled ? "Enabled" : "Disabled"}</td>
+                    <td className="row">
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        onClick={async () => {
+                          await updateAiProvider(selectedProvider.id, { defaultModelId: m.modelId });
+                          await loadOverview();
+                        }}
+                      >
+                        Set Default
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        onClick={async () => {
+                          await toggleAiModel(selectedProvider.id, m.id, !m.isEnabled);
+                          await loadOverview();
+                        }}
+                      >
+                        {m.isEnabled ? "Disable" : "Enable"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        onClick={async () => {
+                          await removeAiModel(selectedProvider.id, m.id);
+                          await loadOverview();
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           <div className="row" style={{ marginTop: "0.75rem" }}>
             <input
@@ -776,73 +778,77 @@ export default function AdminAiSettingsPage() {
         {(overview?.usageByProvider ?? []).length === 0 ? (
           <p className="muted">No AI requests recorded yet.</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Provider</th>
-                <th>Requests</th>
-                <th>Success / Fail</th>
-                <th>Rate Limits</th>
-                <th>Fallbacks</th>
-                <th>Avg Latency</th>
-                <th>Tokens (In / Out)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(overview?.usageByProvider ?? []).map((u) => (
-                <tr key={u.providerType}>
-                  <td>
-                    <code>{u.providerType}</code>
-                  </td>
-                  <td>{u.totalRequests}</td>
-                  <td>
-                    {u.successCount} / {u.failureCount}
-                  </td>
-                  <td>{u.rateLimitCount}</td>
-                  <td>{u.fallbackCount}</td>
-                  <td>{u.avgLatencyMs}ms</td>
-                  <td>
-                    {u.totalInputTokens} / {u.totalOutputTokens}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        {(overview?.recentEvents ?? []).length > 0 && (
-          <div style={{ marginTop: "1rem" }}>
-            <strong>Recent Error Classifications &amp; Fallback Activity</strong>
-            <table className="table" style={{ marginTop: "0.5rem" }}>
+          <div className="w-full overflow-x-auto">
+            <table className="table">
               <thead>
                 <tr>
-                  <th>Provider / Model</th>
-                  <th>Task</th>
-                  <th>Outcome</th>
-                  <th>Fallback</th>
-                  <th>Latency</th>
-                  <th>Correlation ID</th>
+                  <th>Provider</th>
+                  <th>Requests</th>
+                  <th>Success / Fail</th>
+                  <th>Rate Limits</th>
+                  <th>Fallbacks</th>
+                  <th>Avg Latency</th>
+                  <th>Tokens (In / Out)</th>
                 </tr>
               </thead>
               <tbody>
-                {(overview?.recentEvents ?? []).slice(0, 15).map((ev) => (
-                  <tr key={ev.id}>
+                {(overview?.usageByProvider ?? []).map((u) => (
+                  <tr key={u.providerType}>
                     <td>
-                      <code>{ev.providerType}</code> / <code>{ev.modelId}</code>
+                      <code>{u.providerType}</code>
                     </td>
-                    <td>{ev.taskType}</td>
+                    <td>{u.totalRequests}</td>
                     <td>
-                      {ev.success ? "Success" : (ev.errorCategory ?? ev.errorCode ?? "Failed")}
+                      {u.successCount} / {u.failureCount}
                     </td>
-                    <td>{ev.isFallback ? "Yes" : "No"}</td>
-                    <td>{ev.latencyMs}ms</td>
+                    <td>{u.rateLimitCount}</td>
+                    <td>{u.fallbackCount}</td>
+                    <td>{u.avgLatencyMs}ms</td>
                     <td>
-                      <code>{ev.requestId ? ev.requestId.slice(0, 8) : "—"}</code>
+                      {u.totalInputTokens} / {u.totalOutputTokens}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {(overview?.recentEvents ?? []).length > 0 && (
+          <div style={{ marginTop: "1rem" }}>
+            <strong>Recent Error Classifications &amp; Fallback Activity</strong>
+            <div className="w-full overflow-x-auto" style={{ marginTop: "0.5rem" }}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Provider / Model</th>
+                    <th>Task</th>
+                    <th>Outcome</th>
+                    <th>Fallback</th>
+                    <th>Latency</th>
+                    <th>Correlation ID</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(overview?.recentEvents ?? []).slice(0, 15).map((ev) => (
+                    <tr key={ev.id}>
+                      <td>
+                        <code>{ev.providerType}</code> / <code>{ev.modelId}</code>
+                      </td>
+                      <td>{ev.taskType}</td>
+                      <td>
+                        {ev.success ? "Success" : (ev.errorCategory ?? ev.errorCode ?? "Failed")}
+                      </td>
+                      <td>{ev.isFallback ? "Yes" : "No"}</td>
+                      <td>{ev.latencyMs}ms</td>
+                      <td>
+                        <code>{ev.requestId ? ev.requestId.slice(0, 8) : "—"}</code>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </section>

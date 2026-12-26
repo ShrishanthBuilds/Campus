@@ -65,7 +65,9 @@ export function requireCsrfForCookieAuth(allowedWebOrigin: string): RequestHandl
     const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
     const refererHeader = typeof req.headers.referer === "string" ? req.headers.referer : undefined;
 
-    const callerOrigin = extractOrigin(originHeader) ?? extractOrigin(refererHeader);
+    // Never fall back to Referer when an explicit Origin header is present (e.g. `Origin: null` or foreign origin).
+    const callerOrigin =
+      originHeader !== undefined ? extractOrigin(originHeader) : extractOrigin(refererHeader);
 
     if (!callerOrigin || !allowedOrigins.has(callerOrigin)) {
       res

@@ -414,9 +414,13 @@ def test_openai_compatible_image_falls_back_to_text_on_400(
         async def post(
             self, url: str, headers: dict[str, str], json: dict[str, object]
         ) -> httpx.Response:
-            seen_contents.append(json["messages"][0]["content"])  # type: ignore[index]
+            messages = json["messages"]
+            assert isinstance(messages, list)
+            assert messages[0]["role"] == "system"
+            user_content = messages[-1]["content"]
+            seen_contents.append(user_content)
             req = httpx.Request("POST", url, headers=headers)
-            if isinstance(json["messages"][0]["content"], list):  # type: ignore[index]
+            if isinstance(user_content, list):
                 return httpx.Response(400, json={"error": "vision unsupported"}, request=req)
             content = (
                 '{"is_academic_relevant":true,"classification":"notes",'

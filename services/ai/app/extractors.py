@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import zipfile
 from dataclasses import dataclass
 from typing import Any
@@ -27,6 +28,23 @@ from pypdf import PdfReader
 
 from app.config import get_settings
 from app.schemas import UploadKind
+
+MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_ZIP_ENTRIES = 5000
+MAX_ZIP_COMPRESSION_RATIO = 100
+_ZIP_STREAM_CHUNK_BYTES = 64 * 1024
+MAX_PPTX_SLIDES = 50
+MAX_XLSX_SHEETS = 10
+MAX_XLSX_ROWS_PER_SHEET = 50
+MAX_XLSX_COLS_PER_ROW = 50
+MAX_EXTRACTED_CHARS = 100_000
+MAX_IMAGE_PIXELS = 25_000_000
+MAX_OCR_IMAGE_DIM = 2200
+MAX_EMBEDDED_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_OCR_IMAGES_PER_PDF = 5
+MAX_OLE2_SCAN_BYTES = 2 * 1024 * 1024
+
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 
 class ExtractionError(Exception):
@@ -51,6 +69,9 @@ class ExtractionResult:
 def extract_pdf_pages(data: bytes, start_page: int = 0, max_pages: int = 3) -> ExtractionResult:
     """Extract text from a bounded range of PDF pages (0-indexed)."""
 
+    safe_start = max(0, start_page)
+    safe_max = max(1, max_pages)
+
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
@@ -69,29 +90,33 @@ def extract_pdf_pages(data: bytes, start_page: int = 0, max_pages: int = 3) -> E
             "The PDF structure is invalid or corrupted.",
         ) from exc
 
-    end_page = min(total_pages, start_page + max_pages)
+    end_page = min(total_pages, safe_start + safe_max)
     chunks: list[str] = []
-    for index in range(start_page, end_page):
-        page_text = reader.pages[index].extract_text() or ""
+    total_chars = 0
+    for index in range(safe_start, end_page):
+        try:
+            page_text = reader.pages[index].extract_text() or ""
+        except Exception:
+            continue
         cleaned = page_text.strip()
         if cleaned:
-            chunks.append(f"--- Page {index + 1} ---\n{cleaned}")
+            remaining = MAX_EXTRACTED_CHARS - total_chars
+            if remaining <= 0:
+                break
+            chunk = f"--- Page {index + 1} ---\n{cleaned}"[:remaining]
+            chunks.append(chunk)
+            total_chars += len(chunk)
 
     return ExtractionResult(
         text="\n\n".join(chunks),
-        pages_extracted=max(0, end_page - start_page),
+        pages_extracted=max(0, end_page - safe_start),
         total_pages=total_pages,
         has_more_pages=end_page < total_pages,
     )
 
 
-MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
-MAX_ZIP_ENTRIES = 5000
-MAX_PPTX_SLIDES = 50
-
-
 def _assert_safe_zip_archive(data: bytes) -> None:
-    """Reject ZIP-based Office archives that exceed safe entry or uncompressed size limits."""
+    """Reject ZIP-based Office archives exceeding entry, ratio, or real decompressed size limits."""
 
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
@@ -101,14 +126,46 @@ def _assert_safe_zip_archive(data: bytes) -> None:
                     "unsafe_file",
                     "The document archive contains too many entries to process safely.",
                 )
-            total_uncompressed = 0
+            header_uncompressed = 0
             for info in infos:
-                total_uncompressed += max(0, info.file_size)
-                if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+                if info.flag_bits & 0x1:
+                    raise ExtractionError(
+                        "unsafe_file",
+                        "Encrypted document archives cannot be processed safely.",
+                    )
+                file_size = max(0, info.file_size)
+                header_uncompressed += file_size
+                if header_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
                     raise ExtractionError(
                         "unsafe_file",
                         "The document expands beyond the maximum allowed size.",
                     )
+                if (
+                    info.compress_size > 0
+                    and file_size > 1024 * 1024
+                    and (file_size / info.compress_size) > MAX_ZIP_COMPRESSION_RATIO
+                ):
+                    raise ExtractionError(
+                        "unsafe_file",
+                        "The document archive has an unsafe compression ratio.",
+                    )
+
+            # Stream-verify actual decompressed bytes to defeat forged ZIP headers.
+            actual_uncompressed = 0
+            for info in infos:
+                if info.is_dir():
+                    continue
+                with zf.open(info, "r") as member:
+                    while True:
+                        chunk = member.read(_ZIP_STREAM_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        actual_uncompressed += len(chunk)
+                        if actual_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+                            raise ExtractionError(
+                                "unsafe_file",
+                                "The document expands beyond the maximum allowed size.",
+                            )
     except ExtractionError:
         raise
     except Exception as exc:
@@ -124,12 +181,32 @@ def extract_docx(data: bytes) -> ExtractionResult:
     _assert_safe_zip_archive(data)
     try:
         doc = DocxDocument(io.BytesIO(data))
-        parts: list[str] = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
-        for table in doc.tables:
-            for row in table.rows:
-                cells = [c.text.strip() for c in row.cells if c.text.strip()]
-                if cells:
-                    parts.append(" | ".join(cells))
+        parts: list[str] = []
+        total_chars = 0
+        for p in doc.paragraphs:
+            txt = p.text.strip()
+            if not txt:
+                continue
+            remaining = MAX_EXTRACTED_CHARS - total_chars
+            if remaining <= 0:
+                break
+            piece = txt[:remaining]
+            parts.append(piece)
+            total_chars += len(piece) + 1
+        if total_chars < MAX_EXTRACTED_CHARS:
+            for table in doc.tables:
+                for row in table.rows:
+                    cells = [c.text.strip() for c in row.cells if c.text.strip()]
+                    if not cells:
+                        continue
+                    remaining = MAX_EXTRACTED_CHARS - total_chars
+                    if remaining <= 0:
+                        break
+                    line = " | ".join(cells)[:remaining]
+                    parts.append(line)
+                    total_chars += len(line) + 1
+                if total_chars >= MAX_EXTRACTED_CHARS:
+                    break
         text = "\n".join(parts)
         return ExtractionResult(text=text, pages_extracted=1, total_pages=1, has_more_pages=False)
     except Exception as exc:
@@ -140,18 +217,30 @@ def extract_xlsx(data: bytes) -> ExtractionResult:
     """Extract cell text from an XLSX workbook (bounded to first 50 rows per sheet)."""
 
     _assert_safe_zip_archive(data)
+    wb = None
     try:
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         parts: list[str] = []
-        for sheet in wb.worksheets[:10]:
-            parts.append(f"--- Sheet: {sheet.title} ---")
+        total_chars = 0
+        for sheet in wb.worksheets[:MAX_XLSX_SHEETS]:
+            if total_chars >= MAX_EXTRACTED_CHARS:
+                break
+            header = f"--- Sheet: {sheet.title} ---"
+            parts.append(header)
+            total_chars += len(header) + 1
             for row_idx, row in enumerate(sheet.iter_rows(values_only=True)):
-                if row_idx >= 50:
+                if row_idx >= MAX_XLSX_ROWS_PER_SHEET or total_chars >= MAX_EXTRACTED_CHARS:
                     break
-                values = [str(v).strip() for v in row if v is not None and str(v).strip()]
+                values = [
+                    str(v).strip()
+                    for v in row[:MAX_XLSX_COLS_PER_ROW]
+                    if v is not None and str(v).strip()
+                ]
                 if values:
-                    parts.append(" | ".join(values))
-        wb.close()
+                    remaining = MAX_EXTRACTED_CHARS - total_chars
+                    line = " | ".join(values)[:remaining]
+                    parts.append(line)
+                    total_chars += len(line) + 1
         return ExtractionResult(
             text="\n".join(parts),
             pages_extracted=1,
@@ -160,6 +249,10 @@ def extract_xlsx(data: bytes) -> ExtractionResult:
         )
     except Exception as exc:
         raise ExtractionError("corrupted_file", "The XLSX file is invalid or corrupted.") from exc
+    finally:
+        if wb is not None:
+            with contextlib.suppress(Exception):
+                wb.close()
 
 
 def extract_pptx(data: bytes) -> ExtractionResult:
@@ -169,8 +262,10 @@ def extract_pptx(data: bytes) -> ExtractionResult:
     try:
         prs = Presentation(io.BytesIO(data))
         parts: list[str] = []
+        total_chars = 0
+        total = len(prs.slides)
         for idx, slide in enumerate(prs.slides):
-            if idx >= MAX_PPTX_SLIDES:
+            if idx >= MAX_PPTX_SLIDES or total_chars >= MAX_EXTRACTED_CHARS:
                 break
             slide_texts: list[str] = []
             for shape in slide.shapes:
@@ -179,13 +274,16 @@ def extract_pptx(data: bytes) -> ExtractionResult:
                     if txt:
                         slide_texts.append(txt)
             if slide_texts:
-                parts.append(f"--- Slide {idx + 1} ---\n" + "\n".join(slide_texts))
-        total = len(prs.slides)
+                remaining = MAX_EXTRACTED_CHARS - total_chars
+                block = (f"--- Slide {idx + 1} ---\n" + "\n".join(slide_texts))[:remaining]
+                parts.append(block)
+                total_chars += len(block) + 2
+        pages_extracted = min(total, MAX_PPTX_SLIDES)
         return ExtractionResult(
             text="\n\n".join(parts),
-            pages_extracted=total,
+            pages_extracted=pages_extracted,
             total_pages=total,
-            has_more_pages=False,
+            has_more_pages=total > pages_extracted,
         )
     except Exception as exc:
         raise ExtractionError("corrupted_file", "The PPTX file is invalid or corrupted.") from exc
@@ -194,55 +292,78 @@ def extract_pptx(data: bytes) -> ExtractionResult:
 def extract_text(data: bytes) -> ExtractionResult:
     """Decode plain text / markdown / CSV safely."""
 
+    bounded = data[: MAX_EXTRACTED_CHARS * 4]
     try:
-        text = data.decode("utf-8")
+        text = bounded.decode("utf-8")
     except UnicodeDecodeError:
-        text = data.decode("latin-1", errors="replace")
+        text = bounded.decode("latin-1", errors="replace")
     return ExtractionResult(
-        text=text.strip(), pages_extracted=1, total_pages=1, has_more_pages=False
+        text=text.strip()[:MAX_EXTRACTED_CHARS],
+        pages_extracted=1,
+        total_pages=1,
+        has_more_pages=False,
     )
 
 
 _RAPID_OCR_INSTANCE: Any = None
 _RAPID_OCR_INIT_FAILED = False
+_RAPID_OCR_LOCK = threading.Lock()
 
 
 def _get_rapid_ocr() -> Any | None:
-    """Lazily initialize RapidOCR once per process when rapidocr_onnxruntime is installed."""
+    """Lazily initialize RapidOCR once per process with thread-safe locking."""
     global _RAPID_OCR_INSTANCE, _RAPID_OCR_INIT_FAILED
     if _RAPID_OCR_INIT_FAILED:
         return None
     if _RAPID_OCR_INSTANCE is not None:
         return _RAPID_OCR_INSTANCE
-    try:
-        from rapidocr_onnxruntime import RapidOCR  # type: ignore[import-untyped]
+    with _RAPID_OCR_LOCK:
+        if _RAPID_OCR_INIT_FAILED:
+            return None
+        if _RAPID_OCR_INSTANCE is not None:
+            return _RAPID_OCR_INSTANCE
+        try:
+            from rapidocr_onnxruntime import RapidOCR  # type: ignore[import-untyped]
 
-        _RAPID_OCR_INSTANCE = RapidOCR(use_cls=False)
-        return _RAPID_OCR_INSTANCE
-    except Exception:
-        _RAPID_OCR_INIT_FAILED = True
-        return None
+            _RAPID_OCR_INSTANCE = RapidOCR(use_cls=False)
+            return _RAPID_OCR_INSTANCE
+        except Exception:
+            _RAPID_OCR_INIT_FAILED = True
+            return None
 
 
 def _run_rapidocr_on_image_bytes(image_bytes: bytes) -> str:
     """Extract layout-preserving OCR lines with X-column coordinates using RapidOCR."""
+    if not image_bytes:
+        return ""
     ocr = _get_rapid_ocr()
     if ocr is None:
         return ""
+    arr: Any = None
     try:
         import numpy as np
 
         with Image.open(io.BytesIO(image_bytes)) as img:
-            rgb = img.convert("RGB")
-            w0, h0 = rgb.size
-            scale = 2 if max(w0, h0) < 1800 else 1
-            if scale > 1:
-                rgb = rgb.resize((w0 * scale, h0 * scale), Image.Resampling.LANCZOS)
-            width = float(rgb.width)
-            arr = np.array(rgb)
+            w0, h0 = img.size
+            if w0 <= 0 or h0 <= 0 or (w0 * h0) > MAX_IMAGE_PIXELS:
+                return ""
+            with img.convert("RGB") as rgb:
+                if max(w0, h0) > MAX_OCR_IMAGE_DIM:
+                    rgb.thumbnail((MAX_OCR_IMAGE_DIM, MAX_OCR_IMAGE_DIM), Image.Resampling.LANCZOS)
+                elif max(w0, h0) < 1100:
+                    resized = rgb.resize((w0 * 2, h0 * 2), Image.Resampling.LANCZOS)
+                    width = max(1.0, float(resized.width))
+                    arr = np.array(resized)
+                    resized.close()
+                if arr is None:
+                    width = max(1.0, float(rgb.width))
+                    arr = np.array(rgb)
         raw_result, _ = ocr(arr, use_cls=False)
     except Exception:
         return ""
+    finally:
+        if arr is not None:
+            del arr
 
     if not raw_result:
         return ""
@@ -254,8 +375,13 @@ def _run_rapidocr_on_image_bytes(image_bytes: bytes) -> str:
         quad, text = item[0], str(item[1]).strip()
         if not text:
             continue
-        xs = [float(p[0]) for p in quad]
-        ys = [float(p[1]) for p in quad]
+        try:
+            xs = [float(p[0]) for p in quad]
+            ys = [float(p[1]) for p in quad]
+            if not xs or not ys:
+                continue
+        except (TypeError, ValueError, IndexError):
+            continue
         x1, x2, y1, y2 = min(xs), max(xs), min(ys), max(ys)
         cy = (y1 + y2) / 2.0
         boxes.append((cy, x1, x2, max(1.0, y2 - y1), text))
@@ -272,26 +398,39 @@ def _run_rapidocr_on_image_bytes(image_bytes: bytes) -> str:
             rows[-1].append(b)
 
     lines: list[str] = []
+    total_chars = 0
     for row in rows:
         row.sort(key=lambda b: b[1])
         parts = [
             f"[x={round((b[1] / width) * 100)}..{round((b[2] / width) * 100)}%] {b[4]}" for b in row
         ]
-        lines.append(" | ".join(parts))
+        line = " | ".join(parts)
+        remaining = MAX_EXTRACTED_CHARS - total_chars
+        if remaining <= 0:
+            break
+        lines.append(line[:remaining])
+        total_chars += len(line) + 1
     return "\n".join(lines).strip()
 
 
 def _run_tesseract_ocr(image_bytes: bytes) -> str:
     """Run local Tesseract OCR on image bytes when available."""
+    if not image_bytes:
+        return ""
     tesseract_bin = shutil.which("tesseract")
     if not tesseract_bin:
         return ""
     try:
         with Image.open(io.BytesIO(image_bytes)) as img:
-            rgb = img.convert("RGB")
-            buf = io.BytesIO()
-            rgb.save(buf, format="PNG")
-            png_bytes = buf.getvalue()
+            w0, h0 = img.size
+            if w0 <= 0 or h0 <= 0 or (w0 * h0) > MAX_IMAGE_PIXELS:
+                return ""
+            with img.convert("RGB") as rgb:
+                if max(w0, h0) > MAX_OCR_IMAGE_DIM:
+                    rgb.thumbnail((MAX_OCR_IMAGE_DIM, MAX_OCR_IMAGE_DIM), Image.Resampling.LANCZOS)
+                with io.BytesIO() as buf:
+                    rgb.save(buf, format="PNG")
+                    png_bytes = buf.getvalue()
     except Exception:
         return ""
 
@@ -300,14 +439,17 @@ def _run_tesseract_ocr(image_bytes: bytes) -> str:
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
             tmp.write(png_bytes)
             tmp_path = tmp.name
+        del png_bytes
         proc = subprocess.run(
             [tesseract_bin, tmp_path, "stdout", "--psm", "6"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
             check=False,
         )
-        return proc.stdout.strip() if proc.returncode == 0 else ""
+        return proc.stdout.strip()[:MAX_EXTRACTED_CHARS] if proc.returncode == 0 else ""
     except Exception:
         return ""
     finally:
@@ -331,13 +473,16 @@ def _run_ocr_on_image_bytes(image_bytes: bytes) -> str:
 
 def extract_pdf_first_image_b64(data: bytes, max_pages: int = 3) -> tuple[str, str] | None:
     """Return base64 PNG/JPEG data and mime type of the first embedded PDF image, if any."""
+    safe_pages = max(1, min(max_pages, 10))
     try:
         reader = PdfReader(io.BytesIO(data))
-        for page in reader.pages[:max_pages]:
+        if reader.is_encrypted:
+            return None
+        for page in reader.pages[:safe_pages]:
             images = getattr(page, "images", None) or []
             for img_file in images:
                 raw = getattr(img_file, "data", b"")
-                if not raw:
+                if not raw or len(raw) > MAX_EMBEDDED_IMAGE_BYTES:
                     continue
                 name = str(getattr(img_file, "name", "")).lower()
                 mime = "image/png" if name.endswith(".png") else "image/jpeg"
@@ -352,10 +497,11 @@ def _extract_legacy_ole2_text(data: bytes) -> ExtractionResult:
     if not data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         return ExtractionResult(text="", pages_extracted=0, total_pages=None, has_more_pages=False)
 
+    bounded = data[:MAX_OLE2_SCAN_BYTES]
     segments: list[str] = []
     # UTF-16LE strings commonly used in Word/PowerPoint/Excel binary streams
     try:
-        utf16_raw = data.decode("utf-16-le", errors="ignore")
+        utf16_raw = bounded.decode("utf-16-le", errors="ignore")
         for match in re.finditer(r"[A-Za-z0-9][A-Za-z0-9 ,.;:!?()/_\-\n]{5,}", utf16_raw):
             cleaned = " ".join(match.group(0).split())
             if len(cleaned) >= 6:
@@ -364,7 +510,7 @@ def _extract_legacy_ole2_text(data: bytes) -> ExtractionResult:
         pass
 
     # Fallback ASCII printable sequences
-    ascii_raw = data.decode("latin-1", errors="ignore")
+    ascii_raw = bounded.decode("latin-1", errors="ignore")
     for match in re.finditer(r"[A-Za-z0-9][A-Za-z0-9 ,.;:!?()/_\-]{7,}", ascii_raw):
         cleaned = " ".join(match.group(0).split())
         if len(cleaned) >= 8 and not cleaned.startswith(
@@ -379,7 +525,7 @@ def _extract_legacy_ole2_text(data: bytes) -> ExtractionResult:
         if key not in seen:
             seen.add(key)
             deduped.append(seg)
-    combined = "\n".join(deduped[:150]).strip()
+    combined = "\n".join(deduped[:150]).strip()[:MAX_EXTRACTED_CHARS]
     return ExtractionResult(
         text=combined,
         pages_extracted=1 if combined else 0,
@@ -398,19 +544,37 @@ def extract_document(
     """Dispatch extraction by validated upload kind."""
 
     lower_name = filename.lower()
+    safe_start = max(0, start_page)
+    safe_max = max(1, max_pages)
     if kind == "pdf":
-        result = extract_pdf_pages(data, start_page=start_page, max_pages=max_pages)
+        result = extract_pdf_pages(data, start_page=safe_start, max_pages=safe_max)
         if not result.text.strip():
             # Attempt local OCR on embedded page images for scanned PDFs when available
             try:
                 reader = PdfReader(io.BytesIO(data))
                 ocr_chunks: list[str] = []
-                end_page = min(len(reader.pages), start_page + max_pages)
-                for idx in range(start_page, end_page):
+                ocr_count = 0
+                total_chars = 0
+                end_page = min(len(reader.pages), safe_start + safe_max)
+                for idx in range(safe_start, end_page):
+                    if ocr_count >= MAX_OCR_IMAGES_PER_PDF or total_chars >= MAX_EXTRACTED_CHARS:
+                        break
                     for img_file in getattr(reader.pages[idx], "images", None) or []:
-                        ocr_text = _run_ocr_on_image_bytes(getattr(img_file, "data", b""))
+                        if (
+                            ocr_count >= MAX_OCR_IMAGES_PER_PDF
+                            or total_chars >= MAX_EXTRACTED_CHARS
+                        ):
+                            break
+                        img_data = getattr(img_file, "data", b"")
+                        if not img_data or len(img_data) > MAX_EMBEDDED_IMAGE_BYTES:
+                            continue
+                        ocr_count += 1
+                        ocr_text = _run_ocr_on_image_bytes(img_data)
                         if ocr_text:
-                            ocr_chunks.append(f"--- Page {idx + 1} (OCR) ---\n{ocr_text}")
+                            remaining = MAX_EXTRACTED_CHARS - total_chars
+                            chunk = f"--- Page {idx + 1} (OCR) ---\n{ocr_text}"[:remaining]
+                            ocr_chunks.append(chunk)
+                            total_chars += len(chunk) + 2
                 if ocr_chunks:
                     return ExtractionResult(
                         text="\n\n".join(ocr_chunks),

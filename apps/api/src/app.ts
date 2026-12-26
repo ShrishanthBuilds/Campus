@@ -136,8 +136,8 @@ export function createApp(options: AppOptions): Express {
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.has(origin)) {
-          callback(null, origin ?? true);
+        if (origin && allowedOrigins.has(origin)) {
+          callback(null, origin);
           return;
         }
         callback(null, false);
@@ -181,9 +181,10 @@ export function createApp(options: AppOptions): Express {
   }
 
   app.use((req: Request, res: Response) => {
+    const safePath = req.path.slice(0, 120);
     const body: ApiFailure = failure(
       "NOT_FOUND",
-      `No route for ${req.method} ${req.path}`,
+      `No route for ${req.method} ${safePath}`,
       undefined,
       requestIdOf(req),
     );

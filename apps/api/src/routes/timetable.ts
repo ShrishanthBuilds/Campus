@@ -350,15 +350,15 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         if (teacher === null) throw new NotFoundError("Assigned teacher not found");
       }
 
-      await assertNoTimetableConflict(options.prisma, {
-        sectionId: section.id,
-        teacherId: body.teacherId ?? null,
-        dayOfWeek: body.dayOfWeek,
-        startsAt,
-        endsAt,
-      });
-
       const created = await options.prisma.$transaction(async (tx) => {
+        await assertNoTimetableConflict(tx as unknown as PrismaClient, {
+          sectionId: section.id,
+          teacherId: body.teacherId ?? null,
+          dayOfWeek: body.dayOfWeek,
+          startsAt,
+          endsAt,
+        });
+
         const entry = await tx.timetableEntry.create({
           data: {
             branchId: section.branchId,
@@ -461,43 +461,58 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       const nextDay = body.dayOfWeek ?? existing.dayOfWeek;
       const nextTeacherId = body.teacherId === undefined ? existing.teacherId : body.teacherId;
 
-      await assertNoTimetableConflict(options.prisma, {
-        excludeId: existing.id,
-        sectionId: existing.sectionId,
-        teacherId: nextTeacherId,
-        dayOfWeek: nextDay,
-        startsAt: nextStartsAt,
-        endsAt: nextEndsAt,
-      });
+      const updated = await options.prisma.$transaction(async (tx) => {
+        await assertNoTimetableConflict(tx as unknown as PrismaClient, {
+          excludeId: existing.id,
+          sectionId: existing.sectionId,
+          teacherId: nextTeacherId,
+          dayOfWeek: nextDay,
+          startsAt: nextStartsAt,
+          endsAt: nextEndsAt,
+        });
 
-      const updated = await options.prisma.timetableEntry.update({
-        where: { id: existing.id },
-        data: {
-          ...(body.subjectId === undefined ? {} : { subjectId: body.subjectId }),
-          ...(body.teacherId === undefined ? {} : { teacherId: body.teacherId }),
-          ...(body.dayOfWeek === undefined ? {} : { dayOfWeek: body.dayOfWeek }),
-          ...(body.startsAt === undefined ? {} : { startsAt: nextStartsAt }),
-          ...(body.endsAt === undefined ? {} : { endsAt: nextEndsAt }),
-          ...(body.room === undefined ? {} : { room: body.room }),
-        },
-        select: {
-          id: true,
-          sectionId: true,
-          subjectId: true,
-          teacherId: true,
-          semesterId: true,
-          dayOfWeek: true,
-          startsAt: true,
-          endsAt: true,
-          subject: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-              colorSlot: { select: { slot: true, name: true, hexColor: true } },
+        const entry = await tx.timetableEntry.update({
+          where: { id: existing.id },
+          data: {
+            ...(body.subjectId === undefined ? {} : { subjectId: body.subjectId }),
+            ...(body.teacherId === undefined ? {} : { teacherId: body.teacherId }),
+            ...(body.dayOfWeek === undefined ? {} : { dayOfWeek: body.dayOfWeek }),
+            ...(body.startsAt === undefined ? {} : { startsAt: nextStartsAt }),
+            ...(body.endsAt === undefined ? {} : { endsAt: nextEndsAt }),
+            ...(body.room === undefined ? {} : { room: body.room }),
+          },
+          select: {
+            id: true,
+            sectionId: true,
+            subjectId: true,
+            teacherId: true,
+            semesterId: true,
+            dayOfWeek: true,
+            startsAt: true,
+            endsAt: true,
+            subject: {
+              select: {
+                id: true,
+                name: true,
+                code: true,
+                colorSlot: { select: { slot: true, name: true, hexColor: true } },
+              },
             },
           },
-        },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: principal.userId,
+            action: "update",
+            entityType: "timetable_entry",
+            entityId: entry.id,
+            ipAddress: req.ip ?? null,
+            metadata: { sectionId: entry.sectionId, subjectId: entry.subjectId },
+          },
+        });
+
+        return entry;
       });
 
       res.status(200).json(success(toTimetableCellDto(updated)));
@@ -612,25 +627,50 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         collegeId: section.branch.collegeId,
       });
 
-      const latest = await options.prisma.timetableVersion.findFirst({
-        where: { sectionId: section.id },
-        orderBy: { version: "desc" },
-        select: { version: true },
-      });
-      const nextVersion = (latest?.version ?? 0) + 1;
+      if (body.sourceFileId) {
+        const sourceFile = await options.prisma.file.findUnique({
+          where: { id: body.sourceFileId },
+          select: { id: true, branchId: true },
+        });
+        if (!sourceFile || (sourceFile.branchId !== null && sourceFile.branchId !== section.branchId)) {
+          throw new BadRequestError("Source file does not belong to this section's branch");
+        }
+      }
 
-      const created = await options.prisma.timetableVersion.create({
-        data: {
-          branchId: section.branchId,
-          sectionId: section.id,
-          semesterId: section.semesterId,
-          version: nextVersion,
-          sourceFileId: body.sourceFileId ?? null,
-          status: "approved",
-          notes: body.notes ?? null,
-          createdById: principal.userId,
-        },
-      });
+      const created = await options.prisma
+        .$transaction(async (tx) => {
+          const latest = await tx.timetableVersion.findFirst({
+            where: { sectionId: section.id },
+            orderBy: { version: "desc" },
+            select: { version: true },
+          });
+          const versionNum = (latest?.version ?? 0) + 1;
+
+          return tx.timetableVersion.create({
+            data: {
+              branchId: section.branchId,
+              sectionId: section.id,
+              semesterId: section.semesterId,
+              version: versionNum,
+              sourceFileId: body.sourceFileId ?? null,
+              status: "approved",
+              notes: body.notes ?? null,
+              createdById: principal.userId,
+            },
+          });
+        })
+        .catch((err: unknown) => {
+          if (
+            err &&
+            typeof err === "object" &&
+            "code" in err &&
+            (err as { code?: string }).code === "P2002"
+          ) {
+            throw new ConflictError("Another timetable version was just published. Please retry.");
+          }
+          throw err;
+        });
+      const nextVersion = created.version;
 
       if (body.notifyStudents) {
         const studentIds = await resolveTargetStudentIds(options.prisma, {
@@ -698,6 +738,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       const subjects = await options.prisma.subject.findMany({
         where: { branchId: section.branchId },
         select: { id: true, code: true, name: true },
+        take: 500,
       });
 
       const dayMap: Record<string, number> = {
@@ -726,8 +767,9 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       }> = [];
 
       for (const rawLine of body.rawText.split(/\r?\n/)) {
+        if (candidates.length >= 200) break;
         const line = rawLine.trim();
-        if (!line) continue;
+        if (!line || line.length > 500) continue;
         const match =
           /^(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|[1-7])[\s,|]+(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})[\s,|]+(.+)$/i.exec(
             line,
@@ -755,10 +797,11 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           continue;
         }
         const subjectLabel = match[4]!.trim();
+        const subjectLower = subjectLabel.toLowerCase();
         const matchedSubject = subjects.find(
           (s) =>
-            subjectLabel.toLowerCase().includes(s.code.toLowerCase()) ||
-            subjectLabel.toLowerCase().includes(s.name.toLowerCase()),
+            (s.code.trim().length > 0 && subjectLower.includes(s.code.toLowerCase())) ||
+            (s.name.trim().length > 0 && subjectLower.includes(s.name.toLowerCase())),
         );
         const startIso = new Date(Date.UTC(2026, 0, 5 + (dayOfWeek - 1), sh, sm, 0)).toISOString();
         const endIso = new Date(Date.UTC(2026, 0, 5 + (dayOfWeek - 1), eh, em, 0)).toISOString();
@@ -864,138 +907,154 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       const unmatchedSlots: string[] = [];
       let matchedCount = 0;
 
-      for (const item of body.entries) {
-        const itemDay = item.day.trim().toLowerCase();
-        const dayIdx = dayNames.findIndex(
-          (name) => name === itemDay || (itemDay.length >= 3 && name.startsWith(itemDay)),
-        );
-        const slotMatch = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(item.timeSlot.trim());
-        if (dayIdx < 0 || slotMatch === null) {
-          unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
-          continue;
-        }
-        const dayOfWeek = dayIdx + 1;
-        const startMinutes = Number(slotMatch[1]) * 60 + Number(slotMatch[2]);
-        const endMinutes = Number(slotMatch[3]) * 60 + Number(slotMatch[4]);
-        if (startMinutes >= endMinutes) {
-          unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
-          continue;
-        }
-
-        // Only classes/subjects the teacher is actually assigned to can be
-        // added to their timetable.
-        const matchingAssignments = assignments.filter(
-          (a) =>
-            classLabelMatchesAssignment(item.classLabel, a) &&
-            subjectMatchesAssignment(item.subject, a),
-        );
-
-        let handled = false;
-        for (const assignment of matchingAssignments) {
-          const existing = dbEntries.find(
-            (e) =>
-              e.sectionId === assignment.sectionId &&
-              e.subjectId === assignment.subjectId &&
-              e.dayOfWeek === dayOfWeek &&
-              sameSlot(e.startsAt, e.endsAt, startMinutes, endMinutes),
+      await options.prisma.$transaction(async (tx) => {
+        for (const item of body.entries) {
+          const itemDay = item.day.trim().toLowerCase();
+          const dayIdx = dayNames.findIndex(
+            (name) => name === itemDay || (itemDay.length >= 3 && name.startsWith(itemDay)),
           );
-          if (
-            existing !== undefined &&
-            existing.teacherId !== null &&
-            existing.teacherId !== teacherId
-          ) {
-            // Another teacher already owns this period — do not steal it.
+          const slotMatch = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(
+            item.timeSlot.trim(),
+          );
+          if (dayIdx < 0 || slotMatch === null) {
+            unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
             continue;
           }
-          if (existing !== undefined) {
-            if (existing.teacherId === null) {
-              await options.prisma.timetableEntry.update({
-                where: { id: existing.id },
-                data: { teacherId },
-              });
-              existing.teacherId = teacherId;
+          const sh = Number(slotMatch[1]);
+          const sm = Number(slotMatch[2]);
+          const eh = Number(slotMatch[3]);
+          const em = Number(slotMatch[4]);
+          if (
+            sh < 0 ||
+            sh > 23 ||
+            eh < 0 ||
+            eh > 23 ||
+            sm < 0 ||
+            sm > 59 ||
+            em < 0 ||
+            em > 59
+          ) {
+            unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
+            continue;
+          }
+          const dayOfWeek = dayIdx + 1;
+          const startMinutes = sh * 60 + sm;
+          const endMinutes = eh * 60 + em;
+          if (startMinutes >= endMinutes) {
+            unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
+            continue;
+          }
+
+          // Only classes/subjects the teacher is actually assigned to can be
+          // added to their timetable.
+          const matchingAssignments = assignments.filter(
+            (a) =>
+              classLabelMatchesAssignment(item.classLabel, a) &&
+              subjectMatchesAssignment(item.subject, a),
+          );
+
+          let handled = false;
+          for (const assignment of matchingAssignments) {
+            const existing = dbEntries.find(
+              (e) =>
+                e.sectionId === assignment.sectionId &&
+                e.subjectId === assignment.subjectId &&
+                e.dayOfWeek === dayOfWeek &&
+                sameSlot(e.startsAt, e.endsAt, startMinutes, endMinutes),
+            );
+            if (
+              existing !== undefined &&
+              existing.teacherId !== null &&
+              existing.teacherId !== teacherId
+            ) {
+              // Another teacher already owns this period — do not steal it.
+              continue;
             }
-          } else {
-            const startsAt = new Date(
-              Date.UTC(
-                2026,
-                0,
-                5 + (dayOfWeek - 1),
-                Math.floor(startMinutes / 60),
-                startMinutes % 60,
-                0,
-              ),
-            );
-            const endsAt = new Date(
-              Date.UTC(
-                2026,
-                0,
-                5 + (dayOfWeek - 1),
-                Math.floor(endMinutes / 60),
-                endMinutes % 60,
-                0,
-              ),
-            );
-            const created = await options.prisma.timetableEntry.create({
-              data: {
-                branchId: assignment.branchId,
-                sectionId: assignment.sectionId,
-                subjectId: assignment.subjectId,
-                semesterId: assignment.semesterId,
-                teacherId,
-                dayOfWeek,
-                startsAt,
-                endsAt,
-                ...(item.room ? { room: item.room } : {}),
-              },
-              select: {
-                id: true,
-                sectionId: true,
-                subjectId: true,
-                semesterId: true,
-                branchId: true,
-                teacherId: true,
-                dayOfWeek: true,
-                startsAt: true,
-                endsAt: true,
-              },
+            if (existing !== undefined) {
+              if (existing.teacherId === null) {
+                await tx.timetableEntry.update({
+                  where: { id: existing.id },
+                  data: { teacherId },
+                });
+                existing.teacherId = teacherId;
+              }
+            } else {
+              const startsAt = new Date(
+                Date.UTC(2026, 0, 5 + (dayOfWeek - 1), sh, sm, 0),
+              );
+              const endsAt = new Date(
+                Date.UTC(2026, 0, 5 + (dayOfWeek - 1), eh, em, 0),
+              );
+              const overlapsExisting = dbEntries.some(
+                (e) =>
+                  e.dayOfWeek === dayOfWeek &&
+                  (e.sectionId === assignment.sectionId || e.teacherId === teacherId) &&
+                  timesOverlap(startsAt, endsAt, e.startsAt, e.endsAt),
+              );
+              if (overlapsExisting) {
+                continue;
+              }
+              const created = await tx.timetableEntry.create({
+                data: {
+                  branchId: assignment.branchId,
+                  sectionId: assignment.sectionId,
+                  subjectId: assignment.subjectId,
+                  semesterId: assignment.semesterId,
+                  teacherId,
+                  dayOfWeek,
+                  startsAt,
+                  endsAt,
+                  ...(item.room ? { room: item.room } : {}),
+                },
+                select: {
+                  id: true,
+                  sectionId: true,
+                  subjectId: true,
+                  semesterId: true,
+                  branchId: true,
+                  teacherId: true,
+                  dayOfWeek: true,
+                  startsAt: true,
+                  endsAt: true,
+                },
+              });
+              dbEntries.push(created);
+            }
+            matchedClasses.add(teacherClassLabel(assignment));
+            matchedCount += 1;
+            handled = true;
+            break;
+          }
+          if (handled) continue;
+
+          // Fallback: match against any class timetables supplied by the client
+          // for reporting only (nothing is persisted for an unassigned class).
+          const itemSubjNorm = normalize(item.subject);
+          const itemClassNorm = normalize(item.classLabel);
+          const localMatch = (body.classTimetables ?? []).find((ct) => {
+            const ctNorm = normalize(ct.classLabel);
+            if (!ctNorm.includes(itemClassNorm) && !itemClassNorm.includes(ctNorm)) {
+              return false;
+            }
+            return ct.entries.some((ce) => {
+              const ceDay = ce.day.trim().toLowerCase();
+              const ceSlot = ce.timeSlot.replace(/\s+/g, "");
+              const ceSubj = normalize(ce.subject);
+              return (
+                ceDay === itemDay &&
+                ceSlot === item.timeSlot.replace(/\s+/g, "") &&
+                (ceSubj.includes(itemSubjNorm) || itemSubjNorm.includes(ceSubj))
+              );
             });
-            dbEntries.push(created);
-          }
-          matchedClasses.add(teacherClassLabel(assignment));
-          matchedCount += 1;
-          handled = true;
-          break;
-        }
-        if (handled) continue;
-
-        // Fallback: match against any class timetables supplied by the client
-        // for reporting only (nothing is persisted for an unassigned class).
-        const itemSubjNorm = normalize(item.subject);
-        const itemClassNorm = normalize(item.classLabel);
-        const localMatch = (body.classTimetables ?? []).find((ct) => {
-          const ctNorm = normalize(ct.classLabel);
-          if (!ctNorm.includes(itemClassNorm) && !itemClassNorm.includes(ctNorm)) {
-            return false;
-          }
-          return ct.entries.some((ce) => {
-            const ceDay = ce.day.trim().toLowerCase();
-            const ceSlot = ce.timeSlot.replace(/\s+/g, "");
-            const ceSubj = normalize(ce.subject);
-            return (
-              ceDay === itemDay &&
-              ceSlot === item.timeSlot.replace(/\s+/g, "") &&
-              (ceSubj.includes(itemSubjNorm) || itemSubjNorm.includes(ceSubj))
-            );
           });
-        });
 
-        if (localMatch) {
-          matchedClasses.add(localMatch.classLabel);
-        } else {
-          unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
+          if (localMatch) {
+            matchedClasses.add(localMatch.classLabel);
+          } else {
+            unmatchedSlots.push(`${item.day} ${item.timeSlot} (${item.classLabel})`);
+          }
         }
-      }
+      });
 
       const matched = matchedCount > 0;
       const classList = [...matchedClasses];
@@ -1357,6 +1416,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
       }
       const { body } = validated<{ body: z.infer<typeof studentAutoArrangeSchema> }>(req);
 
+      const now = nowFn();
       const [userRow, storedPrefs, classrooms, assignments, upcomingExams] = await Promise.all([
         options.prisma.user.findUnique({
           where: { id: principal.userId },
@@ -1387,7 +1447,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         options.prisma.assignment.findMany({
           where: {
             status: "active",
-            dueAt: { gte: nowFn() },
+            dueAt: { gte: now },
             class: {
               OR: [
                 { crId: principal.userId },
@@ -1407,7 +1467,7 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
           where: {
             type: "exam",
             status: "published",
-            startsAt: { gte: nowFn() },
+            startsAt: { gte: now },
             class: {
               OR: [
                 { crId: principal.userId },
@@ -1425,36 +1485,43 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
         }),
       ]);
 
-      if (body.classPrefs && body.classPrefs.length > 0) {
-        const joinedIds = new Set(classrooms.map((c) => c.id));
-        for (const cp of body.classPrefs) {
-          if (!joinedIds.has(cp.classId)) continue;
-          await options.prisma.studentSchedulePref.upsert({
-            where: { userId_classId: { userId: principal.userId, classId: cp.classId } },
-            create: {
-              userId: principal.userId,
-              classId: cp.classId,
-              batch: cp.batch,
-              electiveIds: cp.electiveIds ?? [],
-            },
-            update: {
-              batch: cp.batch,
-              ...(cp.electiveIds !== undefined ? { electiveIds: cp.electiveIds } : {}),
-              version: { increment: 1 },
-            },
-          });
-        }
-      }
-      if (body.includeStudyBlocks !== undefined) {
-        await options.prisma.user.update({
-          where: { id: principal.userId },
-          data: { studentIncludeStudyBlocks: body.includeStudyBlocks },
-        });
+      const joinedIds = new Set(classrooms.map((c) => c.id));
+      const validClassPrefs = (body.classPrefs ?? []).filter((cp) => joinedIds.has(cp.classId));
+      if (validClassPrefs.length > 0 || body.includeStudyBlocks !== undefined) {
+        await options.prisma.$transaction([
+          ...validClassPrefs.map((cp) =>
+            options.prisma.studentSchedulePref.upsert({
+              where: { userId_classId: { userId: principal.userId, classId: cp.classId } },
+              create: {
+                userId: principal.userId,
+                classId: cp.classId,
+                batch: cp.batch,
+                electiveIds: cp.electiveIds ?? [],
+              },
+              update: {
+                batch: cp.batch,
+                ...(cp.electiveIds !== undefined ? { electiveIds: cp.electiveIds } : {}),
+                version: { increment: 1 },
+              },
+            }),
+          ),
+          ...(body.includeStudyBlocks !== undefined
+            ? [
+                options.prisma.user.update({
+                  where: { id: principal.userId },
+                  data: { studentIncludeStudyBlocks: body.includeStudyBlocks },
+                }),
+              ]
+            : []),
+        ]);
       }
 
-      const effectivePrefs = await options.prisma.studentSchedulePref.findMany({
-        where: { userId: principal.userId },
-      });
+      const effectivePrefs =
+        validClassPrefs.length > 0
+          ? await options.prisma.studentSchedulePref.findMany({
+              where: { userId: principal.userId },
+            })
+          : storedPrefs;
 
       const progress = createProgressResponder(req, res);
       try {
@@ -1500,9 +1567,9 @@ export function createTimetableRouter(options: TimetableRouterOptions): Router {
 
         progress.sendStage("ai_thinking", "Analyzing & sorting batch conflicts…");
         const arranged = arrangeStudentSchedule({
-          now: nowFn(),
+          now,
           classes: classInputs,
-          classPrefs: (effectivePrefs.length > 0 ? effectivePrefs : storedPrefs).map((p) => ({
+          classPrefs: effectivePrefs.map((p) => ({
             classId: p.classId,
             batch: p.batch,
             electiveIds: p.electiveIds,

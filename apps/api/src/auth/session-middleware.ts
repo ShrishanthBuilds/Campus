@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { parseCookie } from "cookie";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { AuthPrincipal } from "@smartcampus/auth";
@@ -67,6 +68,10 @@ const SESSION_CACHE_TTL_MS = 3_000;
 const MAX_CACHE_ENTRIES = 500;
 const activeSessionCaches = new Set<Map<string, CachedSession>>();
 
+function hashSessionCacheKey(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
 /** Immediately evict cached principal entries for a user whose role/scope changed (e.g. CR promotion). */
 export function invalidateSessionCacheForUser(userId: string): void {
   for (const cache of activeSessionCaches) {
@@ -119,48 +124,70 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
       return;
     }
 
+    const cacheKey = hashSessionCacheKey(extracted.token);
     const isReadOnly = req.method === "GET" || req.method === "HEAD";
     if (!isReadOnly) {
-      cache.delete(extracted.token);
+      cache.delete(cacheKey);
       res.once("finish", () => {
         cache.clear();
       });
     } else {
-      const hit = cache.get(extracted.token);
+      const hit = cache.get(cacheKey);
       if (hit !== undefined && hit.cacheUntil > Date.now()) {
-        const status = await options.prisma.user.findUnique({
-          where: { id: hit.userId },
-          select: { isActive: true, accountStatus: true },
-        });
-        if (!status || !status.isActive || status.accountStatus !== "active") {
-          cache.delete(extracted.token);
+        try {
+          const sessionRepo = (options.prisma as unknown as { session?: PrismaClient["session"] })
+            .session;
+          const [status, sessionStatus] = await Promise.all([
+            options.prisma.user.findUnique({
+              where: { id: hit.userId },
+              select: { isActive: true, accountStatus: true },
+            }),
+            sessionRepo && typeof sessionRepo.findUnique === "function"
+              ? sessionRepo.findUnique({
+                  where: { id: hit.sessionId },
+                  select: { revokedAt: true, expiresAt: true },
+                })
+              : Promise.resolve(null),
+          ]);
+          const sessionValid =
+            !(sessionRepo && typeof sessionRepo.findUnique === "function") ||
+            (sessionStatus !== null &&
+              sessionStatus.revokedAt === null &&
+              sessionStatus.expiresAt > nowFn());
+          if (!status || !status.isActive || status.accountStatus !== "active" || !sessionValid) {
+            cache.delete(cacheKey);
+            next();
+            return;
+          }
+          const authReq = req as AuthenticatedRequest;
+          authReq.auth = {
+            userId: hit.userId,
+            sessionId: hit.sessionId,
+            authMethod: extracted.authMethod,
+          };
+          authReq.principal = hit.principal;
+          next();
+          return;
+        } catch {
+          cache.delete(cacheKey);
           next();
           return;
         }
-        const authReq = req as AuthenticatedRequest;
-        authReq.auth = {
-          userId: hit.userId,
-          sessionId: hit.sessionId,
-          authMethod: extracted.authMethod,
-        };
-        authReq.principal = hit.principal;
-        next();
-        return;
       }
     }
 
     try {
-      let pending = isReadOnly ? inflight.get(extracted.token) : undefined;
+      let pending = isReadOnly ? inflight.get(cacheKey) : undefined;
       if (pending === undefined) {
         pending = resolveWithRetry(extracted.token, nowFn()).finally(() => {
-          if (isReadOnly) inflight.delete(extracted.token);
+          if (isReadOnly) inflight.delete(cacheKey);
         });
-        if (isReadOnly) inflight.set(extracted.token, pending);
+        if (isReadOnly) inflight.set(cacheKey, pending);
       }
 
       const resolved = await pending;
       if (resolved === null) {
-        cache.delete(extracted.token);
+        cache.delete(cacheKey);
         next();
         return;
       }
@@ -168,9 +195,9 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
       if (isReadOnly) {
         if (cache.size >= MAX_CACHE_ENTRIES) {
           const nowMs = Date.now();
-          for (const [token, entry] of cache) {
+          for (const [tokenHash, entry] of cache) {
             if (entry.cacheUntil <= nowMs) {
-              cache.delete(token);
+              cache.delete(tokenHash);
             }
           }
           while (cache.size >= MAX_CACHE_ENTRIES) {
@@ -179,7 +206,7 @@ export function createSessionMiddleware(options: SessionMiddlewareOptions): Requ
             cache.delete(oldestKey);
           }
         }
-        cache.set(extracted.token, resolved);
+        cache.set(cacheKey, resolved);
       }
 
       const authReq = req as AuthenticatedRequest;

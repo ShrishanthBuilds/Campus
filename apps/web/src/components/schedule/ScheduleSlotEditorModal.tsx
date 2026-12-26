@@ -1,6 +1,6 @@
 "use client";
 
-import type { FormEvent } from "react";
+import { useEffect, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { ClassRoomDto } from "@smartcampus/contracts";
 import { parseSlotRangeMinutes, SCHEDULE_DAYS } from "../../lib/schedule-grid";
@@ -51,6 +51,14 @@ export function ScheduleSlotEditorModal({
   readonly onCancel: () => void;
 }) {
   const range = parseSlotRangeMinutes(editTimeSlot);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onCancel]);
 
   const modalNode = (
     <div
@@ -128,6 +136,7 @@ export function ScheduleSlotEditorModal({
                 />
                 <input
                   type="text"
+                  aria-label="Time slot range"
                   className="input sc-input"
                   style={{ minWidth: 0, flex: 1.15 }}
                   placeholder="09:00-10:00"
@@ -141,6 +150,7 @@ export function ScheduleSlotEditorModal({
               <>
                 <input
                   type="text"
+                  aria-label="Class and semester"
                   className="input sc-input"
                   placeholder="Class & Sem (e.g. AIML · Sem 3)"
                   value={editTeacher}
@@ -149,6 +159,7 @@ export function ScheduleSlotEditorModal({
                 />
                 <input
                   type="text"
+                  aria-label="Subject name and code"
                   className="input sc-input"
                   placeholder="Subject name & code (e.g. Machine Learning AI301)"
                   value={editSubject}
@@ -160,6 +171,7 @@ export function ScheduleSlotEditorModal({
               <>
                 <input
                   type="text"
+                  aria-label="Subject name and code"
                   className="input sc-input"
                   placeholder="Subject name & code (e.g. Machine Learning AI301)"
                   value={editSubject}
@@ -168,6 +180,7 @@ export function ScheduleSlotEditorModal({
                 />
                 <input
                   type="text"
+                  aria-label="Teacher name"
                   className="input sc-input"
                   placeholder="Teacher name"
                   value={editTeacher}
@@ -179,6 +192,7 @@ export function ScheduleSlotEditorModal({
           <div className="row flex-wrap items-center justify-between">
             <input
               type="text"
+              aria-label="Room or lab"
               className="input sc-input max-w-[240px]"
               placeholder="Room / Lab (optional)"
               value={editRoom}
