@@ -35,6 +35,7 @@ export interface AiAssistantChatRequest {
   readonly mode?: "general" | "assignment_builder";
   readonly classId?: string;
   readonly history?: readonly AiAssistantHistoryTurn[];
+  readonly voiceMode?: boolean;
 }
 
 export interface AiAssistantChatResponse {

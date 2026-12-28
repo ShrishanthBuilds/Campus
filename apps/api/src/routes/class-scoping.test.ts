@@ -778,4 +778,100 @@ describe("Backend class scoping, CR controls, join logs, notes privacy, teacher 
       server.close();
     }
   });
+
+  it("transfers ownership to the first-joined sub-admin by default on owner leave and honors explicit choice", async () => {
+    const SUB_1_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const SUB_2_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const teacherPrincipal: AuthPrincipal = {
+      userId: TEACHER_ID,
+      role: "teacher",
+      collegeIds: [COLLEGE_ID],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+
+    let updatedTeacherId: string | null = null;
+    let promotedOwnerId: string | null = null;
+    let deletedTeacherEntryId: string | null = null;
+
+    const prisma = {
+      user: {
+        findUnique: async () => mockUserRow(teacherPrincipal),
+        findUniqueOrThrow: async () => ({
+          createdAt: new Date("2026-01-01T00:00:00Z"),
+          role: { name: "teacher" },
+        }),
+      },
+      classRoom: {
+        findUnique: async () => ({
+          id: CLASS_ID,
+          name: "CSE-A",
+          teacherId: TEACHER_ID,
+          crId: null,
+          teachers: [
+            { id: "ct-owner", teacherId: TEACHER_ID, joinedAt: new Date("2026-01-01T00:00:00Z") },
+            { id: "ct-sub1", teacherId: SUB_1_ID, joinedAt: new Date("2026-01-02T00:00:00Z") },
+            { id: "ct-sub2", teacherId: SUB_2_ID, joinedAt: new Date("2026-01-03T00:00:00Z") },
+          ],
+        }),
+        update: async ({ data }: { data: { teacherId?: string } }) => {
+          if (data.teacherId) updatedTeacherId = data.teacherId;
+          return {};
+        },
+      },
+      classMembership: {
+        findUnique: async () => null,
+      },
+      classTeacher: {
+        upsert: async ({
+          where,
+          update,
+        }: {
+          where: { classId_teacherId: { teacherId: string } };
+          update: { role?: string };
+        }) => {
+          if (update.role === "owner") promotedOwnerId = where.classId_teacherId.teacherId;
+          return {};
+        },
+        delete: async ({ where }: { where: { id: string } }) => {
+          deletedTeacherEntryId = where.id;
+          return {};
+        },
+      },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+    } as unknown as PrismaClient;
+
+    const app = buildApp(teacherPrincipal, prisma);
+    const server = app.listen(0);
+    const port = (server.address() as { port: number }).port;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/classes/${CLASS_ID}/leave`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(updatedTeacherId, SUB_1_ID);
+      assert.equal(promotedOwnerId, SUB_1_ID);
+      assert.equal(deletedTeacherEntryId, "ct-owner");
+
+      updatedTeacherId = null;
+      promotedOwnerId = null;
+      deletedTeacherEntryId = null;
+
+      const explicitRes = await fetch(`http://127.0.0.1:${port}/classes/${CLASS_ID}/leave`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ transferToUserId: SUB_2_ID }),
+      });
+      assert.equal(explicitRes.status, 200);
+      assert.equal(updatedTeacherId, SUB_2_ID);
+      assert.equal(promotedOwnerId, SUB_2_ID);
+      assert.equal(deletedTeacherEntryId, "ct-owner");
+    } finally {
+      server.close();
+    }
+  });
 });

@@ -913,6 +913,7 @@ function ClassesWorkspaceContent() {
       {showSettingsModal && (
         <ClassSettingsModal
           cls={selectedClass}
+          currentUserId={user.id}
           catalog={catalog}
           onClose={() => setShowSettingsModal(false)}
           onUpdated={async () => {
@@ -924,6 +925,20 @@ function ClassesWorkspaceContent() {
             setSelectedClassId(null);
             router.replace("/classes", { scroll: false });
             await queryClient.invalidateQueries({ queryKey: queryKeys.classes });
+          }}
+          onLeft={async () => {
+            const leftId = selectedClass.id;
+            setShowSettingsModal(false);
+            setNotice(`You left "${selectedClass.name}".`);
+            setSelectedClassId(null);
+            router.replace("/classes", { scroll: false });
+            queryClient.removeQueries({ queryKey: queryKeys.classMessages(leftId) });
+            queryClient.removeQueries({ queryKey: queryKeys.classNotes(leftId) });
+            queryClient.removeQueries({ queryKey: queryKeys.classEvents(leftId) });
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: queryKeys.classes }),
+              queryClient.invalidateQueries({ queryKey: queryKeys.timetable }),
+            ]);
           }}
         />
       )}

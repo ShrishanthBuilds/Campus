@@ -303,6 +303,9 @@ export async function runAiAssistantChat(
         request.mode === "assignment_builder"
           ? 'In assignment_builder mode, whenever the user asks to design or create an assignment/problem set/quiz, prefer action.kind="draft_assignment" (or "create_assignment" only if they explicitly ask to publish immediately) with a clear title, subjectLabel, dueAt (ISO), and detailed instructions in description.'
           : "",
+        request.voiceMode === true
+          ? "Voice mode is enabled: write the `reply` field in a concise, natural, conversational spoken style (1-3 short sentences, plain text only, no markdown tables, bullet lists, asterisks, code fences, or URLs unless specifically asked)."
+          : "",
       ]
         .filter(Boolean)
         .join("\n");

@@ -238,8 +238,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       if (!cls) throw new NotFoundError("Class not found");
 
       const teacherAuthorized =
-        principal.role === "admin" ||
-        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+        principal.role === "admin" || isClassTeacher(cls, principal.userId);
       const crCanEditInfo =
         principal.role === "cr" &&
         cls.crId === principal.userId &&
@@ -402,11 +401,9 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const allowed =
-        principal.role === "admin" ||
-        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+      const allowed = principal.role === "admin" || isClassTeacher(cls, principal.userId);
       if (!allowed) {
-        throw new ForbiddenError("Only a teacher of this class can delete it.");
+        throw new ForbiddenError("Only a class admin can delete it.");
       }
 
       await options.prisma.classRoom.delete({ where: { id: cls.id } });
@@ -488,9 +485,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const isTeacher =
-        principal.role === "admin" ||
-        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+      const isTeacher = principal.role === "admin" || isClassTeacher(cls, principal.userId);
       const isClassCr = principal.role === "cr" && cls.crId === principal.userId;
       if (!isTeacher && !isClassCr) {
         throw new ForbiddenError(
@@ -611,9 +606,7 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const isTeacher =
-        principal.role === "admin" ||
-        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+      const isTeacher = principal.role === "admin" || isClassTeacher(cls, principal.userId);
       const isClassCr = principal.role === "cr" && cls.crId === principal.userId;
       if (!isTeacher && !isClassCr) {
         throw new ForbiddenError(
@@ -682,9 +675,9 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const allowed = principal.role === "teacher" && isClassTeacher(cls, principal.userId);
+      const allowed = isClassTeacher(cls, principal.userId);
       if (!allowed) {
-        throw new ForbiddenError("Only a teacher of this class can appoint or remove a CR.");
+        throw new ForbiddenError("Only a class admin can appoint or remove a CR.");
       }
 
       const [crRole, studentRole] = await Promise.all([
@@ -799,11 +792,9 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const allowed =
-        principal.role === "admin" ||
-        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+      const allowed = principal.role === "admin" || isClassTeacher(cls, principal.userId);
       if (!allowed) {
-        throw new ForbiddenError("Only a teacher of this class can send class reminders.");
+        throw new ForbiddenError("Only a class admin can send class reminders.");
       }
 
       const now = new Date();

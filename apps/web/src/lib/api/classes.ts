@@ -152,10 +152,28 @@ export function removeClassMember(
   });
 }
 
-export function leaveClassMembership(classId: string): Promise<ApiResult<{ leftClassId: string }>> {
-  return apiRequest<{ leftClassId: string }>(`/classes/${classId}/leave`, {
+export function leaveClassMembership(
+  classId: string,
+  options?: { transferToUserId?: string },
+): Promise<ApiResult<{ leftClassId: string; transferredToUserId?: string | null }>> {
+  return apiRequest<{ leftClassId: string; transferredToUserId?: string | null }>(
+    `/classes/${classId}/leave`,
+    {
+      method: "POST",
+      body: JSON.stringify(
+        options?.transferToUserId ? { transferToUserId: options.transferToUserId } : {},
+      ),
+    },
+  );
+}
+
+export function promoteClassAdmin(
+  classId: string,
+  userId: string,
+): Promise<ApiResult<{ classId: string; adminUserId: string }>> {
+  return apiRequest<{ classId: string; adminUserId: string }>(`/classes/${classId}/admins`, {
     method: "POST",
-    body: JSON.stringify({}),
+    body: JSON.stringify({ userId }),
   });
 }
 

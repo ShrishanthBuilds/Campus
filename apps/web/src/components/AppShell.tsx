@@ -91,6 +91,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const [aiMode, setAiMode] = useState<"general" | "assignment_builder">("general");
   const [aiClassId, setAiClassId] = useState<string | undefined>(undefined);
   const [aiStarter, setAiStarter] = useState<string | undefined>(undefined);
+  const [aiStartLive, setAiStartLive] = useState(false);
   const [signOutFx, setSignOutFx] = useState<{
     readonly role: "teacher" | "student";
     readonly dx: number;
@@ -105,6 +106,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
       setAiMode(detail.mode ?? "general");
       setAiClassId(detail.classId);
       setAiStarter(detail.starterPrompt);
+      setAiStartLive(Boolean(detail.startLive));
       setNotifMenuOpen(false);
       setProfileMenuOpen(false);
       setAiOpen(true);
@@ -542,8 +544,10 @@ function AppShellInner({ children }: { children: ReactNode }) {
                     <button
                       type="button"
                       aria-label="Open CampusArc AI"
-                      title="CampusArc AI"
-                      className="btn btn--secondary inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold sm:px-3"
+                      aria-haspopup="dialog"
+                      aria-expanded={aiOpen}
+                      title="CampusArc AI — Chat & Live Voice"
+                      className="btn btn--secondary inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold tracking-[0.01em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text)] sm:px-3"
                       onClick={() => openAiAssistant({ mode: "general" })}
                     >
                       <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -724,6 +728,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
           open={aiOpen}
           onOpenChange={setAiOpen}
           mode={aiMode}
+          startLive={aiStartLive}
           {...(aiClassId ? { classId: aiClassId } : {})}
           {...(aiStarter ? { starterPrompt: aiStarter } : {})}
         />

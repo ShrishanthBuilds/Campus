@@ -4,7 +4,7 @@ import { type ClassJoinLogDto, success } from "@smartcampus/contracts";
 import { type AuthenticatedRequest } from "../../authz/authorize.js";
 import { requireAuth } from "../../auth/session-middleware.js";
 import { invalidateSessionCacheForUser } from "../../auth/session-middleware.js";
-import { ForbiddenError, NotFoundError } from "../../lib/errors.js";
+import { ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { computeUserLocks } from "../../lib/profile-locks.js";
 import { validate, validated } from "../../lib/validation.js";
 import {
@@ -32,6 +32,16 @@ const joinByCodeBodySchema = z.object({
 
 const removeMemberParamSchema = z.object({
   classId: z.string().uuid(),
+  userId: z.string().uuid(),
+});
+
+const leaveClassBodySchema = z
+  .object({
+    transferToUserId: z.string().uuid().optional(),
+  })
+  .optional();
+
+const promoteAdminBodySchema = z.object({
   userId: z.string().uuid(),
 });
 
@@ -331,9 +341,7 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const allowed =
-        principal.role === "admin" ||
-        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+      const allowed = principal.role === "admin" || isClassTeacher(cls, principal.userId);
       if (!allowed) throw new ForbiddenError("Not authorized to approve class members");
 
       const membership = await options.prisma.classMembership.findUnique({
@@ -352,80 +360,250 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
   );
 
   router.post(
+    "/classes/:classId/admins",
+    requireAuth(),
+    attachPrincipal,
+    csrf,
+    validate({ params: classParamSchema, body: promoteAdminBodySchema }),
+    async (req, res) => {
+      const principal = (req as AuthenticatedRequest).principal!;
+      const { params, body } = validated<{
+        params: z.infer<typeof classParamSchema>;
+        body: z.infer<typeof promoteAdminBodySchema>;
+      }>(req);
+
+      const cls = await options.prisma.classRoom.findUnique({
+        where: { id: params.classId },
+        include: { teachers: { select: { teacherId: true } } },
+      });
+      if (!cls) throw new NotFoundError("Class not found");
+
+      const allowed = principal.role === "admin" || isClassTeacher(cls, principal.userId);
+      if (!allowed) {
+        throw new ForbiddenError("Only a class admin can promote another member.");
+      }
+
+      const member = await options.prisma.classMembership.findUnique({
+        where: { classId_studentId: { classId: cls.id, studentId: body.userId } },
+        select: { id: true, status: true },
+      });
+      const alreadyAdmin =
+        cls.teacherId === body.userId || cls.teachers.some((t) => t.teacherId === body.userId);
+      if (!alreadyAdmin && (!member || (member.status !== "active" && member.status !== "approved"))) {
+        throw new NotFoundError("Selected user is not an active member of this class.");
+      }
+
+      await options.prisma.$transaction(async (tx) => {
+        await tx.classTeacher.upsert({
+          where: { classId_teacherId: { classId: cls.id, teacherId: body.userId } },
+          create: {
+            classId: cls.id,
+            teacherId: body.userId,
+            role: "co_teacher",
+          },
+          update: {},
+        });
+      });
+
+      res.status(200).json(success({ classId: cls.id, adminUserId: body.userId }));
+    },
+  );
+
+  router.post(
     "/classes/:classId/leave",
     requireAuth(),
     attachPrincipal,
     csrf,
-    validate({ params: classParamSchema }),
+    validate({ params: classParamSchema, body: leaveClassBodySchema }),
     async (req, res) => {
       const principal = (req as AuthenticatedRequest).principal!;
-      const { params } = validated<{ params: z.infer<typeof classParamSchema> }>(req);
+      const { params, body } = validated<{
+        params: z.infer<typeof classParamSchema>;
+        body: z.infer<typeof leaveClassBodySchema>;
+      }>(req);
 
-      const membership = await options.prisma.classMembership.findUnique({
-        where: { classId_studentId: { classId: params.classId, studentId: principal.userId } },
-        include: {
-          class: { select: { id: true, name: true, crId: true } },
+      const cls = await options.prisma.classRoom.findUnique({
+        where: { id: params.classId },
+        select: {
+          id: true,
+          name: true,
+          teacherId: true,
+          crId: true,
+          teachers: { select: { id: true, teacherId: true, joinedAt: true }, orderBy: { joinedAt: "asc" } },
         },
       });
-      if (!membership) {
+      if (!cls) {
+        throw new NotFoundError("Class not found.");
+      }
+
+      const teacherEntry = cls.teachers.find((t) => t.teacherId === principal.userId);
+      const isOwnerTeacher = cls.teacherId === principal.userId;
+      const isAdminInClass = Boolean(teacherEntry) || isOwnerTeacher;
+      const membership = await options.prisma.classMembership.findUnique({
+        where: { classId_studentId: { classId: params.classId, studentId: principal.userId } },
+      });
+      if (!isAdminInClass && !membership) {
         throw new NotFoundError("You are not a member of this class.");
       }
 
-      const [userRecord, activeEnrollment] = await Promise.all([
-        options.prisma.user.findUniqueOrThrow({
-          where: { id: principal.userId },
-          select: { createdAt: true, role: { select: { name: true } } },
-        }),
-        options.prisma.enrollment.findFirst({
-          where: { studentId: principal.userId, status: "active" },
-          orderBy: { enrolledAt: "desc" },
-          select: { verificationStatus: true },
-        }),
-      ]);
-
-      if (membership.status === "approved") {
-        const locks = computeUserLocks({
-          userCreatedAt: userRecord.createdAt,
-          studentProfileCreatedAt: null,
-          isTeacherVerified: activeEnrollment?.verificationStatus === "verified",
-          activeClassJoinedAt: membership.createdAt,
-        });
-        if (!locks.canLeaveClass) {
-          throw new ForbiddenError(
-            locks.classLeaveLockReason ?? "You cannot leave this class during the lock period.",
-          );
-        }
-      }
+      const userRecord = await options.prisma.user.findUniqueOrThrow({
+        where: { id: principal.userId },
+        select: { createdAt: true, role: { select: { name: true } } },
+      });
 
       let demotedCr = false;
-      await options.prisma.$transaction(async (tx) => {
-        await tx.classMembership.delete({ where: { id: membership.id } });
-        if (membership.class.crId === principal.userId) {
-          await tx.classRoom.update({
-            where: { id: membership.classId },
-            data: { crId: null },
-          });
-          if (userRecord.role.name === "cr") {
-            const remainingCr = await tx.classRoom.count({ where: { crId: principal.userId } });
-            if (remainingCr === 0) {
-              const studentRole = await tx.role.findUnique({ where: { name: "student" } });
-              if (studentRole) {
-                await tx.user.update({
-                  where: { id: principal.userId },
-                  data: { roleId: studentRole.id },
-                });
-                demotedCr = true;
+
+      if (isAdminInClass) {
+        const remainingTeacherIds = new Set(
+          cls.teachers
+            .filter((t) => t.teacherId !== principal.userId)
+            .map((t) => t.teacherId),
+        );
+        if (cls.teacherId && cls.teacherId !== principal.userId) {
+          remainingTeacherIds.add(cls.teacherId);
+        }
+        const remainingTeacherList = Array.from(remainingTeacherIds);
+        const transferToUserId = body?.transferToUserId;
+
+        if (transferToUserId) {
+          if (transferToUserId === principal.userId) {
+            throw new ConflictError("Choose another member to make admin before leaving.");
+          }
+          const isExistingTeacher = remainingTeacherIds.has(transferToUserId);
+          const candidateMembership = isExistingTeacher
+            ? null
+            : await options.prisma.classMembership.findUnique({
+                where: {
+                  classId_studentId: { classId: cls.id, studentId: transferToUserId },
+                },
+                select: { id: true, status: true },
+              });
+          if (
+            !isExistingTeacher &&
+            (!candidateMembership ||
+              (candidateMembership.status !== "active" &&
+                candidateMembership.status !== "approved"))
+          ) {
+            throw new NotFoundError("Selected member does not belong to this class.");
+          }
+        } else if (remainingTeacherList.length === 0) {
+          throw new ConflictError(
+            "Make another member admin or delete this class before leaving.",
+          );
+        }
+
+        const nextOwnerId = transferToUserId ?? remainingTeacherList[0] ?? null;
+
+        await options.prisma.$transaction(async (tx) => {
+          const transferringOwnership = Boolean(cls.teacherId === principal.userId && nextOwnerId);
+          if (transferToUserId) {
+            await tx.classTeacher.upsert({
+              where: { classId_teacherId: { classId: cls.id, teacherId: transferToUserId } },
+              create: {
+                classId: cls.id,
+                teacherId: transferToUserId,
+                role: transferringOwnership ? "owner" : "co_teacher",
+              },
+              update: transferringOwnership ? { role: "owner" } : {},
+            });
+          } else if (transferringOwnership && nextOwnerId) {
+            await tx.classTeacher.upsert({
+              where: { classId_teacherId: { classId: cls.id, teacherId: nextOwnerId } },
+              create: {
+                classId: cls.id,
+                teacherId: nextOwnerId,
+                role: "owner",
+              },
+              update: { role: "owner" },
+            });
+          }
+          if (transferringOwnership && nextOwnerId) {
+            await tx.classRoom.update({
+              where: { id: cls.id },
+              data: { teacherId: nextOwnerId },
+            });
+          }
+          if (teacherEntry) {
+            await tx.classTeacher.delete({ where: { id: teacherEntry.id } });
+          }
+          if (membership) {
+            await tx.classMembership.delete({ where: { id: membership.id } });
+          }
+          if (cls.crId === principal.userId) {
+            await tx.classRoom.update({
+              where: { id: cls.id },
+              data: { crId: null },
+            });
+            if (userRecord.role.name === "cr") {
+              const remainingCr = await tx.classRoom.count({ where: { crId: principal.userId } });
+              if (remainingCr === 0) {
+                const studentRole = await tx.role.findUnique({ where: { name: "student" } });
+                if (studentRole) {
+                  await tx.user.update({
+                    where: { id: principal.userId },
+                    data: { roleId: studentRole.id },
+                  });
+                  demotedCr = true;
+                }
               }
             }
           }
+        });
+      } else if (membership) {
+        const activeEnrollment = await options.prisma.enrollment.findFirst({
+          where: { studentId: principal.userId, status: "active" },
+          orderBy: { enrolledAt: "desc" },
+          select: { verificationStatus: true },
+        });
+
+        if (membership.status === "approved") {
+          const locks = computeUserLocks({
+            userCreatedAt: userRecord.createdAt,
+            studentProfileCreatedAt: null,
+            isTeacherVerified: activeEnrollment?.verificationStatus === "verified",
+            activeClassJoinedAt: membership.createdAt,
+          });
+          if (!locks.canLeaveClass) {
+            throw new ForbiddenError(
+              locks.classLeaveLockReason ?? "You cannot leave this class during the lock period.",
+            );
+          }
         }
-      });
+
+        await options.prisma.$transaction(async (tx) => {
+          await tx.classMembership.delete({ where: { id: membership.id } });
+          if (cls.crId === principal.userId) {
+            await tx.classRoom.update({
+              where: { id: cls.id },
+              data: { crId: null },
+            });
+            if (userRecord.role.name === "cr") {
+              const remainingCr = await tx.classRoom.count({ where: { crId: principal.userId } });
+              if (remainingCr === 0) {
+                const studentRole = await tx.role.findUnique({ where: { name: "student" } });
+                if (studentRole) {
+                  await tx.user.update({
+                    where: { id: principal.userId },
+                    data: { roleId: studentRole.id },
+                  });
+                  demotedCr = true;
+                }
+              }
+            }
+          }
+        });
+      }
 
       if (demotedCr) {
         invalidateSessionCacheForUser(principal.userId);
       }
 
-      res.status(200).json(success({ leftClassId: params.classId }));
+      res.status(200).json(
+        success({
+          leftClassId: params.classId,
+          transferredToUserId: body?.transferToUserId ?? null,
+        }),
+      );
     },
   );
 
@@ -445,11 +623,9 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const allowed =
-        principal.role === "admin" ||
-        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+      const allowed = principal.role === "admin" || isClassTeacher(cls, principal.userId);
       if (!allowed) {
-        throw new ForbiddenError("Only a teacher of this class can remove members.");
+        throw new ForbiddenError("Only a class admin can remove members.");
       }
 
       const membership = await options.prisma.classMembership.findFirst({
@@ -466,11 +642,11 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
       }
 
       if (
-        principal.role === "teacher" &&
-        membership.student.role.name !== "student" &&
-        membership.student.role.name !== "cr"
+        principal.role !== "admin" &&
+        (isClassTeacher(cls, membership.studentId) ||
+          (membership.student.role.name !== "student" && membership.student.role.name !== "cr"))
       ) {
-        throw new ForbiddenError("Teachers can only remove student or CR members.");
+        throw new ForbiddenError("Class admins can only remove non-admin student or CR members.");
       }
 
       await options.prisma.$transaction(async (tx) => {
@@ -522,11 +698,9 @@ export function registerClassMembershipRoutes(router: Router, ctx: ClassesRouteC
       });
       if (!cls) throw new NotFoundError("Class not found");
 
-      const allowed =
-        principal.role === "admin" ||
-        (principal.role === "teacher" && isClassTeacher(cls, principal.userId));
+      const allowed = principal.role === "admin" || isClassTeacher(cls, principal.userId);
       if (!allowed) {
-        throw new ForbiddenError("Only a teacher of this class can view join logs.");
+        throw new ForbiddenError("Only a class admin can view join logs.");
       }
 
       const rows = await options.prisma.classJoinLog.findMany({

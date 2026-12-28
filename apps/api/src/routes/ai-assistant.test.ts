@@ -9,6 +9,7 @@ import { createApp } from "../app.js";
 import type { AuthenticatedRequest } from "../authz/authorize.js";
 import { resetMemoryQuotaBucketsForTest } from "../lib/quotas.js";
 import { createAiAssistantRouter } from "./ai-assistant.js";
+import type { AiRouterService } from "../services/ai-router.js";
 
 const CLASS_ID = "11111111-1111-4111-8111-111111111111";
 const BRANCH_ID = "33333333-3333-4333-8333-333333333333";
@@ -113,7 +114,11 @@ function buildMockPrisma(
   } as unknown as PrismaClient & { classRoom: { findMany: () => Promise<unknown[]> } };
 }
 
-async function startTestApp(principal: AuthPrincipal, hiddenDailyLimit = 10) {
+async function startTestApp(
+  principal: AuthPrincipal,
+  hiddenDailyLimit = 10,
+  aiRouter?: AiRouterService,
+) {
   const createdEvents: unknown[] = [];
   const createdAssignments: unknown[] = [];
   const prisma = buildMockPrisma(principal, createdEvents, createdAssignments);
@@ -148,6 +153,7 @@ async function startTestApp(principal: AuthPrincipal, hiddenDailyLimit = 10) {
         prisma,
         webOrigin: "http://localhost:3010",
         hiddenDailyLimit,
+        ...(aiRouter ? { aiRouter } : {}),
       }),
     ],
   });
@@ -333,6 +339,76 @@ describe("AI Assistant RBAC and Hidden 50/90/100 Quota Thresholds", () => {
       assert.equal(draftBody.data.action.draftAssignment?.title, "Binary Tree Traversal Practice");
     } finally {
       await crHarness.close();
+    }
+  });
+
+  it("accepts optional boolean voiceMode, appends spoken-style instruction to system prompt, and rejects non-boolean values", async () => {
+    resetMemoryQuotaBucketsForTest();
+    const student: AuthPrincipal = {
+      userId: "stu-voice-1",
+      role: "student",
+      collegeIds: ["col-1"],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+    const capturedPrompts: string[] = [];
+    const mockAiRouter = {
+      executeTaskCompletion: async (_task: string, input: { systemPrompt: string }) => {
+        capturedPrompts.push(input.systemPrompt);
+        return {
+          text: JSON.stringify({
+            reply: "You have one class today: AIML Sem 3.",
+            action: { kind: "none" },
+          }),
+        };
+      },
+    } as unknown as AiRouterService;
+
+    const harness = await startTestApp(student, 20, mockAiRouter);
+    try {
+      const voiceRes = await fetch(`${harness.baseUrl}/ai/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "What classes do I have?", voiceMode: true }),
+      });
+      assert.equal(voiceRes.status, 200);
+      const voiceBody = (await voiceRes.json()) as { ok: boolean; data: AiAssistantChatResponse };
+      assert.equal(voiceBody.ok, true);
+      assert.equal(voiceBody.data.reply, "You have one class today: AIML Sem 3.");
+      assert.equal(capturedPrompts.length, 1);
+      assert.match(capturedPrompts[0] ?? "", /Voice mode is enabled/i);
+      assert.match(capturedPrompts[0] ?? "", /conversational spoken style/i);
+      assert.match(capturedPrompts[0] ?? "", /plain text only/i);
+
+      const textRes = await fetch(`${harness.baseUrl}/ai/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "What classes do I have?" }),
+      });
+      assert.equal(textRes.status, 200);
+      assert.equal(capturedPrompts.length, 2);
+      assert.doesNotMatch(capturedPrompts[1] ?? "", /Voice mode is enabled/i);
+
+      const falseVoiceRes = await fetch(`${harness.baseUrl}/ai/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "What classes do I have?", voiceMode: false }),
+      });
+      assert.equal(falseVoiceRes.status, 200);
+      assert.equal(capturedPrompts.length, 3);
+      assert.doesNotMatch(capturedPrompts[2] ?? "", /Voice mode is enabled/i);
+
+      const badRes = await fetch(`${harness.baseUrl}/ai/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "What classes do I have?", voiceMode: "true" }),
+      });
+      assert.equal(badRes.status, 400);
+      assert.equal(capturedPrompts.length, 3);
+    } finally {
+      await harness.close();
     }
   });
 });

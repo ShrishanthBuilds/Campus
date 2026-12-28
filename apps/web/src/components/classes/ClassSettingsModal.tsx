@@ -1,5 +1,6 @@
 "use client";
 
+import { LogOut, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import type {
   AcademicCatalogPayload,
@@ -13,6 +14,8 @@ import {
   assignClassCr,
   deleteClassRoom,
   fetchClassJoinLogs,
+  leaveClassMembership,
+  promoteClassAdmin,
   removeClassMember,
   updateClassRoom,
 } from "../../lib/api";
@@ -21,16 +24,20 @@ import { resizeLogoToDataUrl } from "./ClassCreateModal";
 
 export function ClassSettingsModal({
   cls,
+  currentUserId,
   catalog,
   onClose,
   onUpdated,
   onDeleted,
+  onLeft,
 }: {
   readonly cls: ClassRoomDto;
+  readonly currentUserId?: string;
   readonly catalog?: AcademicCatalogPayload | null;
   readonly onClose: () => void;
   readonly onUpdated: () => Promise<void>;
   readonly onDeleted: () => Promise<void>;
+  readonly onLeft?: () => Promise<void>;
 }) {
   const canEditInfo =
     cls.isTeacherInClass ||
@@ -60,9 +67,28 @@ export function ClassSettingsModal({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<{ id: string; name: string } | null>(null);
   const [confirmDeleteClass, setConfirmDeleteClass] = useState(false);
+  const [confirmLeaveClass, setConfirmLeaveClass] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [transferToUserId, setTransferToUserId] = useState("");
   const [joinLogs, setJoinLogs] = useState<ClassJoinLogDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const teacherIds = new Set(cls.teachers.map((t) => t.id));
+  const otherAdmins = cls.teachers.filter((t) =>
+    currentUserId ? t.id !== currentUserId : !t.isOwner,
+  );
+  const defaultNextAdmin = otherAdmins[0] ?? null;
+  const transferableMembers = cls.classMembers.filter((m) => !teacherIds.has(m.id));
+  const isOwnerAdmin =
+    cls.isTeacherInClass &&
+    (currentUserId
+      ? cls.classTeacher?.id === currentUserId ||
+        cls.teachers.some((t) => t.id === currentUserId && t.isOwner)
+      : cls.teachers.length <= 1);
+  const isSoleAdmin = cls.isTeacherInClass && otherAdmins.length === 0;
+  const needsAdminChoice =
+    (isSoleAdmin && transferableMembers.length > 0) || (isOwnerAdmin && otherAdmins.length > 0);
 
   useEffect(() => {
     if (!isTeacher) return;
@@ -155,6 +181,46 @@ export function ClassSettingsModal({
       return;
     }
     await onDeleted();
+  }
+
+  async function handlePromoteAdmin(memberId: string, memberName: string) {
+    setError(null);
+    setNotice(null);
+    setBusyId(`admin-${memberId}`);
+    const res = await promoteClassAdmin(cls.id, memberId);
+    setBusyId(null);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setNotice(`${memberName} is now a class admin.`);
+    await onUpdated();
+  }
+
+  async function handleConfirmLeaveClass() {
+    if (isSoleAdmin && transferableMembers.length > 0 && !transferToUserId) {
+      setError("Choose another member to make admin before leaving, or delete this class.");
+      return;
+    }
+    const chosenNextAdminId =
+      transferToUserId || (isOwnerAdmin && defaultNextAdmin ? defaultNextAdmin.id : "");
+    setError(null);
+    setLeaving(true);
+    const res = await leaveClassMembership(
+      cls.id,
+      needsAdminChoice && chosenNextAdminId ? { transferToUserId: chosenNextAdminId } : undefined,
+    );
+    setLeaving(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setConfirmLeaveClass(false);
+    if (onLeft) {
+      await onLeft();
+    } else {
+      await onDeleted();
+    }
   }
 
   return (
@@ -402,7 +468,18 @@ export function ClassSettingsModal({
                     {m.isCr ? <span className="badge badge--ok">CR</span> : null}
                     <div className="muted text-[0.78rem]">{m.email}</div>
                   </div>
-                  <div className="row gap-1.5">
+                  <div className="row flex-wrap gap-1.5">
+                    {!teacherIds.has(m.id) && (
+                      <button
+                        type="button"
+                        className="btn btn--secondary inline-flex min-h-10 items-center gap-1.5"
+                        disabled={busyId !== null}
+                        onClick={() => void handlePromoteAdmin(m.id, m.name)}
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{busyId === `admin-${m.id}` ? "Updating…" : "Make Admin"}</span>
+                      </button>
+                    )}
                     {m.isCr ? (
                       <button
                         type="button"
@@ -476,6 +553,145 @@ export function ClassSettingsModal({
             </div>
           </div>
         )}
+
+        <div className="list-item stack gap-2.5 border-[var(--border)]">
+          {!confirmLeaveClass ? (
+            <div className="row flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <strong className="block text-[0.94rem]">Leave Class</strong>
+                <span className="muted text-[0.81rem]">
+                  Remove &ldquo;{cls.name}&rdquo; from your joined classes. Your account stays active.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn--danger inline-flex min-h-11 shrink-0 items-center gap-2 px-4"
+                disabled={saving || leaving}
+                onClick={() => {
+                  setError(null);
+                  setConfirmDeleteClass(false);
+                  setConfirmLeaveClass(true);
+                  if (!transferToUserId) {
+                    if (isOwnerAdmin && defaultNextAdmin) {
+                      setTransferToUserId(defaultNextAdmin.id);
+                    } else if (isSoleAdmin && transferableMembers.length === 1) {
+                      setTransferToUserId(transferableMembers[0]!.id);
+                    }
+                  }
+                }}
+              >
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Leave Class</span>
+              </button>
+            </div>
+          ) : (
+            <div
+              role="alertdialog"
+              aria-labelledby="sc-leave-class-title"
+              className="stack gap-2.5"
+            >
+              <strong id="sc-leave-class-title" className="text-[0.96rem]">
+                Leave &ldquo;{cls.name}&rdquo;?
+              </strong>
+              {needsAdminChoice ? (
+                <>
+                  <p className="muted m-0 text-[0.82rem]">
+                    {isOwnerAdmin && defaultNextAdmin
+                      ? `By default, ${defaultNextAdmin.displayName} (first joined) will become the next class admin. You can pick someone else below.`
+                      : "Choose another member to make admin before you leave, or delete this class."}
+                  </p>
+                  <label className="sc-field">
+                    <span className="sc-field__label">New class admin</span>
+                    <select
+                      className="select sc-input"
+                      value={transferToUserId}
+                      disabled={leaving}
+                      onChange={(e) => setTransferToUserId(e.target.value)}
+                    >
+                      {isSoleAdmin ? <option value="">Select a member…</option> : null}
+                      {otherAdmins.map((a, idx) => (
+                        <option key={a.id} value={a.id}>
+                          {a.displayName} ({a.email}){idx === 0 ? " — default" : ""}
+                        </option>
+                      ))}
+                      {transferableMembers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.email})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              ) : isSoleAdmin ? (
+                <p className="muted m-0 text-[0.82rem]">
+                  You&apos;re the only member left in this class. Delete it instead to remove it completely.
+                </p>
+              ) : (
+                <p className="muted m-0 text-[0.82rem]">
+                  You&apos;ll lose access to its messages, notes, and schedule until you rejoin.
+                </p>
+              )}
+              <div className="row flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn btn--secondary min-h-11 px-4"
+                  disabled={leaving}
+                  onClick={() => {
+                    setConfirmLeaveClass(false);
+                    setError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                {isSoleAdmin && transferableMembers.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost min-h-11 px-4 text-red-500"
+                    disabled={saving || leaving}
+                    onClick={() => {
+                      setConfirmLeaveClass(false);
+                      setConfirmDeleteClass(true);
+                    }}
+                  >
+                    Delete Class
+                  </button>
+                )}
+                {isSoleAdmin && transferableMembers.length === 0 ? (
+                  <button
+                    type="button"
+                    className="btn btn--danger min-h-11 px-4"
+                    disabled={saving}
+                    onClick={() => {
+                      setConfirmLeaveClass(false);
+                      setConfirmDeleteClass(true);
+                    }}
+                  >
+                    Delete Class
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn--danger inline-flex min-h-11 items-center gap-2 px-4"
+                    disabled={
+                      leaving ||
+                      (isSoleAdmin && transferableMembers.length > 0 && !transferToUserId)
+                    }
+                    onClick={() => void handleConfirmLeaveClass()}
+                  >
+                    {leaving ? <span className="sc-btn-spinner" aria-hidden="true" /> : null}
+                    <span>
+                      {leaving
+                        ? "Leaving…"
+                        : needsAdminChoice
+                          ? "Make Admin & Leave"
+                          : "Confirm Leave"}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

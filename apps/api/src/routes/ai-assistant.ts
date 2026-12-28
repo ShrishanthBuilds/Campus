@@ -32,6 +32,7 @@ const chatBodySchema = z.object({
     )
     .max(12)
     .optional(),
+  voiceMode: z.boolean().optional(),
 });
 
 export function createAiAssistantRouter(options: AiAssistantRouterOptions): Router {
@@ -67,6 +68,7 @@ export function createAiAssistantRouter(options: AiAssistantRouterOptions): Rout
             ...(body.mode ? { mode: body.mode } : {}),
             ...(body.classId ? { classId: body.classId } : {}),
             ...(body.history ? { history: body.history } : {}),
+            ...(body.voiceMode !== undefined ? { voiceMode: body.voiceMode } : {}),
           },
         );
 

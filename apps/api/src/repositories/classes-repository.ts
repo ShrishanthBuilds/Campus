@@ -24,6 +24,8 @@ export async function listClassesForPrincipal(prisma: PrismaClient, principal: A
           }
         : {
             OR: [
+              { teacherId: principal.userId },
+              { teachers: { some: { teacherId: principal.userId } } },
               { crId: principal.userId },
               { memberships: { some: { studentId: principal.userId } } },
             ],
