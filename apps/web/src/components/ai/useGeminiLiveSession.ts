@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AiAssistantActionOutcome, AiChatWarningLevel } from "@smartcampus/contracts";
-import { sendAiAssistantMessage } from "../../lib/api";
+import { sendAiAssistantMessage, synthesizeAiSpeech } from "../../lib/api";
 import {
   getSpeechRecognitionConstructor,
   getSpeechRecognitionErrorMessage,
@@ -130,6 +130,9 @@ export function useGeminiLiveSession(
   const freqDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const hasRealMicAnalyserRef = useRef(false);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
   const rafRef = useRef<number | null>(null);
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const speechKeepAliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -209,6 +212,31 @@ export function useGeminiLiveSession(
   }, []);
 
   const cancelSpeech = useCallback(() => {
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
+    const audioEl = audioElRef.current;
+    audioElRef.current = null;
+    if (audioEl) {
+      audioEl.onended = null;
+      audioEl.onerror = null;
+      try {
+        audioEl.pause();
+        audioEl.removeAttribute("src");
+        audioEl.load();
+      } catch {
+        // Ignore media element teardown errors
+      }
+    }
+    if (audioUrlRef.current) {
+      try {
+        URL.revokeObjectURL(audioUrlRef.current);
+      } catch {
+        // Ignore revoke errors
+      }
+      audioUrlRef.current = null;
+    }
     if (speechKeepAliveRef.current !== null) {
       clearInterval(speechKeepAliveRef.current);
       speechKeepAliveRef.current = null;
@@ -483,17 +511,9 @@ export function useGeminiLiveSession(
     [scheduleTimer, setLiveState],
   );
 
-  const speakReply = useCallback(
-    (rawReply: string, gen: number, reqId: number) => {
-      cancelSpeech();
-
-      if (!speakerEnabledRef.current || !isSpeechSynthesisSupported()) {
-        resumeAfterSpeech(gen, reqId);
-        return;
-      }
-
-      const spoken = toSpokenText(rawReply);
-      if (!spoken) {
+  const speakWithBrowserFallback = useCallback(
+    (spoken: string, gen: number, reqId: number) => {
+      if (!isSpeechSynthesisSupported()) {
         resumeAfterSpeech(gen, reqId);
         return;
       }
@@ -585,6 +605,95 @@ export function useGeminiLiveSession(
       }, safetyTimeoutMs);
     },
     [cancelSpeech, resumeAfterSpeech, scheduleTimer, setLiveState],
+  );
+
+  const speakReply = useCallback(
+    (rawReply: string, gen: number, reqId: number) => {
+      cancelSpeech();
+
+      if (!speakerEnabledRef.current) {
+        resumeAfterSpeech(gen, reqId);
+        return;
+      }
+
+      const spoken = toSpokenText(rawReply);
+      if (!spoken) {
+        resumeAfterSpeech(gen, reqId);
+        return;
+      }
+
+      // Prefer smooth, human-like Groq Orpheus neural voice (zero extra server RAM),
+      // falling back seamlessly to browser SpeechSynthesis if unavailable.
+      if (typeof Audio !== "undefined" && typeof URL?.createObjectURL === "function") {
+        const controller = new AbortController();
+        ttsAbortRef.current = controller;
+        setLiveState("speaking");
+
+        void synthesizeAiSpeech(spoken, { voice: "autumn", signal: controller.signal }).then(
+          (blob) => {
+            if (ttsAbortRef.current === controller) {
+              ttsAbortRef.current = null;
+            }
+            if (
+              controller.signal.aborted ||
+              !mountedRef.current ||
+              !activeRef.current ||
+              gen !== sessionGenRef.current ||
+              reqId !== requestSeqRef.current ||
+              !speakerEnabledRef.current
+            ) {
+              return;
+            }
+            if (!blob) {
+              speakWithBrowserFallback(spoken, gen, reqId);
+              return;
+            }
+
+            const url = URL.createObjectURL(blob);
+            const audio = new Audio(url);
+            audioUrlRef.current = url;
+            audioElRef.current = audio;
+
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              if (audioElRef.current === audio) {
+                audioElRef.current = null;
+              }
+              if (audioUrlRef.current === url) {
+                try {
+                  URL.revokeObjectURL(url);
+                } catch {
+                  // Ignore revoke errors
+                }
+                audioUrlRef.current = null;
+              }
+              resumeAfterSpeech(gen, reqId);
+            };
+
+            audio.onended = finish;
+            audio.onerror = () => {
+              if (settled) return;
+              settled = true;
+              cancelSpeech();
+              speakWithBrowserFallback(spoken, gen, reqId);
+            };
+
+            void audio.play().catch(() => {
+              if (settled) return;
+              settled = true;
+              cancelSpeech();
+              speakWithBrowserFallback(spoken, gen, reqId);
+            });
+          },
+        );
+        return;
+      }
+
+      speakWithBrowserFallback(spoken, gen, reqId);
+    },
+    [cancelSpeech, resumeAfterSpeech, setLiveState, speakWithBrowserFallback],
   );
 
   const processUtterance = useCallback(

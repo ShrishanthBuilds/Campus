@@ -706,6 +706,8 @@ export async function uploadAssignmentAttachment(
   return (await res.json()) as ApiResult<{ assignment: AssignmentDto }>;
 }
 
+export type GroqTtsVoice = "autumn" | "diana" | "hannah" | "austin" | "daniel" | "troy";
+
 export function sendAiAssistantMessage(
   body: AiAssistantChatRequest,
 ): Promise<ApiResult<AiAssistantChatResponse>> {
@@ -713,4 +715,36 @@ export function sendAiAssistantMessage(
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+/**
+ * Synthesizes smooth human-like speech via Groq Orpheus (zero extra server RAM).
+ * Returns `null` when Groq TTS is unavailable so callers fall back to browser speech.
+ */
+export async function synthesizeAiSpeech(
+  text: string,
+  options?: { readonly voice?: GroqTtsVoice; readonly signal?: AbortSignal },
+): Promise<Blob | null> {
+  const cleaned = text.trim().slice(0, 1000);
+  if (!cleaned) return null;
+  try {
+    const res = await fetch(`${apiBaseUrl()}/ai/assistant/tts`, {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      ...(options?.signal ? { signal: options.signal } : {}),
+      body: JSON.stringify({
+        text: cleaned,
+        ...(options?.voice ? { voice: options.voice } : {}),
+      }),
+    });
+    if (!res.ok || res.status === 204) return null;
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.startsWith("audio/")) return null;
+    const blob = await res.blob();
+    return blob.size > 0 ? blob : null;
+  } catch {
+    return null;
+  }
 }

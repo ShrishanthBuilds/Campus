@@ -10,9 +10,11 @@ import type {
 } from "./speech-utils";
 
 const sendAiAssistantMessageMock = vi.fn();
+const synthesizeAiSpeechMock = vi.fn();
 
 vi.mock("../../lib/api", () => ({
   sendAiAssistantMessage: (...args: unknown[]) => sendAiAssistantMessageMock(...args),
+  synthesizeAiSpeech: (...args: unknown[]) => synthesizeAiSpeechMock(...args),
 }));
 
 class MockSpeechRecognition implements SpeechRecognitionInstance {
@@ -203,6 +205,7 @@ describe("AiAssistantModal voice & Gemini Live flows", () => {
         warningMessage: null,
       },
     });
+    synthesizeAiSpeechMock.mockResolvedValue(null);
   });
 
   afterEach(() => {

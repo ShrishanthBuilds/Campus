@@ -657,4 +657,68 @@ describe("AI Assistant RBAC and Hidden 50/90/100 Quota Thresholds", () => {
       await new Promise<void>((resolve) => orphanServer.close(() => resolve()));
     }
   });
+
+  it("synthesizes Groq Orpheus audio on POST /ai/assistant/tts, falls back to 204 without key, and rejects invalid voice", async () => {
+    resetMemoryQuotaBucketsForTest();
+    const user: AuthPrincipal = {
+      userId: "tts-user-1",
+      role: "student",
+      collegeIds: ["col-1"],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+    const harness = await startTestApp(user, 20);
+    const prevKey = process.env["GROQ_API_KEY"];
+    const origFetch = globalThis.fetch;
+    try {
+      delete process.env["GROQ_API_KEY"];
+      const noKeyRes = await origFetch(`${harness.baseUrl}/ai/assistant/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Hello from CampusArc!" }),
+      });
+      assert.equal(noKeyRes.status, 204);
+
+      const badVoiceRes = await origFetch(`${harness.baseUrl}/ai/assistant/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Hello", voice: "invalid-voice" }),
+      });
+      assert.equal(badVoiceRes.status, 400);
+
+      process.env["GROQ_API_KEY"] = "test-groq-key-redacted";
+      let capturedUrl = "";
+      let capturedBody = "";
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("api.groq.com/openai/v1/audio/speech")) {
+          capturedUrl = url;
+          capturedBody = String(init?.body ?? "");
+          return new Response(new Uint8Array([82, 73, 70, 70]), {
+            status: 200,
+            headers: { "Content-Type": "audio/wav" },
+          });
+        }
+        return origFetch(input, init);
+      }) as typeof fetch;
+
+      const okRes = await origFetch(`${harness.baseUrl}/ai/assistant/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Good morning! Your next class starts soon.", voice: "diana" }),
+      });
+      assert.equal(okRes.status, 200);
+      assert.equal(okRes.headers.get("content-type"), "audio/wav");
+      assert.equal(capturedUrl, "https://api.groq.com/openai/v1/audio/speech");
+      assert.match(capturedBody, /canopylabs\/orpheus-v1-english/);
+      assert.match(capturedBody, /"voice":"diana"/);
+    } finally {
+      globalThis.fetch = origFetch;
+      if (prevKey === undefined) delete process.env["GROQ_API_KEY"];
+      else process.env["GROQ_API_KEY"] = prevKey;
+      await harness.close();
+    }
+  });
 });
