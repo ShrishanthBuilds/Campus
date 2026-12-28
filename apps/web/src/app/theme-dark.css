@@ -50,12 +50,14 @@ html[data-theme="dark"] .sc-fullpage-main {
   background: #141311 url("/images/dark-wallpaper.jpg") center / cover no-repeat;
 }
 
-html[data-theme="dark"] a {
-  color: #eae3d2;
-}
+@layer base {
+  html[data-theme="dark"] a {
+    color: #eae3d2;
+  }
 
-html[data-theme="dark"] a:hover {
-  color: #ffffff;
+  html[data-theme="dark"] a:hover {
+    color: #ffffff;
+  }
 }
 
 html[data-theme="dark"] h1,

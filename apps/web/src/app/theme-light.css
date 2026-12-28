@@ -50,12 +50,14 @@ html[data-theme="light"] .sc-fullpage-main {
   background: #281419 url("/images/light-wallpaper.jpg") center / cover no-repeat;
 }
 
-html[data-theme="light"] a {
-  color: #1a2d42;
-}
+@layer base {
+  html[data-theme="light"] a {
+    color: #1a2d42;
+  }
 
-html[data-theme="light"] a:hover {
-  color: #0f172a;
+  html[data-theme="light"] a:hover {
+    color: #0f172a;
+  }
 }
 
 html[data-theme="light"] h1,
