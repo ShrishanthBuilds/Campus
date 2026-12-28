@@ -264,6 +264,13 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
           if (!targetClassRecord) {
             throw new NotFoundError("Class not found");
           }
+          if (
+            targetClassRecord.branchId &&
+            body.branchId &&
+            body.branchId !== targetClassRecord.branchId
+          ) {
+            throw new ForbiddenError("Selected branch does not match the class's branch.");
+          }
           if (!resolvedBranchId && targetClassRecord.branchId) {
             resolvedBranchId = targetClassRecord.branchId;
           }
@@ -698,17 +705,27 @@ export function createEventsRouter(options: EventsRouterOptions): Router {
         const { params } = validated<{ params: z.infer<typeof idParamSchema> }>(req);
         const existing = await options.prisma.event.findUnique({
           where: { id: params.id },
-          select: EVENT_FULL_SELECT,
+          select: {
+            ...EVENT_FULL_SELECT,
+            branch: { select: { collegeId: true } },
+          },
         });
         if (!existing) {
           throw new NotFoundError("Event not found");
         }
         assertCanAccess(principal, "events.write", {
           branchId: existing.branchId,
+          collegeId: existing.branch.collegeId,
           subjectId: existing.subjectId ?? undefined,
           sectionId: existing.sectionId ?? undefined,
           ownerId: existing.createdById,
         });
+        if (principal.role === "cr") {
+          const crClassIds = await getCrClassIds(options.prisma, principal.userId);
+          if (!existing.classId || !crClassIds.includes(existing.classId)) {
+            throw new ForbiddenError("CR can only delete events or assignments for their own class.");
+          }
+        }
 
         await options.prisma.$transaction(async (tx) => {
           await tx.event.delete({ where: { id: params.id } });

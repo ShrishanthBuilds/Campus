@@ -17,7 +17,12 @@ export interface AiAssistantDraftAssignment {
 }
 
 export type AiAssistantActionKind =
-  "none" | "draft_assignment" | "create_assignment" | "create_event" | "permission_denied";
+  | "none"
+  | "draft_assignment"
+  | "create_assignment"
+  | "create_event"
+  | "create_class"
+  | "permission_denied";
 
 export interface AiAssistantActionOutcome {
   readonly kind: AiAssistantActionKind;
@@ -27,6 +32,8 @@ export interface AiAssistantActionOutcome {
   readonly createdAssignmentId?: string | null;
   readonly classId?: string | null;
   readonly className?: string | null;
+  readonly studentInviteCode?: string | null;
+  readonly teacherInviteCode?: string | null;
   readonly draftAssignment?: AiAssistantDraftAssignment | null;
 }
 

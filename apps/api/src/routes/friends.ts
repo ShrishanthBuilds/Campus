@@ -352,6 +352,26 @@ export function createFriendsRouter(options: FriendsRouterOptions): Router {
       const { body } = validated<{ body: z.infer<typeof createGroupSchema> }>(req);
 
       const uniqueMembers = [...new Set(body.memberIds.filter((id) => id !== principal.userId))];
+      if (uniqueMembers.length > 0) {
+        const acceptedFriendships = await options.prisma.friendship.findMany({
+          where: {
+            status: "accepted",
+            OR: [
+              { requesterId: principal.userId, addresseeId: { in: uniqueMembers } },
+              { addresseeId: principal.userId, requesterId: { in: uniqueMembers } },
+            ],
+          },
+          select: { requesterId: true, addresseeId: true },
+        });
+        const acceptedFriendIds = new Set(
+          acceptedFriendships.map((f) =>
+            f.requesterId === principal.userId ? f.addresseeId : f.requesterId,
+          ),
+        );
+        if (uniqueMembers.some((id) => !acceptedFriendIds.has(id))) {
+          throw new ForbiddenError("You can only add accepted friends to a study group.");
+        }
+      }
       const created = await options.prisma.$transaction(async (tx) => {
         const g = await tx.studentGroup.create({
           data: { name: body.name, creatorId: principal.userId },

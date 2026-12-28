@@ -18,6 +18,7 @@ function buildMockPrisma(
   principal: AuthPrincipal,
   createdEvents: unknown[],
   createdAssignments: unknown[],
+  createdClasses: unknown[],
 ) {
   const teacherRow = {
     id: "tea-1",
@@ -25,9 +26,17 @@ function buildMockPrisma(
     email: "rao@smartcampus.edu",
     publicCode: "TEA-1",
   };
-  return {
+  const mock = {
+    college: {
+      findFirst: async () => ({ id: "col-1" }),
+    },
     classRoom: {
       findUnique: async () => ({ id: CLASS_ID, crId: "cr-1" }),
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const rec = { id: `cls-${createdClasses.length + 1}`, ...data };
+        createdClasses.push(rec);
+        return rec;
+      },
       findMany: async () => [
         {
           id: CLASS_ID,
@@ -96,6 +105,7 @@ function buildMockPrisma(
     userClassAlias: { findMany: async () => [] },
     classTeacher: {
       findMany: async () => (principal.role === "teacher" ? [{ classId: CLASS_ID }] : []),
+      create: async ({ data }: { data: Record<string, unknown> }) => ({ id: "ct-1", ...data }),
     },
     classMembership: {
       findMany: async () => [{ classId: CLASS_ID }],
@@ -111,6 +121,10 @@ function buildMockPrisma(
       findFirst: async () => null,
       create: async () => ({ id: "aud-1" }),
     },
+  };
+  return {
+    ...mock,
+    $transaction: async <T>(fn: (tx: typeof mock) => Promise<T>) => fn(mock),
   } as unknown as PrismaClient & { classRoom: { findMany: () => Promise<unknown[]> } };
 }
 
@@ -121,7 +135,8 @@ async function startTestApp(
 ) {
   const createdEvents: unknown[] = [];
   const createdAssignments: unknown[] = [];
-  const prisma = buildMockPrisma(principal, createdEvents, createdAssignments);
+  const createdClasses: unknown[] = [];
+  const prisma = buildMockPrisma(principal, createdEvents, createdAssignments, createdClasses);
 
   // Align Prisma classRoom.findMany when getCrClassIds queries { where: { crId } }
   const origClassFindMany = prisma.classRoom.findMany;
@@ -165,6 +180,7 @@ async function startTestApp(
     baseUrl: `http://127.0.0.1:${port}`,
     createdEvents,
     createdAssignments,
+    createdClasses,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -409,6 +425,236 @@ describe("AI Assistant RBAC and Hidden 50/90/100 Quota Thresholds", () => {
       assert.equal(capturedPrompts.length, 3);
     } finally {
       await harness.close();
+    }
+  });
+
+  it("allows teachers to create a new class via AI and blocks students/CRs from creating classes", async () => {
+    resetMemoryQuotaBucketsForTest();
+    const teacher: AuthPrincipal = {
+      userId: "tea-create-1",
+      role: "teacher",
+      collegeIds: ["col-1"],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+    const student: AuthPrincipal = {
+      userId: "stu-create-1",
+      role: "student",
+      collegeIds: ["col-1"],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+
+    const tHarness = await startTestApp(teacher, 20);
+    try {
+      const res = await fetch(`${tHarness.baseUrl}/ai/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: 'Create a class called "Data Structures Sem 3"',
+        }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { ok: boolean; data: AiAssistantChatResponse };
+      assert.equal(body.ok, true);
+      assert.equal(body.data.action.kind, "create_class");
+      assert.equal(body.data.action.executed, true);
+      assert.equal(body.data.action.className, "Data Structures Sem 3");
+      assert.ok(body.data.action.studentInviteCode);
+      assert.ok(body.data.action.teacherInviteCode);
+      assert.equal(tHarness.createdClasses.length, 1);
+    } finally {
+      await tHarness.close();
+    }
+
+    const sHarness = await startTestApp(student, 20);
+    try {
+      const res = await fetch(`${sHarness.baseUrl}/ai/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: 'Create a class called "Unauthorized Class"',
+        }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { data: AiAssistantChatResponse };
+      assert.equal(body.data.action.kind, "permission_denied");
+      assert.equal(body.data.action.executed, false);
+      assert.equal(sHarness.createdClasses.length, 0);
+    } finally {
+      await sHarness.close();
+    }
+  });
+
+  it("filters pending-membership classes and spoofed classId from AI context and blocks cross-college class creation", async () => {
+    resetMemoryQuotaBucketsForTest();
+    const pendingClassId = "22222222-2222-4222-8222-222222222222";
+    const foreignClassId = "99999999-9999-4999-8999-999999999999";
+    const capturedUserPrompts: string[] = [];
+    const queriedFileClassIds: string[][] = [];
+
+    const student: AuthPrincipal = {
+      userId: "stu-pending",
+      role: "student",
+      collegeIds: ["col-1"],
+      branchIds: [BRANCH_ID],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+    const mockAiRouter = {
+      executeTaskCompletion: async (_task: string, input: { userPrompt: string }) => {
+        capturedUserPrompts.push(input.userPrompt);
+        return {
+          text: JSON.stringify({ reply: "Checked your classes.", action: { kind: "none" } }),
+        };
+      },
+    } as unknown as AiRouterService;
+
+    const prisma = buildMockPrisma(student, [], [], []);
+    const teacherRow = {
+      id: "tea-1",
+      name: "Prof. Rao",
+      email: "rao@smartcampus.edu",
+      publicCode: "TEA-1",
+    };
+    prisma.classRoom.findMany = (async () => [
+      {
+        id: pendingClassId,
+        name: "Secret Unapproved Class",
+        description: "Hidden",
+        logoUrl: null,
+        collegeId: "col-1",
+        college: { id: "col-1", name: "VVIT" },
+        branchId: BRANCH_ID,
+        branch: { id: BRANCH_ID, name: "AIML" },
+        semesterId: null,
+        teacherId: "tea-1",
+        teacher: teacherRow,
+        teachers: [{ role: "owner", teacher: teacherRow }],
+        crId: null,
+        cr: null,
+        inviteCode: "INV-SEC",
+        teacherInviteCode: "TINV-SEC",
+        whoCanSendMessages: "everyone",
+        whoCanEditInfo: "teachers_only",
+        whoCanPostResources: "everyone",
+        timetableJson: [],
+        timetableTimings: [],
+        timetableSourceName: null,
+        timetableUpdatedAt: null,
+        createdAt: new Date("2026-12-01T00:00:00Z"),
+        memberships: [
+          {
+            id: "mem-pending",
+            studentId: "stu-pending",
+            status: "pending",
+            joinedVia: "invite",
+            createdAt: new Date("2026-12-01T00:00:00Z"),
+            student: {
+              id: "stu-pending",
+              name: "Pending Student",
+              email: "pending@smartcampus.edu",
+              photoUrl: null,
+              isProfilePublic: false,
+            },
+          },
+        ],
+      },
+    ]) as typeof prisma.classRoom.findMany;
+    prisma.classMembership.findMany = (async () => []) as typeof prisma.classMembership.findMany;
+    prisma.file.findMany = (async (args?: { where?: { classId?: { in?: string[] } } }) => {
+      if (args?.where?.classId?.in) queriedFileClassIds.push(args.where.classId.in);
+      return [];
+    }) as typeof prisma.file.findMany;
+
+    const app = createApp({
+      serviceName: "api-ai-assistant-sec-test",
+      version: "0.1.0",
+      webOrigin: "http://localhost:3010",
+      sessionMiddleware: (req, _res, next) => {
+        const authReq = req as AuthenticatedRequest;
+        authReq.auth = { userId: student.userId, sessionId: "s-sec", authMethod: "bearer" };
+        authReq.principal = student;
+        next();
+      },
+      routers: [
+        createAiAssistantRouter({
+          prisma,
+          webOrigin: "http://localhost:3010",
+          hiddenDailyLimit: 20,
+          aiRouter: mockAiRouter,
+        }),
+      ],
+    });
+    const server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/ai/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "List my classes", classId: foreignClassId }),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(queriedFileClassIds.length, 0);
+      assert.doesNotMatch(capturedUserPrompts[0] ?? "", /Secret Unapproved Class/);
+      assert.doesNotMatch(capturedUserPrompts[0] ?? "", new RegExp(foreignClassId));
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    // Teacher with no collegeId and no accessible classes cannot fall back to another college
+    const orphanTeacher: AuthPrincipal = {
+      userId: "tea-orphan",
+      role: "teacher",
+      collegeIds: [],
+      branchIds: [],
+      semesterIds: [],
+      sectionIds: [],
+      subjectIds: [],
+    };
+    const orphanCreatedClasses: unknown[] = [];
+    const orphanPrisma = buildMockPrisma(orphanTeacher, [], [], orphanCreatedClasses);
+    orphanPrisma.classRoom.findMany = (async () => []) as typeof orphanPrisma.classRoom.findMany;
+    const orphanApp = createApp({
+      serviceName: "api-ai-assistant-orphan-test",
+      version: "0.1.0",
+      webOrigin: "http://localhost:3010",
+      sessionMiddleware: (req, _res, next) => {
+        const authReq = req as AuthenticatedRequest;
+        authReq.auth = { userId: orphanTeacher.userId, sessionId: "s-orp", authMethod: "bearer" };
+        authReq.principal = orphanTeacher;
+        next();
+      },
+      routers: [
+        createAiAssistantRouter({
+          prisma: orphanPrisma,
+          webOrigin: "http://localhost:3010",
+          hiddenDailyLimit: 20,
+        }),
+      ],
+    });
+    const orphanServer = orphanApp.listen(0, "127.0.0.1");
+    await once(orphanServer, "listening");
+    const { port: orphanPort } = orphanServer.address() as AddressInfo;
+    try {
+      const res = await fetch(`http://127.0.0.1:${orphanPort}/ai/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: 'Create a class called "Orphan Class"' }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { data: AiAssistantChatResponse };
+      assert.equal(body.data.action.kind, "permission_denied");
+      assert.equal(body.data.action.executed, false);
+      assert.equal(orphanCreatedClasses.length, 0);
+    } finally {
+      await new Promise<void>((resolve) => orphanServer.close(() => resolve()));
     }
   });
 });

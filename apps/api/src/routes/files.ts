@@ -163,7 +163,14 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
       maxPerDay: 50,
     });
 
-    const branchId = typeof bodyObj["branchId"] === "string" ? bodyObj["branchId"] : undefined;
+    const requestedBranchId = typeof bodyObj["branchId"] === "string" ? bodyObj["branchId"] : undefined;
+    const classBranchId = resolvedClassId
+      ? (classScope.classesById.get(resolvedClassId)?.branchId ?? undefined)
+      : undefined;
+    if (resolvedClassId && classBranchId && requestedBranchId && requestedBranchId !== classBranchId) {
+      throw new ForbiddenError("Selected branch does not match the class's branch.");
+    }
+    const branchId = classBranchId ?? requestedBranchId;
 
     const wantAsync =
       String(req.query?.["async"] ?? "") === "true" ||
@@ -201,12 +208,13 @@ export function createFilesRouter(options: FilesRouterOptions): Router {
     }
 
     const effectivePrincipal =
-      principal.role === "student" && resolvedClassId
+      resolvedClassId &&
+      classBranchId &&
+      !principal.branchIds.includes(classBranchId) &&
+      (principal.role === "student" || principal.role === "cr" || principal.role === "teacher")
         ? {
             ...principal,
-            branchIds: classScope.classesById.get(resolvedClassId)?.branchId
-              ? [classScope.classesById.get(resolvedClassId)!.branchId!]
-              : principal.branchIds,
+            branchIds: [classBranchId],
           }
         : principal;
 

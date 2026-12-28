@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   },
 };
 
-const LAST_UPDATED = "December 25, 2026";
+const LAST_UPDATED = "December 28, 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -164,16 +164,44 @@ export default function PrivacyPolicyPage() {
 
         <section className="stack" style={{ gap: "0.45rem" }} aria-labelledby="privacy-ai">
           <h2 id="privacy-ai" style={{ margin: 0, fontSize: "1.15rem" }}>
-            4. Optional AI &amp; OCR Processing
+            4. Optional AI, Live Voice &amp; OCR Processing
           </h2>
           <p style={{ margin: 0, lineHeight: 1.65 }}>
             CampusArc offers optional AI-assisted features such as timetable photo/document OCR
             parsing, note classification and subject detection, assignment drafting, and an
-            in-app study assistant. Document extraction runs through CampusArc&apos;s dedicated AI
-            processing service, and completions may be routed to administrator-configured AI
-            providers (such as Google Gemini, Groq, Anthropic, or OpenAI-compatible endpoints).
+            in-app assistant (including optional voice-to-text dictation and Live voice mode).
+            Document extraction runs through CampusArc&apos;s dedicated AI processing service, and
+            completions may be routed to administrator-configured AI providers (such as Google
+            Gemini, Groq, Anthropic, or OpenAI-compatible endpoints).
           </p>
-          <p style={{ margin: 0, lineHeight: 1.65 }}>
+          <ul style={{ margin: "0.25rem 0 0", paddingLeft: "1.25rem", lineHeight: 1.65 }}>
+            <li>
+              <strong>Strict account-scoped isolation:</strong> The in-app AI only reads data that
+              belongs to your signed-in account&apos;s authorized scope (your enrolled or managed
+              classes, class schedules, visible events, active assignments, and accepted note
+              titles). It is <strong>strictly forbidden</strong> from accessing other users&apos;
+              private data, private direct messages, passwords, session tokens, API keys, or
+              unjoined classes.
+            </li>
+            <li>
+              <strong>Role-restricted actions:</strong> Server-side permissions are enforced before
+              every AI action. Students have read-only study assistance and cannot create classes,
+              events, or assignments via AI; CRs can act only within their assigned class; only
+              verified teachers can create new classes via AI.
+            </li>
+            <li>
+              <strong>No cross-user leakage or training:</strong> Your AI conversation context is
+              used solely to answer your request within your own account. CampusArc does not share
+              one user&apos;s private prompt or workspace data with another user&apos;s AI session.
+            </li>
+            <li>
+              <strong>Voice-to-text &amp; Live audio:</strong> When you use the microphone button
+              or floating Live voice pod, speech recognition and voice playback run through your
+              browser&apos;s built-in Web Speech APIs. CampusArc does not record or store raw
+              microphone audio on its servers.
+            </li>
+          </ul>
+          <p style={{ margin: "0.35rem 0 0", lineHeight: 1.65 }}>
             Only the text, prompt, or uploaded document content required for the feature you invoke
             is processed. Please avoid submitting sensitive personal records (such as government
             IDs or financial details) into chat or uploaded files.

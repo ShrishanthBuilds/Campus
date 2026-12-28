@@ -274,11 +274,13 @@ describe("AiAssistantModal voice & Gemini Live flows", () => {
       expect(screen.getByText("LIVE")).toBeTruthy();
     });
 
+    expect(screen.getByRole("region", { name: /campusarc ai live pod/i })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: /mute microphone/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /mute ai voice/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /live captions/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /open chat window/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /end live session/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /end live voice call/i })).toBeTruthy();
   });
 
   it("handles unsupported SpeechRecognition in Live mode cleanly without crashing", async () => {

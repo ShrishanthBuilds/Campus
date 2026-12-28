@@ -2,6 +2,7 @@
 
 import { AudioLines, Mic, MicOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type {
   AiAssistantActionOutcome,
   AiAssistantDraftAssignment,
@@ -145,7 +146,14 @@ export function AiAssistantModal({
   const closeLiveMode = useCallback(() => {
     stopLiveSession();
     setLiveOpen(false);
-  }, [stopLiveSession]);
+    onOpenChange(true);
+  }, [onOpenChange, stopLiveSession]);
+
+  const expandFromLive = useCallback(() => {
+    stopLiveSession();
+    setLiveOpen(false);
+    onOpenChange(true);
+  }, [onOpenChange, stopLiveSession]);
 
   // Stop voice dictation & live conversation whenever modal closes or hits quota limit
   useEffect(() => {
@@ -162,6 +170,18 @@ export function AiAssistantModal({
       startLiveSession();
     }
   }, [open, startLive, blocked, stopVoiceInput, stopLiveSession, startLiveSession]);
+
+  // Allow Escape to close the floating Live pod back to the chat window
+  useEffect(() => {
+    if (!liveOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        expandFromLive();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [liveOpen, expandFromLive]);
 
   useEffect(() => {
     if (blocked) {
@@ -253,25 +273,10 @@ export function AiAssistantModal({
     }
   }
 
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          stopVoiceInput();
-          stopLiveSession();
-          setLiveOpen(false);
-        }
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent>
-        {liveOpen ? (
-          <>
-            <DialogTitle className="sr-only">SmartCampus AI Live Voice Conversation</DialogTitle>
-            <DialogDescription className="sr-only">
-              Continuous hands-free voice conversation with SmartCampus AI.
-            </DialogDescription>
+  const floatingLivePod =
+    open && liveOpen && typeof document !== "undefined"
+      ? createPortal(
+          <div className="sc-live-pod-float" role="region" aria-label="CampusArc AI Live Pod">
             <GeminiLiveOverlay
               state={live.state}
               muted={live.muted}
@@ -286,211 +291,232 @@ export function AiAssistantModal({
               onToggleSpeaker={live.toggleSpeaker}
               onToggleCaptions={live.toggleCaptions}
               onOrbTap={handleOrbTap}
+              onExpand={expandFromLive}
               onEnd={closeLiveMode}
             />
-          </>
-        ) : (
-          <>
-            <div className="row flex-wrap items-center justify-between gap-2">
-              <div className="row items-center gap-2">
-                <DialogTitle className="card__title m-0">SmartCampus AI</DialogTitle>
-                {mode === "assignment_builder" && (
-                  <span className="badge badge--ok text-[0.7rem]">Assignment Builder</span>
-                )}
-              </div>
-              <div className="row items-center gap-1.5">
-                <button
-                  type="button"
-                  className="sc-live-trigger-btn"
-                  aria-label="Start Live conversation"
-                  disabled={blocked}
-                  onClick={openLiveMode}
-                >
-                  <span className="sc-live-trigger-dot" aria-hidden="true" />
-                  <AudioLines className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Live</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--secondary !min-h-8 !px-2.5 !py-1 text-xs"
-                  onClick={() => onOpenChange(false)}
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-            <DialogDescription className="muted m-0 text-xs">
-              {mode === "assignment_builder"
-                ? "Describe the topic, difficulty, or due date. AI acts within your class permissions."
-                : "Chat freely, tap Live for Gemini-style voice conversation, or use the mic to dictate."}
-            </DialogDescription>
+          </div>,
+          document.body,
+        )
+      : null;
 
-            {/* Warning banner ONLY shown at 50%, 90%, or 100% blocked (limits hidden before 50%) */}
-            {warningLevel !== "none" && warningMessage && (
+  return (
+    <>
+      <Dialog
+        open={open && !liveOpen}
+        onOpenChange={(next) => {
+          if (!next) {
+            stopVoiceInput();
+            stopLiveSession();
+            setLiveOpen(false);
+          }
+          onOpenChange(next);
+        }}
+      >
+        <DialogContent>
+        <div className="row flex-wrap items-center justify-between gap-2">
+          <div className="row items-center gap-2">
+            <DialogTitle className="card__title m-0">SmartCampus AI</DialogTitle>
+            {mode === "assignment_builder" && (
+              <span className="badge badge--ok text-[0.7rem]">Assignment Builder</span>
+            )}
+          </div>
+          <div className="row items-center gap-1.5">
+            <button
+              type="button"
+              className="sc-live-trigger-btn"
+              aria-label={liveOpen ? "End Live conversation" : "Start Live conversation"}
+              aria-pressed={liveOpen}
+              disabled={blocked}
+              onClick={liveOpen ? closeLiveMode : openLiveMode}
+            >
+              <AudioLines className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{liveOpen ? "Live On" : "Live"}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn--secondary !min-h-8 !px-2.5 !py-1 text-xs"
+              onClick={() => onOpenChange(false)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+        <DialogDescription className="muted m-0 text-xs">
+          {mode === "assignment_builder"
+            ? "Describe the topic, difficulty, or due date. AI acts within your class permissions."
+            : "Chat freely, tap Live for the compact voice pod, or use the mic to dictate."}
+        </DialogDescription>
+
+        {/* Warning banner ONLY shown at 50%, 90%, or 100% blocked (limits hidden before 50%) */}
+        {warningLevel !== "none" && warningMessage && (
+          <div
+            role="status"
+            className={`rounded-lg border px-3 py-2 text-xs font-medium text-[var(--text)] ${
+              warningLevel === "100"
+                ? "border-rose-500/60 bg-rose-500/15"
+                : warningLevel === "90"
+                  ? "border-amber-500/60 bg-amber-500/15"
+                  : "border-sky-400/50 bg-sky-500/10"
+            }`}
+          >
+            {warningMessage}
+          </div>
+        )}
+
+        {error && <div className="sc-alert sc-alert--error">{error}</div>}
+
+        <div
+          ref={scrollRef}
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
+          aria-label="Conversation history"
+          className="stack gap-2.5 overflow-y-auto rounded-xl border border-[var(--border)] p-3"
+          style={{ minHeight: "240px", maxHeight: "50vh" }}
+        >
+          {turns.length === 0 ? (
+            <div className="muted py-6 text-center text-xs">
+              {mode === "assignment_builder"
+                ? 'Example: "Create a 5-question assignment on Binary Search Trees due Friday"'
+                : 'Examples: "Create a class called AI Lab", "Create an event Algorithm Workshop tomorrow at 2 PM", or "Summarize my upcoming assignments"'}
+            </div>
+          ) : (
+            turns.map((turn) => (
               <div
-                role="status"
-                className={`rounded-lg border px-3 py-2 text-xs font-medium text-[var(--text)] ${
-                  warningLevel === "100"
-                    ? "border-rose-500/60 bg-rose-500/15"
-                    : warningLevel === "90"
-                      ? "border-amber-500/60 bg-amber-500/15"
-                      : "border-sky-400/50 bg-sky-500/10"
+                key={turn.id}
+                className={`stack gap-1.5 rounded-xl px-3 py-2 text-sm ${
+                  turn.role === "user"
+                    ? "ml-3 sm:ml-6 bg-indigo-500/15 border border-indigo-400/30"
+                    : "mr-3 sm:mr-6 bg-[var(--surface-muted,rgba(15,23,42,0.45))] border border-[var(--border)]"
                 }`}
               >
-                {warningMessage}
-              </div>
-            )}
-
-            {error && <div className="sc-alert sc-alert--error">{error}</div>}
-
-            <div
-              ref={scrollRef}
-              className="stack gap-2.5 overflow-y-auto rounded-xl border border-[var(--border)] p-3"
-              style={{ minHeight: "240px", maxHeight: "50vh" }}
-            >
-              {turns.length === 0 ? (
-                <div className="muted py-6 text-center text-xs">
-                  {mode === "assignment_builder"
-                    ? 'Example: "Create a 5-question assignment on Binary Search Trees due Friday"'
-                    : 'Examples: "Create an event Algorithm Workshop in AIML Sem 3 tomorrow at 2 PM" or "Summarize my upcoming assignments"'}
+                <div className="text-xs font-bold opacity-80">
+                  {turn.role === "user" ? "You" : "SmartCampus AI"}
                 </div>
-              ) : (
-                turns.map((turn) => (
-                  <div
-                    key={turn.id}
-                    className={`stack gap-1.5 rounded-xl px-3 py-2 text-sm ${
-                      turn.role === "user"
-                        ? "ml-6 bg-indigo-500/15 border border-indigo-400/30"
-                        : "mr-6 bg-[var(--surface-muted,rgba(15,23,42,0.45))] border border-[var(--border)]"
-                    }`}
-                  >
-                    <div className="text-xs font-bold opacity-75">
-                      {turn.role === "user" ? "You" : "SmartCampus AI"}
-                    </div>
-                    <div className="whitespace-pre-wrap leading-relaxed">{turn.text}</div>
+                <div className="whitespace-pre-wrap break-words leading-relaxed">{turn.text}</div>
 
-                    {turn.action && turn.action.kind === "permission_denied" && (
-                      <div className="rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-xs">
-                        {turn.action.summary}
-                      </div>
+                {turn.action && turn.action.kind === "permission_denied" && (
+                  <div className="rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-xs">
+                    {turn.action.summary}
+                  </div>
+                )}
+
+                {turn.action && turn.action.executed && (
+                  <div className="rounded-lg border border-emerald-500/45 bg-emerald-500/10 px-2.5 py-1.5 text-xs">
+                    {turn.action.summary}
+                  </div>
+                )}
+
+                {turn.action?.draftAssignment && (
+                  <div className="stack gap-1.5 rounded-lg border border-teal-400/40 bg-teal-500/10 p-2.5 text-xs">
+                    <strong>Draft: {turn.action.draftAssignment.title}</strong>
+                    {turn.action.draftAssignment.subjectLabel && (
+                      <span className="muted">
+                        Subject: {turn.action.draftAssignment.subjectLabel}
+                      </span>
                     )}
-
-                    {turn.action && turn.action.executed && (
-                      <div className="rounded-lg border border-emerald-500/45 bg-emerald-500/10 px-2.5 py-1.5 text-xs">
-                        {turn.action.summary}
-                      </div>
-                    )}
-
-                    {turn.action?.draftAssignment && (
-                      <div className="stack gap-1.5 rounded-lg border border-teal-400/40 bg-teal-500/10 p-2.5 text-xs">
-                        <strong>Draft: {turn.action.draftAssignment.title}</strong>
-                        {turn.action.draftAssignment.subjectLabel && (
-                          <span className="muted">
-                            Subject: {turn.action.draftAssignment.subjectLabel}
-                          </span>
-                        )}
-                        <span className="muted">
-                          Due: {new Date(turn.action.draftAssignment.dueAt).toLocaleString()}
-                        </span>
-                        <p className="m-0 line-clamp-3">{turn.action.draftAssignment.description}</p>
-                        {pendingApplyHandler && (
-                          <div className="row pt-1">
-                            <button
-                              type="button"
-                              className="btn sc-btn-primary !min-h-7 !px-2.5 !py-1 text-xs"
-                              onClick={() => {
-                                const draft = turn.action!.draftAssignment!;
-                                pendingApplyHandler?.(draft);
-                                onOpenChange(false);
-                              }}
-                            >
-                              Use in Give Assignment
-                            </button>
-                          </div>
-                        )}
+                    <span className="muted">
+                      Due: {new Date(turn.action.draftAssignment.dueAt).toLocaleString()}
+                    </span>
+                    <p className="m-0 line-clamp-3">{turn.action.draftAssignment.description}</p>
+                    {pendingApplyHandler && (
+                      <div className="row pt-1">
+                        <button
+                          type="button"
+                          className="btn sc-btn-primary !min-h-7 !px-2.5 !py-1 text-xs"
+                          onClick={() => {
+                            const draft = turn.action!.draftAssignment!;
+                            pendingApplyHandler?.(draft);
+                            onOpenChange(false);
+                          }}
+                        >
+                          Use in Give Assignment
+                        </button>
                       </div>
                     )}
                   </div>
-                ))
-              )}
-              {busy && (
-                <div className="muted row items-center gap-2 text-xs">
-                  <span className="sc-btn-spinner" aria-hidden="true" />
-                  Analyzing…
-                </div>
-              )}
-            </div>
-
-            {voiceInput.listening && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="muted row items-center gap-2 px-1 text-xs"
-              >
-                <span className="sc-live-trigger-dot" aria-hidden="true" />
-                <span>
-                  Listening{voiceInput.interimTranscript ? `: “${voiceInput.interimTranscript}”` : "…"}
-                </span>
-              </div>
-            )}
-
-            <form className="row items-center gap-2" onSubmit={(e) => void handleSend(e)}>
-              <input
-                type="text"
-                className="input sc-input flex-1 min-w-0"
-                aria-label="Message SmartCampus AI"
-                placeholder={
-                  blocked
-                    ? "AI limit reached (100%) — chat paused"
-                    : voiceInput.listening
-                      ? "Listening — speak now…"
-                      : mode === "assignment_builder"
-                        ? "Ask AI to draft or refine your assignment..."
-                        : "Ask SmartCampus AI anything..."
-                }
-                disabled={busy || blocked}
-                value={input}
-                onChange={(e) => {
-                  const nextVal = e.target.value;
-                  setInput(nextVal);
-                  if (!voiceInput.listening) {
-                    baseDraftRef.current = nextVal;
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="sc-mic-btn shrink-0"
-                data-listening={voiceInput.listening ? "true" : "false"}
-                aria-pressed={voiceInput.listening}
-                aria-label={voiceInput.listening ? "Stop voice input" : "Start voice input"}
-                title={
-                  voiceInput.supported
-                    ? voiceInput.listening
-                      ? "Stop voice input"
-                      : "Voice-to-text input"
-                    : "Voice input is not supported in this browser"
-                }
-                disabled={busy || blocked}
-                onClick={handleToggleVoiceInput}
-              >
-                {voiceInput.listening ? (
-                  <MicOff className="h-4 w-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Mic className="h-4 w-4 shrink-0" aria-hidden="true" />
                 )}
-              </button>
-              <button
-                type="submit"
-                className="btn sc-btn-primary shrink-0"
-                disabled={busy || blocked || !input.trim()}
-              >
-                {busy ? "Analyzing…" : "Send"}
-              </button>
-            </form>
-          </>
+              </div>
+            ))
+          )}
+          {busy && (
+            <div className="muted row items-center gap-2 text-xs">
+              <span className="sc-btn-spinner" aria-hidden="true" />
+              Analyzing…
+            </div>
+          )}
+        </div>
+
+        {voiceInput.listening && !liveOpen && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="muted row items-center gap-2 px-1 text-xs"
+          >
+            <span className="sc-live-trigger-dot" aria-hidden="true" />
+            <span>
+              Listening{voiceInput.interimTranscript ? `: “${voiceInput.interimTranscript}”` : "…"}
+            </span>
+          </div>
         )}
+
+        <form className="row items-center gap-2" onSubmit={(e) => void handleSend(e)}>
+          <input
+            type="text"
+            className="input sc-input flex-1 min-w-0"
+            aria-label="Message SmartCampus AI"
+            placeholder={
+              blocked
+                ? "AI limit reached (100%) — chat paused"
+                : voiceInput.listening
+                  ? "Listening — speak now…"
+                  : mode === "assignment_builder"
+                    ? "Ask AI to draft or refine your assignment..."
+                    : "Ask SmartCampus AI anything..."
+            }
+            disabled={busy || blocked}
+            value={input}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setInput(nextVal);
+              if (!voiceInput.listening) {
+                baseDraftRef.current = nextVal;
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="sc-mic-btn shrink-0"
+            data-listening={voiceInput.listening ? "true" : "false"}
+            aria-pressed={voiceInput.listening}
+            aria-label={voiceInput.listening ? "Stop voice input" : "Start voice input"}
+            title={
+              voiceInput.supported
+                ? voiceInput.listening
+                  ? "Stop voice input"
+                  : "Voice-to-text input"
+                : "Voice input is not supported in this browser"
+            }
+            disabled={busy || blocked}
+            onClick={handleToggleVoiceInput}
+          >
+            {voiceInput.listening ? (
+              <MicOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Mic className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="submit"
+            className="btn sc-btn-primary shrink-0"
+            disabled={busy || blocked || !input.trim()}
+          >
+            {busy ? "Analyzing…" : "Send"}
+          </button>
+        </form>
       </DialogContent>
-    </Dialog>
+      </Dialog>
+      {floatingLivePod}
+    </>
   );
 }

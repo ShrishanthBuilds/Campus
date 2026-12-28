@@ -283,6 +283,9 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
             where: { id: body.classId },
           });
           if (!cls) throw new NotFoundError("Class not found");
+          if (cls.branchId && body.branchId && body.branchId !== cls.branchId) {
+            throw new ForbiddenError("Selected branch does not match the class's branch.");
+          }
           resolvedBranchId = resolvedBranchId ?? cls.branchId ?? undefined;
           resolvedSemesterId = resolvedSemesterId ?? cls.semesterId ?? undefined;
 
@@ -319,6 +322,24 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           !principal.branchIds.includes(resolvedBranchId)
         ) {
           throw new ForbiddenError("Teacher is not authorized for this branch.");
+        }
+        if (body.sectionId) {
+          const section = await options.prisma.section.findUnique({
+            where: { id: body.sectionId },
+            select: { branchId: true },
+          });
+          if (!section || section.branchId !== resolvedBranchId) {
+            throw new BadRequestError("Section does not belong to the selected branch.");
+          }
+        }
+        if (body.subjectId) {
+          const subject = await options.prisma.subject.findUnique({
+            where: { id: body.subjectId },
+            select: { branchId: true },
+          });
+          if (!subject || subject.branchId !== resolvedBranchId) {
+            throw new BadRequestError("Subject does not belong to the selected branch.");
+          }
         }
 
         const created = await options.prisma.assignment.create({
@@ -565,8 +586,9 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         } else if (!visible && principal.role === "teacher") {
           const teacherClasses = await getTeacherClassIds(options.prisma, principal.userId);
           visible =
-            (assignment.classId !== null && teacherClasses.includes(assignment.classId)) ||
-            principal.branchIds.includes(assignment.branchId);
+            assignment.classId !== null
+              ? teacherClasses.includes(assignment.classId)
+              : principal.branchIds.includes(assignment.branchId);
         }
         if (!visible) {
           throw new NotFoundError("Assignment attachment not found.");
@@ -685,6 +707,23 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           throw new ForbiddenError("You are not authorized to submit this assignment.");
         }
 
+        if (body.fileId) {
+          const file = await options.prisma.file.findUnique({
+            where: { id: body.fileId },
+            select: { id: true, status: true, uploadedById: true, classId: true },
+          });
+          const canUseFile =
+            file !== null &&
+            (file.uploadedById === principal.userId ||
+              (file.status === "accepted" &&
+                file.classId !== null &&
+                assignment.classId !== null &&
+                file.classId === assignment.classId));
+          if (!canUseFile) {
+            throw new ForbiddenError("You are not authorized to attach this file.");
+          }
+        }
+
         const now = nowFn();
         const isLate = now.getTime() > assignment.dueAt.getTime();
         const submission = await options.prisma.assignmentSubmission.upsert({
@@ -735,11 +774,11 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
           principal.role === "admin" ||
           assignment.createdById === principal.userId ||
           (principal.role === "teacher" &&
-            (principal.branchIds.includes(assignment.branchId) ||
-              (assignment.classId !== null &&
-                (await getTeacherClassIds(options.prisma, principal.userId)).includes(
+            (assignment.classId !== null
+              ? (await getTeacherClassIds(options.prisma, principal.userId)).includes(
                   assignment.classId,
-                )))) ||
+                )
+              : principal.branchIds.includes(assignment.branchId))) ||
           (principal.role === "cr" &&
             assignment.classId !== null &&
             (await getCrClassIds(options.prisma, principal.userId)).includes(assignment.classId));
@@ -786,11 +825,11 @@ export function createAssignmentsRouter(options: AssignmentsRouterOptions): Rout
         const canGrade =
           principal.role === "admin" ||
           assignment.createdById === principal.userId ||
-          principal.branchIds.includes(assignment.branchId) ||
-          (assignment.classId !== null &&
-            (await getTeacherClassIds(options.prisma, principal.userId)).includes(
-              assignment.classId,
-            ));
+          (assignment.classId !== null
+            ? (await getTeacherClassIds(options.prisma, principal.userId)).includes(
+                assignment.classId,
+              )
+            : principal.branchIds.includes(assignment.branchId));
         if (!canGrade) {
           throw new ForbiddenError("Not authorized to grade submissions for this assignment.");
         }

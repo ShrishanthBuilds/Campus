@@ -3578,3 +3578,321 @@ html[data-perf="low"] .sc-live-orb-ring {
     transition: opacity 120ms ease !important;
   }
 }
+
+
+.sc-live-trigger-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.78);
+  will-change: transform, opacity;
+  animation: scLiveDotPulse 1.6s ease-in-out infinite;
+}
+
+html[data-theme="light"] .sc-live-trigger-dot {
+  background: #0284c7;
+  box-shadow: 0 0 6px rgba(2, 132, 199, 0.48);
+}
+
+.sc-danger-ghost {
+  color: #fda4af;
+}
+
+html[data-theme="light"] .sc-danger-ghost {
+  color: #b91c1c;
+}
+
+/* ==========================================================================
+   Compact Circular Gemini-Style Live Pod (docked below chat interface)
+   ========================================================================== */
+.sc-live-pod-float {
+  position: fixed;
+  left: 50%;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  transform: translate3d(-50%, 0, 0);
+  width: min(560px, calc(100vw - 1.5rem));
+  z-index: 10020;
+  pointer-events: auto;
+}
+
+@media (max-width: 768px) {
+  .sc-live-pod-float {
+    bottom: calc(5.2rem + env(safe-area-inset-bottom));
+    width: calc(100vw - 1rem);
+  }
+}
+
+.sc-live-pod {
+  --sc-live-level: 0;
+  border-radius: 24px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(24, 30, 52, 0.92));
+  color: #f8fafc;
+  padding: 0.5rem 0.65rem;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  animation: scLiveFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-theme="light"] .sc-live-pod {
+  background: linear-gradient(135deg, rgba(255, 253, 249, 0.97), rgba(241, 245, 255, 0.95));
+  color: #1a2d42;
+  border-color: rgba(99, 102, 241, 0.28);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14), inset 0 1px 0 #ffffff;
+}
+
+.sc-live-pod__error {
+  color: #fda4af;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+html[data-theme="light"] .sc-live-pod__error {
+  color: #be123c;
+}
+
+.sc-live-pod__row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.sc-live-pod__orb {
+  position: relative;
+  width: 2.85rem;
+  height: 2.85rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 30%, #38bdf8, #6366f1 55%, #ec4899 100%);
+  transform: scale(calc(1 + var(--sc-live-level, 0) * 0.14));
+  transition: transform 120ms linear;
+}
+
+.sc-live-pod__orb:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 3px;
+}
+
+html[data-theme="light"] .sc-live-pod__orb:focus-visible {
+  outline-color: #0284c7;
+}
+
+.sc-live-pod__orb:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.sc-live-pod__orb[data-state="thinking"] {
+  background: conic-gradient(from 0deg, #6366f1, #a855f7, #ec4899, #38bdf8, #6366f1);
+  animation: scLiveOrbSpin 2.6s linear infinite;
+}
+
+.sc-live-pod__orb[data-state="paused"],
+.sc-live-pod__orb[data-state="idle"] {
+  background: radial-gradient(circle at 30% 30%, #64748b, #334155 75%);
+}
+
+.sc-live-pod__orb[data-state="error"],
+.sc-live-pod__orb[data-state="unsupported"] {
+  background: radial-gradient(circle at 30% 30%, #fb7185, #be123c 80%);
+}
+
+.sc-live-pod__orb-glow {
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.36), transparent 70%);
+  opacity: calc(0.35 + var(--sc-live-level, 0) * 0.65);
+  pointer-events: none;
+}
+
+.sc-live-pod__orb-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.42);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.sc-live-pod__orb[data-state="listening"] .sc-live-pod__orb-ring,
+.sc-live-pod__orb[data-state="speaking"] .sc-live-pod__orb-ring {
+  animation: scLiveRingPulse 1.8s ease-out infinite;
+}
+
+.sc-live-pod__orb-core {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.28);
+}
+
+.sc-live-pod__meta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.sc-live-pill--compact {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+}
+
+.sc-live-pod__wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  margin-left: 0.15rem;
+}
+
+.sc-live-pod__bar {
+  width: 2.5px;
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #38bdf8, #a78bfa);
+  transform-origin: center;
+  transition: transform 90ms linear;
+}
+
+.sc-live-pod__caption {
+  margin-top: 0.1rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-live-pod__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.sc-live-pod__btn {
+  width: 2.5rem;
+  height: 2.5rem;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms ease, opacity 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+@media (hover: hover) {
+  .sc-live-pod__btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.36);
+  }
+}
+
+.sc-live-pod__btn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+html[data-theme="light"] .sc-live-pod__btn {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #1a2d42;
+}
+
+@media (hover: hover) {
+  html[data-theme="light"] .sc-live-pod__btn:hover {
+    background: rgba(15, 23, 42, 0.1);
+    border-color: rgba(15, 23, 42, 0.28);
+  }
+}
+
+html[data-theme="light"] .sc-live-pod__btn:focus-visible {
+  outline-color: #0284c7;
+}
+
+.sc-live-pod__btn[data-active="true"] {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
+}
+
+html[data-theme="light"] .sc-live-pod__btn[data-active="true"] {
+  border-color: rgba(2, 132, 199, 0.5);
+  background: rgba(14, 165, 233, 0.14);
+  color: #0369a1;
+}
+
+.sc-live-pod__btn--end {
+  background: #e11d48;
+  border-color: #fb7185;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .sc-live-pod__btn--end {
+  background: #e11d48;
+  border-color: #be123c;
+  color: #ffffff;
+}
+
+@media (max-width: 480px) {
+  .sc-live-pod {
+    border-radius: 22px;
+    padding: 0.55rem;
+  }
+  .sc-live-pod__row {
+    flex-wrap: wrap;
+    row-gap: 0.45rem;
+  }
+  .sc-live-pod__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+html[data-perf="low"] .sc-live-pod {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none;
+}
+
+html[data-perf="low"] .sc-live-pod__orb,
+html[data-perf="low"] .sc-live-pod__orb-ring,
+html[data-perf="low"] .sc-live-trigger-dot {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-live-pod,
+  .sc-live-pod__orb,
+  .sc-live-pod__orb-ring,
+  .sc-live-pod__bar,
+  .sc-live-pod__btn,
+  .sc-live-trigger-dot {
+    animation: none !important;
+    transition: none !important;
+  }
+}

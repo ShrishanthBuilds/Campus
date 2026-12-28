@@ -22,7 +22,7 @@ import {
   resolveNotesClassScope,
   type NotesClassScopeContext,
 } from "../lib/notes-scope.js";
-import { getCrClassIds } from "../lib/class-scope.js";
+import { getCrClassIds, getTeacherClassIds } from "../lib/class-scope.js";
 import { createHash } from "node:crypto";
 import { validate, validated } from "../lib/validation.js";
 import { toFileRecordDto } from "../services/ingestion.js";
@@ -321,14 +321,24 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
           { status: "accepted" },
           ...(principal.role !== "admin" && classScope.allowedClassIds.size > 0
             ? [{ classId: { in: [...classScope.allowedClassIds] } }]
-            : [
-                scopeWhere<Prisma.FileWhereInput>(scope, {
-                  owner: "uploadedById",
-                  branch: "branchId",
-                  subject: "subjectId",
-                  nullable: ["subject"],
-                }),
-              ]),
+            : principal.role !== "admin"
+              ? [
+                  { classId: null },
+                  scopeWhere<Prisma.FileWhereInput>(scope, {
+                    owner: "uploadedById",
+                    branch: "branchId",
+                    subject: "subjectId",
+                    nullable: ["subject"],
+                  }),
+                ]
+              : [
+                  scopeWhere<Prisma.FileWhereInput>(scope, {
+                    owner: "uploadedById",
+                    branch: "branchId",
+                    subject: "subjectId",
+                    nullable: ["subject"],
+                  }),
+                ]),
         ],
       };
 
@@ -407,6 +417,7 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
       const versions = await options.prisma.file.findMany({
         where: {
           status: "accepted",
+          classId: file.classId,
           branchId: file.branchId,
           subjectId: file.subjectId,
           category: file.category,
@@ -452,6 +463,11 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
         const crClassIds = await getCrClassIds(options.prisma, principal.userId);
         if (!file.classId || !crClassIds.includes(file.classId)) {
           throw new ForbiddenError("CR can only modify notes belonging to their own class.");
+        }
+      } else if (principal.role === "teacher" && file.classId !== null) {
+        const teacherClassIds = await getTeacherClassIds(options.prisma, principal.userId);
+        if (file.uploadedById !== principal.userId && !teacherClassIds.includes(file.classId)) {
+          throw new ForbiddenError("Teacher can only modify notes belonging to classes they teach.");
         }
       }
 
@@ -580,7 +596,9 @@ export function createLibraryRouter(options: LibraryRouterOptions): Router {
       } else if (principal.role === "teacher") {
         const canDelete =
           file.uploadedById === principal.userId ||
-          (file.branchId !== null && principal.branchIds.includes(file.branchId));
+          (file.classId !== null
+            ? (await getTeacherClassIds(options.prisma, principal.userId)).includes(file.classId)
+            : file.branchId !== null && principal.branchIds.includes(file.branchId));
         if (!canDelete) {
           throw new ForbiddenError("Not authorized to delete this resource.");
         }

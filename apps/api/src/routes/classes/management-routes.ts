@@ -166,21 +166,6 @@ export function registerClassManagementRoutes(router: Router, ctx: ClassesRouteC
           },
         });
 
-        if (body.branchId) {
-          await tx.teacherApproval.upsert({
-            where: {
-              teacherId_branchId: { teacherId: principal.userId, branchId: body.branchId },
-            },
-            update: { status: "approved", decidedAt: new Date() },
-            create: {
-              teacherId: principal.userId,
-              branchId: body.branchId,
-              status: "approved",
-              decidedAt: new Date(),
-            },
-          });
-        }
-
         return cls;
       });
 

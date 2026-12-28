@@ -53,7 +53,10 @@ describe("CampusArc public legal pages and links", () => {
     expect(screen.getAllByText(/scrypt/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/PostgreSQL/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/smartcampus_session/i)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: /Optional AI & OCR Processing/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Optional AI.*OCR Processing/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Strict account-scoped isolation/i)).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { level: 2, name: /Data Retention & Deletion Instructions/i }),
     ).toBeInTheDocument();

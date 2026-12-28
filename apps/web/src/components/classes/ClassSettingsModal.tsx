@@ -231,8 +231,8 @@ export function ClassSettingsModal({
       }}
     >
       <DialogContent className="max-w-[680px] max-h-[90vh]">
-        <div className="row items-center justify-between">
-          <div>
+        <div className="row flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
             <DialogTitle className="card__title m-0">
               Class Info, Permissions &amp; Members
             </DialogTitle>
@@ -240,7 +240,7 @@ export function ClassSettingsModal({
               Manage {cls.name} details, roles, permissions, and join history.
             </DialogDescription>
           </div>
-          <button type="button" className="btn btn--secondary" onClick={onClose}>
+          <button type="button" className="btn btn--secondary shrink-0" onClick={onClose}>
             Close
           </button>
         </div>
@@ -250,7 +250,7 @@ export function ClassSettingsModal({
 
         {canEditInfo && (
           <form className="stack" onSubmit={(e) => void handleSaveSettings(e)}>
-            <div className="row items-center gap-3">
+            <div className="row flex-wrap items-center gap-3">
               {/^(\/(?!\/)|https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(
                 logoUrl.trim(),
               ) ? (
@@ -266,13 +266,13 @@ export function ClassSettingsModal({
                   {name.slice(0, 2).toUpperCase()}
                 </div>
               )}
-              <div className="row gap-2">
-                <label className="btn btn--secondary cursor-pointer">
+              <div className="row flex-wrap gap-2">
+                <label className="btn btn--secondary cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)]">
                   Change Logo
                   <input
                     type="file"
                     accept="image/*"
-                    className="hidden"
+                    className="sr-only"
                     onChange={(e) => void handleLogoChange(e)}
                   />
                 </label>
@@ -385,7 +385,7 @@ export function ClassSettingsModal({
               </div>
             )}
 
-            <div className="row items-center justify-between">
+            <div className="row flex-wrap items-center justify-between gap-2">
               {isTeacher ? (
                 <button
                   type="button"
@@ -406,7 +406,11 @@ export function ClassSettingsModal({
         )}
 
         {confirmDeleteClass && (
-          <div className="list-item stack border-red-500/50">
+          <div
+            role="alertdialog"
+            aria-label={`Delete ${cls.name} permanently`}
+            className="list-item stack border-red-500/50"
+          >
             <strong>Delete &ldquo;{cls.name}&rdquo; permanently?</strong>
             <p className="muted m-0 text-[0.82rem]">
               This deletes the class group, invite codes, chat messages, and memberships.
@@ -435,19 +439,21 @@ export function ClassSettingsModal({
         <div className="stack gap-2">
           <strong>Teachers ({cls.teachers.length})</strong>
           {cls.teachers.map((t) => (
-            <div key={t.id} className="list-item row items-center justify-between">
-              <div>
+            <div key={t.id} className="list-item row flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
                 <strong>{t.displayName}</strong>
-                <div className="muted text-[0.78rem]">{t.email}</div>
+                <div className="muted break-all text-[0.78rem]">{t.email}</div>
               </div>
-              <span className="badge badge--ok">{t.isOwner ? "Creator" : "Co-Teacher"}</span>
+              <span className="badge badge--ok shrink-0">
+                {t.isOwner ? "Creator" : "Co-Teacher"}
+              </span>
             </div>
           ))}
         </div>
 
         {isTeacher && (
           <div className="stack gap-2">
-            <div className="row items-center justify-between">
+            <div className="row flex-wrap items-center justify-between gap-2">
               <strong>Students in Class ({cls.classMembers.length})</strong>
               <span className="muted text-[0.78rem]">
                 Only a teacher can appoint an enrolled student as CR
@@ -463,10 +469,10 @@ export function ClassSettingsModal({
                   key={m.id}
                   className="list-item row flex-wrap items-center justify-between gap-2"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <strong>{m.name}</strong>{" "}
                     {m.isCr ? <span className="badge badge--ok">CR</span> : null}
-                    <div className="muted text-[0.78rem]">{m.email}</div>
+                    <div className="muted break-all text-[0.78rem]">{m.email}</div>
                   </div>
                   <div className="row flex-wrap gap-1.5">
                     {!teacherIds.has(m.id) && (
@@ -529,7 +535,11 @@ export function ClassSettingsModal({
         )}
 
         {confirmRemove && (
-          <div className="list-item stack border-red-500/45">
+          <div
+            role="alertdialog"
+            aria-label={`Remove ${confirmRemove.name} from class`}
+            className="list-item stack border-red-500/45"
+          >
             <strong>Remove {confirmRemove.name} from this class?</strong>
             <p className="muted m-0 text-[0.82rem]">
               Only their membership in &ldquo;{cls.name}&rdquo; will be removed. Their user account
@@ -646,7 +656,7 @@ export function ClassSettingsModal({
                 {isSoleAdmin && transferableMembers.length > 0 && (
                   <button
                     type="button"
-                    className="btn btn--ghost min-h-11 px-4 text-red-500"
+                    className="btn btn--ghost sc-danger-ghost min-h-11 px-4"
                     disabled={saving || leaving}
                     onClick={() => {
                       setConfirmLeaveClass(false);

@@ -143,7 +143,15 @@ def _validate_runtime_base_url(base_url: str | None) -> None:
         return
 
     try:
-        infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+        port = parsed.port or 443
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="runtime_provider.base_url port is invalid",
+        ) from exc
+
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError:
         return
     for info in infos:

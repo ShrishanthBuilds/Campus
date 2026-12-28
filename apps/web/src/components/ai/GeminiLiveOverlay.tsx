@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import {
   AlertCircle,
   Captions,
   CaptionsOff,
+  Maximize2,
   Mic,
   MicOff,
   PhoneOff,
   Sparkles,
   Volume2,
   VolumeX,
-  X,
 } from "lucide-react";
 import type { LiveSessionState } from "./useGeminiLiveSession";
 
@@ -29,6 +29,7 @@ export interface GeminiLiveOverlayProps {
   readonly onToggleSpeaker: () => void;
   readonly onToggleCaptions: () => void;
   readonly onOrbTap: () => void;
+  readonly onExpand?: () => void;
   readonly onEnd: () => void;
 }
 
@@ -43,17 +44,6 @@ const STATE_LABELS: Readonly<Record<LiveSessionState, string>> = {
   paused: "Paused",
   error: "Error",
   unsupported: "Unavailable",
-};
-
-const STATE_HINTS: Readonly<Record<LiveSessionState, string>> = {
-  idle: "Tap orb to start speaking",
-  connecting: "Warming up voice channel…",
-  listening: "Speak naturally — I'm listening",
-  thinking: "Thinking it through…",
-  speaking: "Tap orb to interrupt",
-  paused: "Tap orb to resume",
-  error: "Tap orb to try again",
-  unsupported: "Voice isn't supported in this browser",
 };
 
 const WAVE_WEIGHTS = [0.64, 0.86, 1.0, 0.86, 0.64] as const;
@@ -95,25 +85,17 @@ function getWaveScale(
 ): number {
   const band = clamp01(rawBand);
   const weight = WAVE_WEIGHTS[index] ?? 0.7;
-
-  if (state === "error" || state === "unsupported") {
-    return 0.14;
-  }
-  if (state === "paused" || state === "idle") {
-    return 0.16 + weight * 0.08;
-  }
-  if (state === "connecting") {
-    return 0.2 + weight * 0.14;
-  }
-  if (state === "thinking") {
-    return 0.24 + weight * 0.24 + level * 0.22;
-  }
-
-  // listening & speaking respond smoothly and expressively to live FFT bands
+  if (state === "error" || state === "unsupported") return 0.16;
+  if (state === "paused" || state === "idle") return 0.18 + weight * 0.1;
+  if (state === "connecting") return 0.22 + weight * 0.14;
+  if (state === "thinking") return 0.26 + weight * 0.22 + level * 0.2;
   const combined = Math.max(band, level * weight * 0.55);
-  return Math.min(1, 0.16 + combined * 0.84);
+  return Math.min(1, 0.18 + combined * 0.82);
 }
 
+/**
+ * Compact circular Gemini-style Live voice pod docked directly below the chat interface.
+ */
 export function GeminiLiveOverlay({
   state,
   muted,
@@ -128,232 +110,161 @@ export function GeminiLiveOverlay({
   onToggleSpeaker,
   onToggleCaptions,
   onOrbTap,
+  onExpand,
   onEnd,
 }: GeminiLiveOverlayProps) {
-  const captionsScrollRef = useRef<HTMLDivElement | null>(null);
-  const clampedLevel = clamp01(level);
-
-  const userText = liveUserTranscript.trim();
-  const aiText = liveAiText.trim();
-  const hasCaptions = userText.length > 0 || aiText.length > 0;
-
-  const showAlert = Boolean(error) || state === "unsupported";
-  const alertMessage =
-    error ??
-    (state === "unsupported"
-      ? "Live voice requires a browser with Web Speech support (such as Chrome, Edge, or Safari). You can still type in chat."
-      : null);
-
-  useEffect(() => {
-    const el = captionsScrollRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [userText, aiText, captionsEnabled]);
-
-  const orbStyle: CssVarStyle = {
-    "--sc-live-level": clampedLevel.toFixed(3),
-  };
-
-  const orbAriaLabel = getOrbAriaLabel(state, muted);
+  const safeLevel = clamp01(level);
   const stateLabel = STATE_LABELS[state];
-  const hintText =
-    state === "paused" && muted ? "Microphone muted — tap orb to resume" : STATE_HINTS[state];
+  const isError = state === "error" || state === "unsupported";
+  const latestCaption =
+    state === "speaking" || (liveAiText && !liveUserTranscript)
+      ? liveAiText
+      : liveUserTranscript || liveAiText;
+  const latestSpeaker =
+    state === "speaking" || (liveAiText && !liveUserTranscript) ? "AI" : "You";
 
-  const renderOrbCenterIcon = () => {
-    if (state === "error" || state === "unsupported") {
-      return <AlertCircle className="sc-live-orb-icon" aria-hidden="true" />;
-    }
-    if (muted && (state === "paused" || state === "idle")) {
-      return <MicOff className="sc-live-orb-icon" aria-hidden="true" />;
-    }
-    return <Sparkles className="sc-live-orb-icon sc-live-orb-icon--spark" aria-hidden="true" />;
+  const podStyle: CssVarStyle = {
+    "--sc-live-level": safeLevel.toFixed(3),
   };
 
   return (
     <section
-      className="sc-live-overlay"
+      className="sc-live-pod"
       data-state={state}
-      data-muted={muted ? "true" : "false"}
-      aria-label="Gemini Live voice conversation"
-      style={orbStyle}
+      style={podStyle}
+      aria-label="Live voice conversation pod"
     >
-      {/* Ambient GPU-only aurora background layer (hidden in data-perf="low") */}
-      <div className="sc-live-backdrop" aria-hidden="true">
-        <span className="sc-live-backdrop__blob sc-live-backdrop__blob--a" />
-        <span className="sc-live-backdrop__blob sc-live-backdrop__blob--b" />
-      </div>
-
-      {/* Top status bar */}
-      <header className="sc-live-topbar">
-        <div className="sc-live-status-group">
-          <span className="sc-live-pill" data-state={state}>
-            <span className="sc-live-pill__dot" aria-hidden="true" />
-            <span>LIVE</span>
-          </span>
-          <span className="sc-live-state-label" aria-live="polite">
-            {stateLabel}
-          </span>
-        </div>
-
+      <div className="sc-live-pod__row">
         <button
           type="button"
-          className="sc-live-end-top"
-          onClick={onEnd}
-          aria-label="End Live session"
+          className="sc-live-pod__orb"
+          data-state={state}
+          aria-label={getOrbAriaLabel(state, muted)}
+          disabled={state === "unsupported"}
+          onClick={onOrbTap}
         >
-          <X size={16} strokeWidth={2.25} aria-hidden="true" />
-          <span className="sc-live-end-top__text">End</span>
+          <span className="sc-live-pod__orb-glow" aria-hidden="true" />
+          <span className="sc-live-pod__orb-ring" aria-hidden="true" />
+          <span className="sc-live-pod__orb-core" aria-hidden="true">
+            {isError ? (
+              <AlertCircle className="h-4 w-4 text-white" aria-hidden="true" />
+            ) : (
+              <Sparkles className="h-4 w-4 text-white" aria-hidden="true" />
+            )}
+          </span>
         </button>
-      </header>
 
-      {/* Centerpiece: clickable iridescent aurora orb + 5-bar waveform */}
-      <div className="sc-live-stage">
-        <div className="sc-live-orb-wrap">
-          <button
-            type="button"
-            className="sc-live-orb-btn"
-            data-state={state}
-            onClick={onOrbTap}
-            disabled={state === "unsupported"}
-            aria-label={orbAriaLabel}
-          >
-            <span className="sc-live-orb-ring sc-live-orb-ring--outer" aria-hidden="true" />
-            <span className="sc-live-orb-ring sc-live-orb-ring--mid" aria-hidden="true" />
-            <span className="sc-live-orb-core" aria-hidden="true">
-              <span className="sc-live-orb-swirl" />
-              <span className="sc-live-orb-bloom" />
-              <span className="sc-live-orb-sheen" />
-              <span className="sc-live-orb-center">{renderOrbCenterIcon()}</span>
+        <div className="sc-live-pod__meta min-w-0 flex-1">
+          <div className="row flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="sc-live-pill sc-live-pill--compact" data-state={state}>
+              <span className="sc-live-pill__dot" aria-hidden="true" />
+              LIVE
             </span>
-          </button>
-        </div>
+            <span className="text-xs font-semibold" aria-live="polite">
+              {stateLabel}
+            </span>
+            <div className="sc-live-pod__wave" aria-hidden="true">
+              {bands.map((band, idx) => (
+                <span
+                  key={idx}
+                  className="sc-live-pod__bar"
+                  style={{
+                    transform: `scaleY(${getWaveScale(band, idx, state, safeLevel).toFixed(3)})`,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
 
-        <div className="sc-live-waveform" data-state={state} aria-hidden="true">
-          {bands.map((rawBand, idx) => {
-            const scaleY = getWaveScale(rawBand, idx, state, clampedLevel);
-            const barStyle: CssVarStyle = {
-              transform: `scaleY(${scaleY.toFixed(3)})`,
-            };
-            return (
-              <span
-                key={idx}
-                className="sc-live-wave-bar"
-                data-band={idx}
-                style={barStyle}
-              />
-            );
-          })}
-        </div>
-
-        <p className="sc-live-hint" aria-live="polite">
-          {hintText}
-        </p>
-      </div>
-
-      {/* Optional error / unsupported banner */}
-      {showAlert && alertMessage && (
-        <div className="sc-live-alert" role="alert">
-          <AlertCircle className="sc-live-alert__icon" size={16} aria-hidden="true" />
-          <span className="sc-live-alert__text">{alertMessage}</span>
-        </div>
-      )}
-
-      {/* Live captions card (zero layout jump) */}
-      {captionsEnabled && (
-        <div
-          ref={captionsScrollRef}
-          className="sc-live-captions max-h-32"
-          role="log"
-          aria-live="polite"
-          aria-label="Live conversation captions"
-        >
-          {hasCaptions ? (
-            <div className="sc-live-captions__list">
-              {userText && (
-                <div className="sc-live-caption-row sc-live-caption-row--user">
-                  <span className="sc-live-caption-tag">You</span>
-                  <p className="sc-live-caption-text">{userText}</p>
-                </div>
-              )}
-              {aiText && (
-                <div className="sc-live-caption-row sc-live-caption-row--ai">
-                  <span className="sc-live-caption-tag sc-live-caption-tag--ai">AI</span>
-                  <p className="sc-live-caption-text">{aiText}</p>
-                </div>
-              )}
+          {error || state === "unsupported" ? (
+            <div role="alert" className="sc-live-pod__error mt-1 text-[0.74rem]">
+              {error ?? "Voice isn't supported in this browser. Type your message instead."}
+            </div>
+          ) : captionsEnabled && latestCaption ? (
+            <div className="sc-live-pod__caption" aria-live="polite">
+              <span className="font-semibold opacity-80">{latestSpeaker}: </span>
+              <span>{latestCaption}</span>
             </div>
           ) : (
-            <p className="sc-live-captions__empty">
-              {state === "listening"
-                ? "Your words and AI replies will appear here live…"
-                : state === "connecting"
-                  ? "Preparing live captions…"
-                  : "Captions are on."}
-            </p>
+            <div className="muted mt-0.5 text-[0.73rem]">
+              {state === "speaking"
+                ? "Tap orb to interrupt"
+                : state === "paused"
+                  ? "Paused — tap mic or orb to resume"
+                  : "Speak naturally…"}
+            </div>
           )}
         </div>
-      )}
 
-      {/* Bottom tactile pill dock */}
-      <nav className="sc-live-dock" aria-label="Live voice controls">
-        <button
-          type="button"
-          className="sc-live-dock-btn min-h-12 min-w-12"
-          data-active={muted ? "true" : "false"}
-          data-variant="mute"
-          aria-pressed={muted}
-          aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-          onClick={onToggleMute}
-        >
-          {muted ? (
-            <MicOff size={20} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <Mic size={20} strokeWidth={2} aria-hidden="true" />
-          )}
-        </button>
+        <div className="sc-live-pod__actions">
+          <button
+            type="button"
+            className="sc-live-pod__btn"
+            data-active={!muted && state !== "paused" ? "true" : "false"}
+            aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+            aria-pressed={muted}
+            onClick={onToggleMute}
+          >
+            {muted ? (
+              <MicOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Mic className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+          </button>
 
-        <button
-          type="button"
-          className="sc-live-dock-btn min-h-12 min-w-12"
-          data-active={!speakerEnabled ? "true" : "false"}
-          data-variant="speaker"
-          aria-pressed={!speakerEnabled}
-          aria-label={speakerEnabled ? "Mute AI voice" : "Unmute AI voice"}
-          onClick={onToggleSpeaker}
-        >
-          {speakerEnabled ? (
-            <Volume2 size={20} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <VolumeX size={20} strokeWidth={2} aria-hidden="true" />
-          )}
-        </button>
+          <button
+            type="button"
+            className="sc-live-pod__btn"
+            data-active={speakerEnabled ? "true" : "false"}
+            aria-label={speakerEnabled ? "Mute AI voice" : "Enable AI voice"}
+            aria-pressed={!speakerEnabled}
+            onClick={onToggleSpeaker}
+          >
+            {speakerEnabled ? (
+              <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <VolumeX className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+          </button>
 
-        <button
-          type="button"
-          className="sc-live-dock-btn min-h-12 min-w-12"
-          data-active={captionsEnabled ? "true" : "false"}
-          data-variant="captions"
-          aria-pressed={captionsEnabled}
-          aria-label={captionsEnabled ? "Hide live captions" : "Show live captions"}
-          onClick={onToggleCaptions}
-        >
-          {captionsEnabled ? (
-            <Captions size={20} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <CaptionsOff size={20} strokeWidth={2} aria-hidden="true" />
-          )}
-        </button>
+          <button
+            type="button"
+            className="sc-live-pod__btn"
+            data-active={captionsEnabled ? "true" : "false"}
+            aria-label={captionsEnabled ? "Hide live captions" : "Show live captions"}
+            aria-pressed={captionsEnabled}
+            onClick={onToggleCaptions}
+          >
+            {captionsEnabled ? (
+              <Captions className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <CaptionsOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+          </button>
 
-        <button
-          type="button"
-          className="sc-live-dock-btn sc-live-dock-btn--end min-h-12 min-w-12"
-          aria-label="End Live voice call"
-          onClick={onEnd}
-        >
-          <PhoneOff size={20} strokeWidth={2.1} aria-hidden="true" />
-        </button>
-      </nav>
+          {onExpand ? (
+            <button
+              type="button"
+              className="sc-live-pod__btn"
+              aria-label="Open chat window"
+              title="Open chat"
+              onClick={onExpand}
+            >
+              <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            className="sc-live-pod__btn sc-live-pod__btn--end"
+            aria-label="End Live session"
+            title="End Live"
+            onClick={onEnd}
+          >
+            <PhoneOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
     </section>
   );
 }
