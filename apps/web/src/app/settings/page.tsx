@@ -1,20 +1,35 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { SignInButton } from "../../components/SignInButton";
 import { fetchCurrentUser } from "../../lib/api";
+import { queryKeys } from "../../lib/query-client";
 import { triggerThemeWaveTransition } from "../../components/ThemeWaveTransition";
 
 export default function SettingsPage() {
-  const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
+  const authQuery = useQuery({
+    queryKey: queryKeys.authMe,
+    queryFn: async (): Promise<AuthenticatedUser | null> => {
+      const res = await fetchCurrentUser();
+      if (res.ok) return res.data.user;
+      if (res.error.code === "UNAUTHORIZED") return null;
+      throw new Error(res.error.message);
+    },
+    staleTime: 6_000,
+    retry: false,
+  });
+
+  const user = authQuery.data ?? null;
+  const loading = authQuery.isPending;
+  const { refetch } = authQuery;
+
   useEffect(() => {
-    let active = true;
     if (typeof window !== "undefined") {
       const saved = window.localStorage.getItem("sc_theme");
       const current = saved === "light" ? "light" : "dark";
@@ -22,21 +37,15 @@ export default function SettingsPage() {
       document.documentElement.dataset.theme = current;
     }
     const sync = () => {
-      void fetchCurrentUser().then((res) => {
-        if (!active) return;
-        setUser(res.ok ? res.data.user : null);
-        setLoading(false);
-      });
+      void refetch();
     };
-    sync();
     window.addEventListener("sc-role-synced", sync);
     window.addEventListener("sc-auth-changed", sync);
     return () => {
-      active = false;
       window.removeEventListener("sc-role-synced", sync);
       window.removeEventListener("sc-auth-changed", sync);
     };
-  }, []);
+  }, [refetch]);
 
   if (loading) return <LoadingScreen message="Loading settings..." />;
 

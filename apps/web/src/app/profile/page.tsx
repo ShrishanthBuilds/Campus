@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type {
   AcademicCatalogPayload,
   TeacherTeachingClassOption,
@@ -111,14 +112,14 @@ export default function ProfilePage() {
   async function loadProfile() {
     setLoading(true);
     setError(null);
+    const meRes = await fetchCurrentUser();
+    if (!meRes.ok) {
+      setDetail(null);
+      setLoading(false);
+      return;
+    }
     const [profRes, catRes] = await Promise.all([fetchUserProfile(), fetchOnboardingCatalog()]);
     if (!profRes.ok) {
-      const meRes = await fetchCurrentUser();
-      if (!meRes.ok) {
-        setDetail(null);
-        setLoading(false);
-        return;
-      }
       const u = meRes.data.user;
       const previewDetail: UserProfileDetailPayload = {
         user: {
@@ -1222,7 +1223,9 @@ export default function ProfilePage() {
 
       {showJoinClassPrompt &&
         detail.user.role === "teacher" &&
-        availableClassesList.length === 0 && (
+        availableClassesList.length === 0 &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
             role="dialog"
             aria-modal="true"
@@ -1259,26 +1262,29 @@ export default function ProfilePage() {
                 </Link>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
 
-      {activeClassPicker && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Select subjects for ${activeClassPicker.name}`}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 22, 0.82)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 10000,
-            padding: "16px",
-          }}
-        >
+      {activeClassPicker &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Select subjects for ${activeClassPicker.name}`}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(5, 8, 22, 0.82)",
+              backdropFilter: "blur(8px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 10000,
+              padding: "16px",
+            }}
+          >
           <div className="card stack sc-enter" style={{ width: "100%", maxWidth: "440px" }}>
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <h3 className="card__title" style={{ margin: 0 }}>
@@ -1340,8 +1346,9 @@ export default function ProfilePage() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
 
       {(detail.user.role === "student" || detail.user.role === "cr") &&
         detail.studentPreferences && (

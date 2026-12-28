@@ -1,23 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { ExploreMindMap } from "../../components/explore/ExploreMindMap";
 import { fetchCurrentUser } from "../../lib/api";
+import { queryKeys } from "../../lib/query-client";
 
 export default function ExplorePage() {
-  const [user, setUser] = useState<AuthenticatedUser | null>(null);
+  const authQuery = useQuery({
+    queryKey: queryKeys.authMe,
+    queryFn: async (): Promise<AuthenticatedUser | null> => {
+      const res = await fetchCurrentUser();
+      if (res.ok) return res.data.user;
+      if (res.error.code === "UNAUTHORIZED") return null;
+      throw new Error(res.error.message);
+    },
+    staleTime: 6_000,
+    retry: false,
+  });
 
-  useEffect(() => {
-    let active = true;
-    void fetchCurrentUser().then((res) => {
-      if (!active) return;
-      setUser(res.ok ? res.data.user : null);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const user = authQuery.data ?? null;
 
   return (
     <div

@@ -3,16 +3,12 @@
 import { ArrowLeft, LifeBuoy, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect } from "react";
-
-function isChunkLoadError(err: Error): boolean {
-  const msg = `${err.name} ${err.message}`.toLowerCase();
-  return (
-    msg.includes("chunkloaderror") ||
-    msg.includes("loading chunk") ||
-    msg.includes("failed to fetch dynamically imported module") ||
-    msg.includes("importing a module script failed")
-  );
-}
+import {
+  isChunkLoadError,
+  markErrorBoundaryMounted,
+  tryOneShotChunkReload,
+  unmarkErrorBoundaryMounted,
+} from "../lib/chunk-recovery";
 
 export function RouteErrorCard({
   error,
@@ -22,17 +18,11 @@ export function RouteErrorCard({
   readonly reset: () => void;
 }) {
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (isChunkLoadError(error)) {
-      try {
-        if (!sessionStorage.getItem("sc_chunk_reload_attempted")) {
-          sessionStorage.setItem("sc_chunk_reload_attempted", "1");
-          window.location.reload();
-        }
-      } catch {
-        // Ignore storage errors
-      }
-    }
+    markErrorBoundaryMounted();
+    tryOneShotChunkReload("sc_chunk_reload_attempted", error);
+    return () => {
+      unmarkErrorBoundaryMounted();
+    };
   }, [error]);
 
   const isChunk = isChunkLoadError(error);

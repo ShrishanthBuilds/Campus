@@ -329,6 +329,9 @@ export function NotesWorkspace({
         >
           <BookOpen className="h-6 w-6 opacity-85" />
         </div>
+        <h1 className="page-title m-0 text-[1.3rem] font-bold tracking-[-0.015em]">
+          Class Notes
+        </h1>
         <p className="muted m-0 max-w-[380px] text-[0.92rem] leading-relaxed">
           Sign in to open your class notes mind map and keep study materials neatly organized.
         </p>

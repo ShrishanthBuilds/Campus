@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import {
+  markErrorBoundaryMounted,
+  tryOneShotChunkReload,
+  unmarkErrorBoundaryMounted,
+} from "../lib/chunk-recovery";
 
 export default function GlobalError({
   error,
@@ -10,18 +15,11 @@ export default function GlobalError({
   readonly reset: () => void;
 }) {
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const msg = `${error.name} ${error.message}`.toLowerCase();
-    if (msg.includes("chunkloaderror") || msg.includes("loading chunk")) {
-      try {
-        if (!sessionStorage.getItem("sc_global_reload_attempted")) {
-          sessionStorage.setItem("sc_global_reload_attempted", "1");
-          window.location.reload();
-        }
-      } catch {
-        // Ignore storage errors
-      }
-    }
+    markErrorBoundaryMounted();
+    tryOneShotChunkReload("sc_global_reload_attempted", error);
+    return () => {
+      unmarkErrorBoundaryMounted();
+    };
   }, [error]);
 
   return (

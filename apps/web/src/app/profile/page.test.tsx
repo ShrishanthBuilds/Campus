@@ -17,6 +17,23 @@ describe("ProfilePage hook stability & teacher rendering", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.endsWith("/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              data: {
+                user: {
+                  id: "t-1",
+                  email: "puneeth@smartcampus.edu",
+                  name: "Puneeth ay",
+                  role: "teacher",
+                  isProfilePublic: true,
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
         if (url.endsWith("/profile")) {
           return new Response(
             JSON.stringify({

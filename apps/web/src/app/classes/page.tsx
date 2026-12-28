@@ -939,23 +939,25 @@ function ClassesWorkspaceContent() {
           onConfirm={() => void handleConfirmTimetableUpload()}
         />
       )}
-      {renameModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Rename group"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 22, 0.82)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 10000,
-            padding: "16px",
-          }}
-        >
+      {renameModalOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Rename group"
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(5, 8, 22, 0.82)",
+              backdropFilter: "blur(8px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 10000,
+              padding: "16px",
+            }}
+          >
           <div className="card stack sc-enter" style={{ width: "100%", maxWidth: "420px" }}>
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <h3 className="card__title" style={{ margin: 0 }}>
@@ -1063,25 +1065,29 @@ function ClassesWorkspaceContent() {
               )}
             </div>
           </div>
-        </div>
-      )}
-      {subjectsModalOpen && selectedClass.isTeacherInClass && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Select subjects you teach"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 22, 0.82)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 10000,
-            padding: "16px",
-          }}
-        >
+        </div>,
+          document.body,
+        )}
+      {subjectsModalOpen &&
+        selectedClass.isTeacherInClass &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Select subjects you teach"
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(5, 8, 22, 0.82)",
+              backdropFilter: "blur(8px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 10000,
+              padding: "16px",
+            }}
+          >
           <div className="card stack sc-enter" style={{ width: "100%", maxWidth: "460px" }}>
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <h3 className="card__title" style={{ margin: 0 }}>
@@ -1182,8 +1188,9 @@ function ClassesWorkspaceContent() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </div>
   );
 }

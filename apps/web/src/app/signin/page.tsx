@@ -1,13 +1,16 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
+import type { AuthenticatedUser } from "@smartcampus/contracts";
 import { AuthSignInPanel } from "../../components/AuthSignInPanel";
 import { CosmicDotCanvas } from "../../components/CosmicDotCanvas";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { SplashIntro } from "../../components/SplashIntro";
 import { fetchCurrentUser } from "../../lib/api";
+import { queryKeys } from "../../lib/query-client";
 
 function safeNext(raw: string | null): string {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/signin")) {
@@ -23,18 +26,23 @@ function SignInContent() {
   const oauthError = searchParams.get("oauthError");
   const modeParam = searchParams.get("mode");
 
+  const authQuery = useQuery({
+    queryKey: queryKeys.authMe,
+    queryFn: async (): Promise<AuthenticatedUser | null> => {
+      const res = await fetchCurrentUser();
+      if (res.ok) return res.data.user;
+      if (res.error.code === "UNAUTHORIZED") return null;
+      throw new Error(res.error.message);
+    },
+    staleTime: 6_000,
+    retry: false,
+  });
+
   useEffect(() => {
-    let active = true;
-    void fetchCurrentUser().then((res) => {
-      if (!active) return;
-      if (res.ok) {
-        router.replace(safeNext(nextRaw));
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [router, nextRaw]);
+    if (authQuery.data) {
+      router.replace(safeNext(nextRaw));
+    }
+  }, [authQuery.data, router, nextRaw]);
 
   return (
     <div className="sc-fullpage-auth" style={{ position: "relative" }}>

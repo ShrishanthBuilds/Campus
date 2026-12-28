@@ -123,7 +123,7 @@ function SchedulePageContent() {
 
   const timetableQuery = useQuery({
     queryKey: queryKeys.timetable,
-    enabled: authQuery.isFetched,
+    enabled: Boolean(user),
     queryFn: async () => {
       const res = await fetchTimetable();
       return res.ok ? res.data : null;

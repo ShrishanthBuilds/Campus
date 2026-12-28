@@ -17,7 +17,7 @@ export const PopoverContent = React.forwardRef<
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        "card stack sc-popover-content z-[120] p-2 gap-1 outline-none",
+        "card stack sc-popover-content z-[10050] p-2 gap-1 outline-none",
         className,
       )}
       {...props}

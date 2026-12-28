@@ -94,11 +94,21 @@ export function spawnCompositorWave(target: HTMLElement, clientX: number, client
 
   const wave = document.createElement("span");
   wave.className = "sc-btn-wave";
+  wave.setAttribute("aria-hidden", "true");
+  wave.style.position = "absolute";
+  wave.style.pointerEvents = "none";
+  wave.style.zIndex = "0";
   wave.style.width = `${size}px`;
   wave.style.height = `${size}px`;
   wave.style.left = `${x}px`;
   wave.style.top = `${y}px`;
   target.appendChild(wave);
+
+  const fallbackTimer = window.setTimeout(() => wave.remove(), 600);
+  const cleanup = () => {
+    window.clearTimeout(fallbackTimer);
+    wave.remove();
+  };
 
   const anim = wave.animate(
     [
@@ -111,6 +121,6 @@ export function spawnCompositorWave(target: HTMLElement, clientX: number, client
       fill: "forwards",
     },
   );
-  anim.onfinish = () => wave.remove();
-  anim.oncancel = () => wave.remove();
+  anim.onfinish = cleanup;
+  anim.oncancel = cleanup;
 }

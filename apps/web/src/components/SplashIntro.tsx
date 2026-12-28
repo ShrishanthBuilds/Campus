@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { shouldSkipMotion } from "../lib/flip";
 
 const SPLASH_KEY = "campus_intro_seen";
+const SKIP_SPLASH_PATHS = new Set(["/privacy", "/terms"]);
 
 const SPARKLE_BURST = [
   { x: -205, y: -120, color: "#E85D2A", size: 8, delay: "1.30s", star: true },
@@ -23,11 +25,47 @@ const SPARKLE_BURST = [
  * natively rendered from the video reference (C -> A -> M -> P -> U -> S).
  */
 export function SplashIntro() {
+  const pathname = usePathname();
   const [visible, setVisible] = useState(false);
   const [fading, setFading] = useState(false);
+  const fadeTimerRef = useRef<number | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
+  const dismissTimerRef = useRef<number | null>(null);
+
+  const clearTimers = useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    if (dismissTimerRef.current !== null) {
+      window.clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+  }, []);
+
+  const dismiss = useCallback(() => {
+    clearTimers();
+    try {
+      sessionStorage.setItem(SPLASH_KEY, "true");
+    } catch {
+      // Ignore storage access errors
+    }
+    setFading(true);
+    dismissTimerRef.current = window.setTimeout(() => {
+      dismissTimerRef.current = null;
+      setVisible(false);
+    }, 240);
+  }, [clearTimers]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (pathname && SKIP_SPLASH_PATHS.has(pathname)) {
+      return;
+    }
     try {
       if (sessionStorage.getItem(SPLASH_KEY) === "true" || shouldSkipMotion()) {
         sessionStorage.setItem(SPLASH_KEY, "true");
@@ -39,21 +77,13 @@ export function SplashIntro() {
 
     setVisible(true);
 
-    const dismiss = () => {
-      try {
-        sessionStorage.setItem(SPLASH_KEY, "true");
-      } catch {
-        // Ignore storage access errors
-      }
-      setFading(true);
-      window.setTimeout(() => setVisible(false), 260);
-    };
-
-    const fadeTimer = window.setTimeout(() => {
+    fadeTimerRef.current = window.setTimeout(() => {
+      fadeTimerRef.current = null;
       setFading(true);
     }, 1850);
 
-    const hideTimer = window.setTimeout(() => {
+    hideTimerRef.current = window.setTimeout(() => {
+      hideTimerRef.current = null;
       try {
         sessionStorage.setItem(SPLASH_KEY, "true");
       } catch {
@@ -68,26 +98,25 @@ export function SplashIntro() {
     window.addEventListener("keydown", onKey);
 
     return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(hideTimer);
+      clearTimers();
       window.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [clearTimers, dismiss, pathname]);
 
   if (!visible) return null;
 
   return (
     <div
       className={`sc-splash-overlay ${fading ? "is-fading" : ""}`}
-      aria-hidden="true"
-      onClick={() => {
-        try {
-          sessionStorage.setItem(SPLASH_KEY, "true");
-        } catch {
-          // Ignore storage access errors
+      role="button"
+      tabIndex={0}
+      aria-label="Skip CampusArc intro animation"
+      onClick={dismiss}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
+          e.preventDefault();
+          dismiss();
         }
-        setFading(true);
-        window.setTimeout(() => setVisible(false), 240);
       }}
     >
       <div className="sc-splash-card-wrap">

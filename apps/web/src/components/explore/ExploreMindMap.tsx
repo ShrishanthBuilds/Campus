@@ -535,7 +535,8 @@ export function ExploreMindMap({ signedIn }: { readonly signedIn: boolean }) {
               </span>
               <strong style={{ fontSize: "0.98rem", lineHeight: 1.25 }}>CampusArc</strong>
               <span className="muted" style={{ fontSize: "0.74rem", lineHeight: 1.4 }}>
-                Click to start, or pick any topic →
+                Click to start, or pick any&nbsp;
+                <span className="whitespace-nowrap">topic&nbsp;→</span>
               </span>
             </button>
           </div>

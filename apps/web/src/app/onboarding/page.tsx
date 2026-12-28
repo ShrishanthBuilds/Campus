@@ -766,7 +766,7 @@ export default function OnboardingPage() {
                 Request faculty branch access
               </h1>
               <p className="muted" style={{ margin: 0 }}>
-                We&apos;ll send your request to the Head of Department for your selected branch.
+                We&apos;ll send your request to your campus administrator for your selected branch.
               </p>
               <div className="list-item">
                 <strong>Selected Branch:</strong>{" "}

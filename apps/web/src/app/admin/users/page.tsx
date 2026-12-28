@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ACCOUNT_STATUSES,
   USER_ROLES,
@@ -560,26 +561,27 @@ export default function AdminUsersPage() {
         </div>
       </section>
 
-      {deptUser ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Assign department for ${deptUser.name}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDeptUser(null);
-          }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 22, 0.82)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 10000,
-            padding: "16px",
-          }}
-        >
+      {deptUser && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Assign department for ${deptUser.name}`}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setDeptUser(null);
+              }}
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(5, 8, 22, 0.82)",
+                backdropFilter: "blur(8px)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 10000,
+                padding: "16px",
+              }}
+            >
           <div
             className="card stack sc-enter"
             style={{
@@ -646,8 +648,10 @@ export default function AdminUsersPage() {
               })}
             </div>
           </div>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

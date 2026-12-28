@@ -2,6 +2,7 @@
 
 import { ClipboardCheck, Inbox, Plus, Search, Sparkles } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type {
   AcademicCatalogPayload,
   AiAssistantDraftAssignment,
@@ -549,13 +550,14 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
         ) : null}
       </section>
 
-      {canCreate && showCreateModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Give Assignment"
-          className="sc-dialog-overlay fixed inset-0 z-[9000] flex items-center justify-center p-4"
-        >
+      {canCreate && showCreateModal && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Give Assignment"
+              className="sc-dialog-overlay fixed inset-0 z-[10000] flex items-center justify-center p-4"
+            >
           <section className="card stack sc-enter max-h-[90vh] w-full max-w-[540px] overflow-y-auto">
             <div className="row flex-wrap items-center justify-between gap-2">
               <h2 className="card__title m-0">Give Assignment</h2>
@@ -671,8 +673,10 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
               </div>
             </form>
           </section>
-        </div>
-      )}
+        </div>,
+            document.body,
+          )
+        : null}
 
       <section className="stack">
         {baseAssignments.length === 0 ? (
@@ -829,12 +833,13 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
         )}
       </section>
 
-      {submittingTarget ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="sc-dialog-overlay fixed inset-0 z-[9000] flex items-center justify-center p-4"
-        >
+      {submittingTarget && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="sc-dialog-overlay fixed inset-0 z-[10000] flex items-center justify-center p-4"
+            >
           <form
             className="card stack sc-enter w-full max-w-[480px]"
             onSubmit={(e) => void handleSubmitWork(e)}
@@ -873,15 +878,18 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
               </button>
             </div>
           </form>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
 
-      {reviewingTarget ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="sc-dialog-overlay fixed inset-0 z-[9000] flex items-center justify-center p-4"
-        >
+      {reviewingTarget && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="sc-dialog-overlay fixed inset-0 z-[10000] flex items-center justify-center p-4"
+            >
           <div className="card stack sc-enter max-h-[82vh] w-full max-w-[620px] overflow-y-auto">
             <div className="row flex-wrap items-center justify-between gap-2">
               <h3 className="card__title m-0">Submissions — {reviewingTarget.title}</h3>
@@ -965,8 +973,10 @@ export function AssignmentsWorkspace({ initialClassId }: { readonly initialClass
               })
             )}
           </div>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
 
       {previewAttachmentTarget && (
         <Dialog

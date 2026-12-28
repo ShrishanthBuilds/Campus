@@ -25,6 +25,7 @@ import {
 import { apiBaseUrl } from "../lib/api/client";
 import { EnsureQueryProvider, queryKeys } from "../lib/query-client";
 import { resolveNotificationHref } from "../lib/notification-nav";
+import { hasActiveErrorBoundary } from "../lib/chunk-recovery";
 import {
   AiAssistantModal,
   openAiAssistant,
@@ -172,6 +173,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
   // Clear one-shot chunk recovery guards after a clean, stable render
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (hasActiveErrorBoundary()) return;
       safeSessionRemove("sc_chunk_reload_attempted");
       safeSessionRemove("sc_global_reload_attempted");
     }, 1500);

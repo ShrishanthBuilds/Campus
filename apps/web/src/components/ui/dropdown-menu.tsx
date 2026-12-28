@@ -17,7 +17,7 @@ export const DropdownMenuContent = React.forwardRef<
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        "card stack sc-dropdown-content z-[120] min-w-[208px] p-1.5 gap-0.5 outline-none",
+        "card stack sc-dropdown-content z-[10050] min-w-[208px] p-1.5 gap-0.5 outline-none",
         className,
       )}
       {...props}

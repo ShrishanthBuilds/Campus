@@ -195,10 +195,11 @@ export default function HomePage() {
 
   const user = authQuery.data ?? null;
   const loading = authQuery.isPending;
+  const { refetch } = authQuery;
 
   useEffect(() => {
     const onRoleSync = () => {
-      void authQuery.refetch();
+      void refetch();
     };
     window.addEventListener("sc-role-synced", onRoleSync);
     window.addEventListener("sc-auth-changed", onRoleSync);
@@ -206,7 +207,7 @@ export default function HomePage() {
       window.removeEventListener("sc-role-synced", onRoleSync);
       window.removeEventListener("sc-auth-changed", onRoleSync);
     };
-  }, [authQuery]);
+  }, [refetch]);
 
   if (loading || user === null) {
     return <PublicHomeLanding />;

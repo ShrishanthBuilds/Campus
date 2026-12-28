@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { getTierProfile, onTierChange, type PerfTier } from "./perf-tier";
+import { hasActiveErrorBoundary } from "./chunk-recovery";
 
 function buildDefaultOptions(tier: PerfTier) {
   const profile = getTierProfile(tier);
@@ -74,6 +75,7 @@ export function SmartCampusQueryProvider({ children }: { readonly children: Reac
 
     // Clear one-shot chunk-recovery guard after a stable mounted render.
     const reloadTimer = window.setTimeout(() => {
+      if (hasActiveErrorBoundary()) return;
       try {
         window.sessionStorage.removeItem("sc_chunk_reload_attempted");
       } catch {
